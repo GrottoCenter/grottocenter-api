@@ -1,3 +1,5 @@
+const stripControlChars = require('../../utils/stripControlChars');
+
 /**
  * Extract specific identifier from identifiers array
  * @param {Array} identifiers - Array of identifiers, each in the format "type:value"
@@ -155,13 +157,15 @@ function formatDateYYYYMMDD(date) {
 }
 
 /**
- * Trim a text value and drop it when nothing is left
+ * Strip the control characters, trim, and drop the value when nothing is left.
+ * Stripping comes first: a value ending in a control character would otherwise
+ * keep a trailing blank, and one made only of them would not be dropped.
  * @param {*} value
  * @returns {string|null}
  */
 function cleanText(value) {
   if (value === null || value === undefined) return null;
-  const text = String(value).trim();
+  const text = stripControlChars(String(value)).trim();
   return text === '' ? null : text;
 }
 

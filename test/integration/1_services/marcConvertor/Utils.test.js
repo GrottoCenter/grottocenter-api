@@ -207,6 +207,12 @@ describe('marcConvertor/Utils', () => {
     it('should trim, including trailing blank lines', () => {
       should(Utils.cleanText('text\n\n  ')).equal('text');
     });
+    it('should strip control characters before trimming', () => {
+      should(Utils.cleanText('foo \x1E')).equal('foo');
+    });
+    it('should drop a value made only of control characters', () => {
+      should(Utils.cleanText('\x01')).be.null();
+    });
     it('should return null when nothing is left', () => {
       should(Utils.cleanText(' \n ')).be.null();
       should(Utils.cleanText(null)).be.null();
