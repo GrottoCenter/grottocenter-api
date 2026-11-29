@@ -146,22 +146,46 @@ describe('marcConvertor record content', () => {
   });
 
   describe('country coverage', () => {
-    const coverages = ['FR', 'FR-ARA', 'Atlantis'];
+    const coverages = ['FR', 'ES', 'FR-ARA', 'Atlantis'];
 
-    it('should write the countries in 102 $a and the subdivisions in 102 $b in UNIMARC', async () => {
+    it('should write one 102 with $a per country and $c per subdivision in UNIMARC', async () => {
       const record = await Unimarc.transform({
         ...document,
         dcCoverages: coverages,
       });
-      // one 102 per code
-      subfield(record, '102', 'a').should.eql(['FR', undefined]);
-      subfield(record, '102', 'b').should.eql([undefined, 'FR-ARA']);
+      record.getRecord().get('102').should.have.length(1);
+      record
+        .getRecord()
+        .get('102')[0]
+        .subfields.map((sf) => [sf.code, sf.value])
+        .should.eql([
+          ['a', 'FR'],
+          ['a', 'ES'],
+          ['c', 'FR-ARA'],
+        ]);
       record.getRecord().get('300').should.have.length(0);
     });
 
-    it('should write the countries and subdivisions in 043 $c in MARC 21, and keep free text as a note', () => {
+    it('should write no 102 without a recognised code', async () => {
+      const record = await Unimarc.transform({
+        ...document,
+        dcCoverages: ['Atlantis'],
+      });
+      record.getRecord().get('102').should.have.length(0);
+    });
+
+    it('should write one 043 with a $c per code in MARC 21, and keep free text as a note', () => {
       const record = Marc21.transform({ ...document, dcCoverages: coverages });
-      subfield(record, '043', 'c').should.eql(['FR', 'FR-ARA']);
+      record.getRecord().get('043').should.have.length(1);
+      record
+        .getRecord()
+        .get('043')[0]
+        .subfields.map((sf) => [sf.code, sf.value])
+        .should.eql([
+          ['c', 'FR'],
+          ['c', 'ES'],
+          ['c', 'FR-ARA'],
+        ]);
       subfield(record, '500', 'a').should.eql(['Atlantis']);
     });
   });
