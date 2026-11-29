@@ -154,15 +154,24 @@ module.exports = {
       });
     }
 
-    if (document.dcCoverages && document.dcCoverages.length > 0) {
-      document.dcCoverages.forEach((coverage) => {
-        const parsed = classifyCoverage(coverage);
-        if (parsed && parsed.kind === 'country') {
-          marcRecord.addDataField('102', ' ', ' ', [['a', parsed.code]]); // ISO 3166-1 alpha-2
-        } else if (parsed) {
-          marcRecord.addDataField('102', ' ', ' ', [['b', parsed.code]]); // ISO 3166-2
-        }
-      });
+    // A single 102 (not repeatable) with the repeatable $a (ISO 3166-1 alpha-2
+    // country) and $c (ISO 3166-2 subdivision, coded). 102 is the country of
+    // publication or production in the standard; it is used here for the
+    // countries a document covers, the closest field that takes ISO codes (660
+    // expects geographic area codes, not ISO ones).
+    const coverages = (document.dcCoverages || [])
+      .map(classifyCoverage)
+      .filter(Boolean);
+    const coverageSubfields = [
+      ...coverages
+        .filter((c) => c.kind === 'country')
+        .map((c) => ['a', c.code]),
+      ...coverages
+        .filter((c) => c.kind === 'subdivision')
+        .map((c) => ['c', c.code]),
+    ];
+    if (coverageSubfields.length > 0) {
+      marcRecord.addDataField('102', ' ', ' ', coverageSubfields);
     }
 
     if (document.dcSubjects && document.dcSubjects.length > 0) {

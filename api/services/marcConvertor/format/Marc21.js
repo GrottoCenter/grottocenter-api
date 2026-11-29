@@ -206,19 +206,23 @@ module.exports = {
       });
     }
 
-    if (document.dcCoverages && document.dcCoverages.length > 0) {
-      document.dcCoverages.forEach((coverage) => {
-        const parsed = classifyCoverage(coverage);
-        if (parsed) {
-          // 043 $c: ISO 3166 code, a country (`FR`) or a subdivision (`FR-ARA`)
-          marcRecord.addDataField('043', ' ', ' ', [['c', parsed.code]]);
-        } else if (cleanText(coverage)) {
-          marcRecord.addDataField('500', ' ', ' ', [
-            ['a', cleanText(coverage)],
-          ]);
-        }
-      });
+    // A single 043 (not repeatable) with a $c (repeatable) per ISO 3166 code,
+    // country (`FR`) or subdivision (`FR-ARA`); free text goes to a 500 note.
+    const coverages = (document.dcCoverages || []).map((raw) => ({
+      raw,
+      parsed: classifyCoverage(raw),
+    }));
+    const codes = coverages
+      .filter((c) => c.parsed)
+      .map((c) => ['c', c.parsed.code]);
+    if (codes.length > 0) {
+      marcRecord.addDataField('043', ' ', ' ', codes);
     }
+    coverages
+      .filter((c) => !c.parsed && cleanText(c.raw))
+      .forEach((c) => {
+        marcRecord.addDataField('500', ' ', ' ', [['a', cleanText(c.raw)]]);
+      });
 
     if (document.dcSubjects && document.dcSubjects.length > 0) {
       document.dcSubjects.forEach((subject) => {
