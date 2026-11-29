@@ -158,5 +158,50 @@ describe('Bibliographic Metadata features', () => {
           should(res.body[0]).have.property('format', 'marc21');
         });
     });
+
+    describe('with several ids', () => {
+      const get = (ids) =>
+        supertest(sails.hooks.http.app)
+          .get(`/api/v1/bibliographic-metadata/${ids}/format/marc21`)
+          .set('Accept', 'application/json');
+
+      it('should answer in the request order, not the database order', async () => {
+        const res = await get('3,1,2').expect(200);
+        should(res.body.map((entry) => entry.id)).eql([3, 1, 2]);
+        res.body.forEach((entry) => {
+          should(entry.metadata).be.ok();
+          should(entry).not.have.property('error');
+        });
+      });
+
+      it('should give each record its own metadata', async () => {
+        const [ordered, reversed] = await Promise.all([
+          get('1,2,3'),
+          get('3,2,1'),
+        ]);
+        should(reversed.body.map((entry) => entry.metadata)).eql(
+          ordered.body.map((entry) => entry.metadata).reverse()
+        );
+      });
+
+      it('should keep the place of an id that does not exist', async () => {
+        const res = await get('2,424242,1').expect(200);
+        should(res.body.map((entry) => entry.id)).eql([2, 424242, 1]);
+        should(res.body[1].metadata).be.null();
+        should(res.body[1].error).equal('Record not found');
+        should(res.body[0].metadata).be.ok();
+        should(res.body[2].metadata).be.ok();
+      });
+
+      it('should answer once per occurrence of a duplicated id', async () => {
+        const res = await get('1,1,2').expect(200);
+        should(res.body.map((entry) => entry.id)).eql([1, 1, 2]);
+        should(res.body[1].metadata).eql(res.body[0].metadata);
+      });
+
+      it('should answer 404 when none of the ids exists', async () => {
+        await get('424242,424243').expect(404);
+      });
+    });
   });
 });
