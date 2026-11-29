@@ -3719,7 +3719,7 @@ paths:
         Get bibliographic metadata by ID and convert to specific MARC format.
         `id` is one id, or up to 100 comma-separated ids. With several ids the response is an array
         with one entry per requested id, in the request order (a duplicated id appears twice).
-        An id that does not exist keeps its place as `{ id, metadata: null, error: 'Record not found' }`;
+        An id that does not exist keeps its place as `{ id, metadata: null, format, country: null, error: 'Record not found' }`;
         the call answers 404 only when none of the ids exists.
       parameters:
         - name: id
@@ -12741,6 +12741,7 @@ components:
           type: string
           description: 'Only present when the id does not exist'
           example: 'Record not found'
+
     BibliographicMetadataIdentifier:
       type: object
       description: 'Minimal bibliographic metadata for identifier listing'
