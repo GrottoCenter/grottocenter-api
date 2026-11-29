@@ -93,6 +93,51 @@ describe('marcConvertor record content', () => {
     });
   });
 
+  describe('leader/06 and leader/07 by document type', () => {
+    // [Grottocenter type, MARC 21 05-07, UNIMARC 05-07]
+    const expected = [
+      ['article', 'naa', 'naa'],
+      ['book', 'nam', 'nam'],
+      ['report', 'nam', 'nam'],
+      ['text', 'nam', 'nam'],
+      ['topographic_drawing', 'nem', 'nem'],
+      ['topographic_data', 'nem', 'nem'],
+      ['map', 'nem', 'nem'],
+      ['moving_image', 'ngm', 'ngm'],
+      ['sound', 'nim', 'nim'],
+      ['image', 'nkm', 'nkm'],
+      ['dataset', 'nmm', 'nlm'],
+      ['interactive_resource', 'nmm', 'nlm'],
+      ['physical_object', 'nrm', 'nrm'],
+      ['collection', 'nac', 'nas'],
+      ['issue', 'nam', 'nam'],
+      ['authorization_to_publish', 'nam', 'nam'],
+    ];
+
+    expected.forEach(([type, marc21, unimarc]) => {
+      it(`should type a ${type} as ${marc21} in MARC 21 and ${unimarc} in UNIMARC`, async () => {
+        const doc = { ...document, dcTypeGrottocenter: type };
+        Marc21.transform(doc)
+          .getRecord()
+          .leader.slice(5, 8)
+          .should.equal(marc21);
+        (await Unimarc.transform(doc))
+          .getRecord()
+          .leader.slice(5, 8)
+          .should.equal(unimarc);
+      });
+    });
+
+    it('should not throw on a document without a type', async () => {
+      const doc = { ...document, dcTypeGrottocenter: null };
+      Marc21.transform(doc).getRecord().leader.slice(5, 8).should.equal('nam');
+      (await Unimarc.transform(doc))
+        .getRecord()
+        .leader.slice(5, 8)
+        .should.equal('nam');
+    });
+  });
+
   describe('MARC21', () => {
     it('should have a 008 with the creation date, year and language', () => {
       const record = Marc21.transform({ ...document });

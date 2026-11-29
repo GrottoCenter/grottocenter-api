@@ -115,11 +115,13 @@ function determineTypeDocument(types) {
     case 'dataset':
       return 'l'; // electronical support
 
+    case 'physical object':
+      return 'r'; // three-dimensional artefact or natural object
+
     case 'collection':
     case 'issue':
-    case 'physical object':
     case 'authorization to publish':
-      return 'm'; // other
+      return 'a'; // text: a serial or a document, not multimedia (`m`)
 
     default:
       break;

@@ -137,13 +137,16 @@ describe('marcConvertor/Utils', () => {
       should(Utils.determineTypeDocument(['dataset'])).equal('l');
     });
 
-    it('should return m for collection types', () => {
-      should(Utils.determineTypeDocument(['collection'])).equal('m');
-      should(Utils.determineTypeDocument(['issue'])).equal('m');
-      should(Utils.determineTypeDocument(['physical object'])).equal('m');
+    it('should return a for collection, issue and authorization to publish', () => {
+      should(Utils.determineTypeDocument(['collection'])).equal('a');
+      should(Utils.determineTypeDocument(['issue'])).equal('a');
       should(Utils.determineTypeDocument(['authorization to publish'])).equal(
-        'm'
+        'a'
       );
+    });
+
+    it('should return r for physical object', () => {
+      should(Utils.determineTypeDocument(['physical object'])).equal('r');
     });
 
     it('should return a for unknown types', () => {

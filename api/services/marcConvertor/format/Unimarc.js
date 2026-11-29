@@ -21,8 +21,11 @@ function generateLeader(type) {
   let leader = '00000'; // size of the document
   leader += 'n'; // status : new document
 
-  leader += determineTypeDocument(type) || 'a'; // type of document
-  leader += determineBibliographicLevel(type); // bibliographic level
+  // The helper expects an array of types written with spaces, like the
+  // Dublin Core `dc:type` values (`topographic drawing`), not `topographic_drawing`.
+  const documentType = (type || '').replace(/_/g, ' ');
+  leader += determineTypeDocument([documentType]) || 'a'; // type of document
+  leader += determineBibliographicLevel(documentType); // bibliographic level
 
   leader += ' ';
   leader += 'a';
