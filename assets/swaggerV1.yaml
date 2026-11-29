@@ -3804,19 +3804,17 @@ paths:
             example: 'grottocenter'
         - name: from
           in: query
-          description: 'Filter records validated from this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD format'
+          description: 'Filter records validated from this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD (the whole day) or YYYY-MM-DDThh:mm:ssZ (UTC, to the second)'
           required: false
           schema:
             type: string
-            format: date
             example: '2023-01-25'
         - name: until
           in: query
-          description: 'Filter records validated until this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD format'
+          description: 'Filter records validated until this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD (the whole day) or YYYY-MM-DDThh:mm:ssZ (UTC, to the second)'
           required: false
           schema:
             type: string
-            format: date
             example: '2023-12-31'
         - name: includeDeleted
           in: query
@@ -3829,15 +3827,7 @@ paths:
             default: false
       responses:
         '400':
-          description: >
-            Missing or invalid `limit`, invalid `from` or `until` date, or invalid `includeDeleted` flag.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  message:
-                    type: string
+          $ref: '#/components/responses/InvalidBoolean'
         '200':
           description: Successful operation
           content:
@@ -3911,19 +3901,17 @@ paths:
             example: 'grottocenter'
         - name: from
           in: query
-          description: 'Filter records validated from this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD format'
+          description: 'Filter records validated from this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD (the whole day) or YYYY-MM-DDThh:mm:ssZ (UTC, to the second)'
           required: false
           schema:
             type: string
-            format: date
             example: '2023-01-25'
         - name: until
           in: query
-          description: 'Filter records validated until this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD format'
+          description: 'Filter records validated until this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD (the whole day) or YYYY-MM-DDThh:mm:ssZ (UTC, to the second)'
           required: false
           schema:
             type: string
-            format: date
             example: '2023-12-31'
         - name: includeDeleted
           in: query
@@ -3936,15 +3924,7 @@ paths:
             default: false
       responses:
         '400':
-          description: >
-            Missing or invalid `limit`, invalid `from` or `until` date, or invalid `includeDeleted` flag.
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  message:
-                    type: string
+          $ref: '#/components/responses/InvalidBoolean'
         '200':
           description: Successful operation
           content:
@@ -4016,19 +3996,17 @@ paths:
             example: 'grottocenter'
         - name: from
           in: query
-          description: 'Filter records validated from this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD format'
+          description: 'Filter records validated from this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD (the whole day) or YYYY-MM-DDThh:mm:ssZ (UTC, to the second)'
           required: false
           schema:
             type: string
-            format: date
             example: '2023-01-25'
         - name: until
           in: query
-          description: 'Filter records validated until this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD format'
+          description: 'Filter records validated until this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD (the whole day) or YYYY-MM-DDThh:mm:ssZ (UTC, to the second)'
           required: false
           schema:
             type: string
-            format: date
             example: '2023-12-31'
         - name: includeDeleted
           in: query
@@ -4071,7 +4049,7 @@ paths:
                         description: 'Whether there are more records available'
                   parameters:
                     type: object
-                    description: 'Applied filter parameters'
+                    description: 'Applied filter parameters. `limit` and `offset` are the values applied (capped or clamped), as in `pagination`.'
                     properties:
                       set:
                         type: string
@@ -4120,19 +4098,17 @@ paths:
             example: 'grottocenter'
         - name: from
           in: query
-          description: 'Filter records validated from this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD format'
+          description: 'Filter records validated from this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD (the whole day) or YYYY-MM-DDThh:mm:ssZ (UTC, to the second)'
           required: false
           schema:
             type: string
-            format: date
             example: '2023-01-25'
         - name: until
           in: query
-          description: 'Filter records validated until this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD format'
+          description: 'Filter records validated until this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD (the whole day) or YYYY-MM-DDThh:mm:ssZ (UTC, to the second)'
           required: false
           schema:
             type: string
-            format: date
             example: '2023-12-31'
         - name: includeDeleted
           in: query
@@ -4175,7 +4151,7 @@ paths:
                         description: 'Whether there are more identifiers available'
                   parameters:
                     type: object
-                    description: 'Applied filter parameters'
+                    description: 'Applied filter parameters. `limit` and `offset` are the values applied (capped or clamped), as in `pagination`.'
                     properties:
                       set:
                         type: string
@@ -4230,19 +4206,17 @@ paths:
             example: 'grottocenter'
         - name: from
           in: query
-          description: 'Filter records validated from this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD format'
+          description: 'Filter records validated from this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD (the whole day) or YYYY-MM-DDThh:mm:ssZ (UTC, to the second)'
           required: false
           schema:
             type: string
-            format: date
             example: '2023-01-25'
         - name: until
           in: query
-          description: 'Filter records validated until this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD format'
+          description: 'Filter records validated until this date (inclusive, filters on lastUpdate field) - YYYY-MM-DD (the whole day) or YYYY-MM-DDThh:mm:ssZ (UTC, to the second)'
           required: false
           schema:
             type: string
-            format: date
             example: '2023-12-31'
         - name: includeDeleted
           in: query
@@ -12022,7 +11996,10 @@ components:
         Bad request. Among other causes, a boolean parameter holds a value
         other than those accepted by `BooleanLike`. `metadata.field` names the
         parameter and `metadata.value` echoes the rejected value. Nothing is
-        written.
+        written. On the `/bibliographic-metadata/` list routes it also covers an
+        invalid `from` or `until` date (`YYYY-MM-DD` or `YYYY-MM-DDThh:mm:ssZ`) and,
+        on `/records` and `/identifiers`, a missing or invalid `limit`; those
+        answer a plain `{ message }` body.
       content:
         application/json:
           schema:

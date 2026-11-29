@@ -45,8 +45,15 @@ const unsupportedSearchField = (field) =>
     field,
   });
 
+// `YYYY-MM-DD`, and a datetime that already carries fractional seconds
+const BARE_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const FRACTIONAL_SECONDS = /\.\d+Z$/;
+
 /**
  * Builds criteria for filtering bibliographic metadata records using OAI-PMH parameters.
+ *
+ * `from` and `until` are dates (`YYYY-MM-DD`, covering the whole day) or UTC datetimes
+ * (`YYYY-MM-DDThh:mm:ssZ`, honoured to the second).
  *
  * @param {Object} parameters - OAI parameters (from, until, set)
  * @param {Object} baseCriteria - Base Waterline criteria (e.g. metadataStatus)
@@ -61,7 +68,8 @@ function buildOaiCriteria(parameters = {}, baseCriteria = {}) {
     const fromDate = new Date(parameters.from);
     if (Number.isNaN(fromDate.getTime()))
       throw new Error(`Invalid 'from' date: ${parameters.from}`);
-    fromDate.setUTCHours(0, 0, 0, 0);
+    // A bare date means the whole day; a datetime is honoured as given
+    if (BARE_DATE.test(parameters.from)) fromDate.setUTCHours(0, 0, 0, 0);
     range['>='] = fromDate;
   }
 
@@ -70,7 +78,12 @@ function buildOaiCriteria(parameters = {}, baseCriteria = {}) {
     const untilDate = new Date(parameters.until);
     if (Number.isNaN(untilDate.getTime()))
       throw new Error(`Invalid 'until' date: ${parameters.until}`);
-    untilDate.setUTCHours(23, 59, 59, 999);
+    if (BARE_DATE.test(parameters.until)) {
+      untilDate.setUTCHours(23, 59, 59, 999);
+    } else if (!FRACTIONAL_SECONDS.test(parameters.until)) {
+      // Second granularity: the bound includes the whole second
+      untilDate.setUTCMilliseconds(999);
+    }
     range['<='] = untilDate;
   }
 
@@ -105,10 +118,16 @@ function buildOaiSqlWhere(parameters = {}, baseCriteria = {}) {
     conditions.push(`metadata_status = ${bind(where.metadataStatus)}`);
   }
   if (where.lastUpdate && where.lastUpdate['>=']) {
-    conditions.push(`last_update >= ${bind(where.lastUpdate['>='])}`);
+    // ISO string + explicit cast: a bound Date would be sent in the host's time
+    // zone, and Postgres drops the offset when it casts to `timestamp`
+    conditions.push(
+      `last_update >= ${bind(where.lastUpdate['>='].toISOString())}::timestamp`
+    );
   }
   if (where.lastUpdate && where.lastUpdate['<=']) {
-    conditions.push(`last_update <= ${bind(where.lastUpdate['<='])}`);
+    conditions.push(
+      `last_update <= ${bind(where.lastUpdate['<='].toISOString())}::timestamp`
+    );
   }
   if (parameters.set) {
     conditions.push(`${bind(parameters.set)} = ANY(list_sets)`);

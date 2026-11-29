@@ -1,4 +1,5 @@
 const getRecordsPaginated = require('./get-records-paginated');
+const requireLimit = require('../../../utils/requireLimit');
 
 /**
  * Bibliographic Metadata Records Controller
@@ -16,13 +17,5 @@ const getRecordsPaginated = require('./get-records-paginated');
  * @param {string} [includeDeleted] - Optional parameter: (default: false) when set to 'true', includes records with metadataStatus = 'deleted'
  * @returns {Object} Same body as `records-paginated`
  */
-module.exports = async (req, res) => {
-  if (!(parseInt(req.query.limit, 10) > 0)) {
-    return res.badRequest({
-      message:
-        'The limit parameter is required (a positive integer, at most 1000). Use /api/v1/bibliographic-metadata/records-paginated to page through the records.',
-    });
-  }
-
-  return getRecordsPaginated(req, res);
-};
+module.exports = async (req, res) =>
+  requireLimit(req, res, 'records') ? getRecordsPaginated(req, res) : undefined;

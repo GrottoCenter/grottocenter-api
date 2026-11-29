@@ -1,6 +1,7 @@
 const BibliographicMetadataService = require('../../../services/BibliographicMetadataService');
 const ControllerService = require('../../../services/ControllerService');
 const readBoolParam = require('../../../utils/readBoolParam');
+const readOaiDates = require('../../../utils/readOaiDates');
 
 /**
  * Bibliographic Metadata Identifiers Controller with Pagination
@@ -27,16 +28,8 @@ module.exports = async (req, res) => {
     if (includeDeletedError) return res.badRequest(includeDeletedError);
 
     // Validate date parameters
-    if (req.query.from && Number.isNaN(Date.parse(req.query.from))) {
-      return res.badRequest({
-        message: 'Invalid from date parameter. Expected format: YYYY-MM-DD',
-      });
-    }
-    if (req.query.until && Number.isNaN(Date.parse(req.query.until))) {
-      return res.badRequest({
-        message: 'Invalid until date parameter. Expected format: YYYY-MM-DD',
-      });
-    }
+    const { error: datesError } = readOaiDates(req.query);
+    if (datesError) return res.badRequest({ message: datesError });
 
     // Extract and structure OAI-PMH query parameters for identifier retrieval
     const parameters = {
@@ -68,7 +61,8 @@ module.exports = async (req, res) => {
         offset: result.offset,
         hasNext: result.hasNext,
       },
-      parameters,
+      // What was applied, not what was asked: the limit is capped and clamped
+      parameters: { ...parameters, limit: result.limit, offset: result.offset },
     };
 
     const params = {
