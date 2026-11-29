@@ -13,7 +13,7 @@ const MAX_IDS_PER_REQUEST = 100;
  * `:id` is one id or up to 100 comma-separated ids; a malformed id or a longer list
  * answers 400. With several ids the answer is an array with one entry per requested id,
  * in the request order (a duplicated id appears twice). An id that does not exist gets
- * `{ id, metadata: null, error: 'Record not found' }`; the call answers 404 only when
+ * `{ id, metadata: null, format, country: null, error: 'Record not found' }`; the call answers 404 only when
  * none of the ids exists.
  */
 module.exports = async (req, res) => {
