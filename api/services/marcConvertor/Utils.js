@@ -66,7 +66,7 @@ function determineIsoCode3166(countryCode) {
  * @returns {string} - Returns 's' for collection, 'a' for article, m for other
  */
 function determineBibliographicLevel(type) {
-  switch (type.toLowerCase()) {
+  switch ((type || '').toLowerCase()) {
     case 'collection':
       return 's';
     case 'article':
@@ -107,12 +107,14 @@ function determineTypeDocument(types) {
       return 'i'; // sound record no musical
 
     case 'image':
+    case 'still image':
       return 'k'; // document graphic 2 dimension
 
     case 'interactive resource':
       return 'l'; // electronical support
 
     case 'dataset':
+    case 'software':
       return 'l'; // electronical support
 
     case 'physical object':

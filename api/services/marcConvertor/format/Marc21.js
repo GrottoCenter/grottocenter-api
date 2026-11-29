@@ -18,14 +18,16 @@ const LEADER_TYPE_OF_RECORD = {
   'moving image': 'g',
   sound: 'i',
   image: 'k',
+  'still image': 'k',
   dataset: 'm',
+  software: 'm',
   'interactive resource': 'm',
   'physical object': 'r',
 };
 
 const LEADER_BIBLIOGRAPHIC_LEVEL = {
   article: 'a', // monographic component part
-  collection: 'c',
+  collection: 's', // a Grottocenter collection is a periodical: a serial, not an archival `c`
 };
 
 /** Leader/06 for a Grottocenter document type. */
