@@ -1,89 +1,28 @@
-const BibliographicMetadataService = require('../../../services/BibliographicMetadataService');
-const ControllerService = require('../../../services/ControllerService');
-const readBoolParam = require('../../../utils/readBoolParam');
+const getRecordsPaginated = require('./get-records-paginated');
 
 /**
  * Bibliographic Metadata Records Controller
  *
- * Retrieves complete bibliographic metadata records matching the specified OAI-PMH criteria.
- * This endpoint implements the ListRecords verb of the OAI-PMH protocol, returning full
- * metadata content including headers and record data for harvesting purposes.
+ * Deprecated alias of `records-paginated`. It used to return every record of the view
+ * in one response, which exhausted the memory of the API: `limit` is now required and
+ * the page is capped (see `records-paginated`). Without `limit` it answers 400.
  *
  * @route GET /api/v1/bibliographic-metadata/records
+ * @param {number} limit - Required. Maximum number of records to return (1 to 1000)
+ * @param {number} [offset=0] - Number of records to skip
  * @param {string} [set] - Optional OAI-PMH set specification to filter records (e.g. 'grottocenter:issue')
  * @param {string} [from] - Optional start date (inclusive, filters on `lastUpdate`) – format: YYYY-MM-DD
  * @param {string} [until] - Optional end date (inclusive, filters on `lastUpdate`) – format: YYYY-MM-DD
  * @param {string} [includeDeleted] - Optional parameter: (default: false) when set to 'true', includes records with metadataStatus = 'deleted'
- * @returns {Object} Response containing records array, count, and parameters
- * @returns {Array} response.records - Array of complete bibliographic metadata records
- * @returns {number} response.count - Total number of records returned
- * @returns {Object} response.parameters - Applied filter parameters
+ * @returns {Object} Same body as `records-paginated`
  */
 module.exports = async (req, res) => {
-  try {
-    const { value: includeDeleted, error: includeDeletedError } = readBoolParam(
-      req,
-      'includeDeleted',
-      false
-    );
-    if (includeDeletedError) return res.badRequest(includeDeletedError);
-
-    // Validate date parameters
-    if (req.query.from && Number.isNaN(Date.parse(req.query.from))) {
-      return res.badRequest({
-        message: 'Invalid from date parameter. Expected format: YYYY-MM-DD',
-      });
-    }
-    if (req.query.until && Number.isNaN(Date.parse(req.query.until))) {
-      return res.badRequest({
-        message: 'Invalid until date parameter. Expected format: YYYY-MM-DD',
-      });
-    }
-
-    // Extract and structure OAI-PMH query parameters for record retrieval
-    const parameters = {
-      set: req.query.set,
-      from: req.query.from,
-      until: req.query.until,
-    };
-
-    const filter = {};
-    if (!includeDeleted) {
-      filter.metadataStatus = 'registered';
-    }
-
-    // Retrieve complete bibliographic metadata records matching the specified criteria
-    const records = await BibliographicMetadataService.getOAIRecords(
-      parameters,
-      filter
-    );
-
-    // Localize parent descriptions for each record
-    const localizedRecords = await Promise.all(
-      records.map((record) =>
-        sails.helpers.localizeParentDescriptions(record, req)
-      )
-    );
-
-    // Structure response with records, count, and applied parameters
-    const response = {
-      records: localizedRecords,
-      count: localizedRecords.length,
-      parameters,
-    };
-
-    const params = {
-      controllerMethod: 'BibliographicMetadataController.getRecords',
-      searchedItem: 'bibliographic records',
-      notFoundMessage: 'No records found matching the criteria',
-    };
-
-    return ControllerService.treat(req, null, response, params, res);
-  } catch (error) {
-    sails.log.error('Error in get-records controller:', error);
-    return res.serverError({
-      message: 'Internal server error while retrieving records',
-      error: error.message,
+  if (!(parseInt(req.query.limit, 10) > 0)) {
+    return res.badRequest({
+      message:
+        'The limit parameter is required (a positive integer, at most 1000). Use /api/v1/bibliographic-metadata/records-paginated to page through the records.',
     });
   }
+
+  return getRecordsPaginated(req, res);
 };

@@ -28,7 +28,7 @@ const ENDPOINTS = [
     'records-paginated',
   ].map((path) => ({
     method: 'get',
-    url: `/api/v1/bibliographic-metadata/${path}`,
+    url: `/api/v1/bibliographic-metadata/${path}?limit=5`,
     param: 'includeDeleted',
   })),
   {

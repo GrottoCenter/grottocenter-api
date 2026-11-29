@@ -105,6 +105,46 @@ describe('Bibliographic Metadata Count Controller', () => {
       });
   });
 
+  it('should add the deleted record of a set when includeDeleted=true', async () => {
+    const get = (query) =>
+      supertest(sails.hooks.http.app)
+        .get(`/api/v1/bibliographic-metadata/count?${query}`)
+        .set('Authorization', adminToken)
+        .expect(200);
+
+    const registered = await get('set=grottocenter:collection');
+    const all = await get('set=grottocenter:collection&includeDeleted=true');
+    all.body.count.should.equal(registered.body.count + 1); // id 13 is deleted
+  });
+
+  it('should count the same rows the paginated endpoint lists for a set and a date range', async () => {
+    const query = 'set=grottocenter:sound&from=2025-01-01&until=2025-01-31';
+    const [count, listed] = await Promise.all([
+      supertest(sails.hooks.http.app)
+        .get(`/api/v1/bibliographic-metadata/count?${query}`)
+        .set('Authorization', adminToken)
+        .expect(200),
+      supertest(sails.hooks.http.app)
+        .get(`/api/v1/bibliographic-metadata/identifiers-paginated?${query}`)
+        .set('Authorization', adminToken)
+        .expect(200),
+    ]);
+    count.body.count.should.equal(listed.body.identifiers.length);
+  });
+
+  it('should answer 400 for an invalid from or until date', async () => {
+    await supertest(sails.hooks.http.app)
+      .get('/api/v1/bibliographic-metadata/count?from=garbage')
+      .set('Authorization', adminToken)
+      .expect(400);
+    await supertest(sails.hooks.http.app)
+      .get(
+        '/api/v1/bibliographic-metadata/count?until=garbage&set=grottocenter'
+      )
+      .set('Authorization', adminToken)
+      .expect(400);
+  });
+
   after(() => {
     // Restore original timezone
     delete process.env.TZ;

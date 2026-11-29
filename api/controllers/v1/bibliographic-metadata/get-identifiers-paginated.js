@@ -26,6 +26,18 @@ module.exports = async (req, res) => {
     );
     if (includeDeletedError) return res.badRequest(includeDeletedError);
 
+    // Validate date parameters
+    if (req.query.from && Number.isNaN(Date.parse(req.query.from))) {
+      return res.badRequest({
+        message: 'Invalid from date parameter. Expected format: YYYY-MM-DD',
+      });
+    }
+    if (req.query.until && Number.isNaN(Date.parse(req.query.until))) {
+      return res.badRequest({
+        message: 'Invalid until date parameter. Expected format: YYYY-MM-DD',
+      });
+    }
+
     // Extract and structure OAI-PMH query parameters for identifier retrieval
     const parameters = {
       set: req.query.set,

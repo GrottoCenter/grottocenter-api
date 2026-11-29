@@ -51,6 +51,34 @@ describe('Bibliographic Metadata Get Identifiers Paginated Controller', () => {
       });
   });
 
+  it('should cap an oversized limit at 1000', (done) => {
+    supertest(sails.hooks.http.app)
+      .get('/api/v1/bibliographic-metadata/identifiers-paginated?limit=1000000')
+      .set('Authorization', adminToken)
+      .expect(200)
+      .end((err, res) => {
+        if (err) return done(err);
+        res.body.pagination.should.have.property('limit', 1000);
+        res.body.identifiers.length.should.be.belowOrEqual(1000);
+        return done();
+      });
+  });
+
+  it('should cap an oversized limit at 1000 when filtering by set', (done) => {
+    supertest(sails.hooks.http.app)
+      .get(
+        '/api/v1/bibliographic-metadata/identifiers-paginated?set=grottocenter:sound&limit=1000000'
+      )
+      .set('Authorization', adminToken)
+      .expect(200)
+      .end((err, res) => {
+        if (err) return done(err);
+        res.body.pagination.should.have.property('limit', 1000);
+        res.body.identifiers.length.should.equal(5);
+        return done();
+      });
+  });
+
   it('should respect limit parameter', (done) => {
     supertest(sails.hooks.http.app)
       .get('/api/v1/bibliographic-metadata/identifiers-paginated?limit=5')
