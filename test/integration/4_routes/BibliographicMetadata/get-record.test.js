@@ -349,6 +349,17 @@ describe('Bibliographic Metadata Get Record Controller', () => {
       });
   });
 
+  ['99999999999', '2147483648', '0', '-1', '1e3', '1.5', 'abc'].forEach(
+    (id) => {
+      it(`should return 404, not 500, for the id "${id}"`, async () => {
+        await supertest(sails.hooks.http.app)
+          .get(`/api/v1/bibliographic-metadata/record/${id}`)
+          .set('Authorization', adminToken)
+          .expect(404);
+      });
+    }
+  );
+
   it('should return dataset record', (done) => {
     supertest(sails.hooks.http.app)
       .get('/api/v1/bibliographic-metadata/record/11')

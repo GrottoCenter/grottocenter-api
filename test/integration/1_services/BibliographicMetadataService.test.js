@@ -972,7 +972,7 @@ describe('BibliographicMetadataService', () => {
       stub.rejects(new Error('connection refused'));
 
       await biblioService
-        .searchMetadata({ title: 'x' })
+        .searchMetadata({ title: 'xx' })
         .should.be.rejectedWith('connection refused');
       stub.callCount.should.equal(1);
     });
@@ -1470,12 +1470,10 @@ describe('BibliographicMetadataService', () => {
       results.length.should.equal(0);
     });
 
-    it('should handle search with whitespace-only title', async () => {
-      const { rows: results } = await service.searchMetadata({
-        title: '   ',
-      });
-      results.should.be.an.Array();
-      results.length.should.equal(0);
+    it('should reject a whitespace-only title as too short', async () => {
+      await service
+        .searchMetadata({ title: '   ' })
+        .should.be.rejectedWith(/Unsupported search field or value: title/);
     });
 
     it('should exclude the negated bibliographiclevel from the results', async () => {

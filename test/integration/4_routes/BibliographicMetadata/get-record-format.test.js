@@ -60,6 +60,41 @@ describe('Bibliographic Metadata features', () => {
       should(res.body.message).containEql('Unsupported format');
     });
 
+    [
+      'abc',
+      '1,2,',
+      ',',
+      '99999999999',
+      '1,99999999999',
+      '0',
+      '-1',
+      '1e3',
+      '1.5',
+      '1,,2',
+    ].forEach((ids) => {
+      it(`should return 400 for the malformed ids "${ids}"`, async () => {
+        const res = await supertest(sails.hooks.http.app)
+          .get(`/api/v1/bibliographic-metadata/${ids}/format/unimarc`)
+          .set('Accept', 'application/json')
+          .expect(400);
+        should(res.body.message).containEql('Invalid id');
+      });
+    });
+
+    it('should return 400 above 100 ids and accept exactly 100', async () => {
+      const ids = (n) => Array.from({ length: n }, (_, i) => i + 1).join(',');
+      const tooMany = await supertest(sails.hooks.http.app)
+        .get(`/api/v1/bibliographic-metadata/${ids(101)}/format/unimarc`)
+        .set('Accept', 'application/json')
+        .expect(400);
+      should(tooMany.body.message).containEql('at most 100');
+      const res = await supertest(sails.hooks.http.app)
+        .get(`/api/v1/bibliographic-metadata/${ids(100)}/format/unimarc`)
+        .set('Accept', 'application/json')
+        .expect(200);
+      should(res.body).be.an.Array();
+    });
+
     it('should return not found for non-existent document', (done) => {
       supertest(sails.hooks.http.app)
         .get('/api/v1/bibliographic-metadata/999999/format/marc21')

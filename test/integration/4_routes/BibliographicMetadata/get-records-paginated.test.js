@@ -125,6 +125,74 @@ describe('Bibliographic Metadata Get Records Paginated Controller', () => {
       .expect(200);
   });
 
+  it('should return the total of matching rows whatever the page', async () => {
+    const get = (query) =>
+      supertest(sails.hooks.http.app)
+        .get(`/api/v1/bibliographic-metadata/records-paginated?${query}`)
+        .set('Authorization', adminToken)
+        .expect(200);
+
+    (await get('limit=3')).body.pagination.should.have.property('total', 20);
+    (await get('limit=3&offset=18')).body.pagination.should.have.property(
+      'total',
+      20
+    );
+    (
+      await get('limit=3&includeDeleted=true')
+    ).body.pagination.should.have.property('total', 21);
+    (
+      await get('set=grottocenter:sound&limit=2')
+    ).body.pagination.should.have.property('total', 5);
+    // Past the last row there is no page left, but the total is still known
+    const past = (await get('set=grottocenter:sound&offset=50')).body;
+    past.records.should.have.length(0);
+    past.pagination.should.have.property('total', 5);
+  });
+
+  it('should list a page with a set in ascending id order', async () => {
+    const res = await supertest(sails.hooks.http.app)
+      .get(
+        '/api/v1/bibliographic-metadata/records-paginated?set=grottocenter:sound&limit=5'
+      )
+      .set('Authorization', adminToken)
+      .expect(200);
+    const ids = res.body.records.map(
+      (r) => r.id || r.oaiIdentifier.split(':').pop() * 1
+    );
+    ids.should.eql([...ids].sort((a, b) => a - b));
+    ids.should.have.length(5);
+  });
+
+  it('should answer 200 with a default page for a negative limit or offset, with or without a set', async () => {
+    for (const query of [
+      'limit=-5',
+      'offset=-5',
+      'set=grottocenter:sound&limit=-5&offset=-5',
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await supertest(sails.hooks.http.app)
+        .get(`/api/v1/bibliographic-metadata/records-paginated?${query}`)
+        .set('Authorization', adminToken)
+        .expect(200);
+      res.body.pagination.should.have.property('limit', 50);
+      res.body.pagination.should.have.property('offset', 0);
+    }
+  });
+
+  it('should answer 400 for an invalid from or until date, with or without a set', async () => {
+    for (const query of [
+      'from=garbage',
+      'until=garbage',
+      'set=grottocenter:sound&from=garbage',
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      await supertest(sails.hooks.http.app)
+        .get(`/api/v1/bibliographic-metadata/records-paginated?${query}`)
+        .set('Authorization', adminToken)
+        .expect(400);
+    }
+  });
+
   it('should respect limit parameter', (done) => {
     supertest(sails.hooks.http.app)
       .get('/api/v1/bibliographic-metadata/records-paginated?limit=5')

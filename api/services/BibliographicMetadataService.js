@@ -14,6 +14,8 @@
  * Database Model: VBibliographicMetadata
  */
 
+const escapeLike = require('../utils/escapeLike');
+
 // Enumeration of valid metadata status values for bibliographic records
 const METADATA_STATUS = {
   REGISTERED: 'registered',
@@ -26,6 +28,12 @@ const DEFAULT_SEARCH_MAX_ROWS = 10000;
 // Page size when the caller gives no `limit`, and the ceiling it cannot exceed
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 1000;
+
+// Shortest term a text search accepts: a single character matches most of the catalogue
+const MIN_SEARCH_TERM_LENGTH = 2;
+
+// Search fields matched with `ILIKE '%term%'`
+const TEXT_SEARCH_FIELDS = ['title', 'any', 'author', 'publisher'];
 
 // Largest value of a Postgres `integer` column such as `id_document`
 const MAX_INT4 = 2147483647;
@@ -141,6 +149,21 @@ function buildOaiSqlWhere(parameters = {}, baseCriteria = {}) {
 }
 
 /**
+ * Counts the rows of `v_bibliographic_metadata` matching the OAI-PMH filters.
+ * @param {Object} parameters - OAI parameters (from, until, set)
+ * @param {Object} filter - Base criteria (e.g. metadataStatus)
+ * @returns {Promise<number>} Number of matching rows
+ */
+async function countOaiRows(parameters, filter) {
+  const { whereSQL, params } = buildOaiSqlWhere(parameters, filter);
+  const { rows } = await sails.sendNativeQuery(
+    `SELECT count(*)::int AS count FROM v_bibliographic_metadata ${whereSQL}`,
+    params
+  );
+  return rows[0].count;
+}
+
+/**
  * Reads `limit` and `offset` from the OAI parameters: a missing or invalid `limit`
  * becomes DEFAULT_PAGE_SIZE and a larger one is capped at MAX_PAGE_SIZE, so one call
  * can never load the whole view.
@@ -167,18 +190,22 @@ async function getOAIRecordsPaginatedWithoutSet(
     const { where } = buildOaiCriteria(parameters, filter);
 
     // No set filter - use Waterline with pagination directly
-    const rows = await sails.models.vbibliographicmetadata.find({
-      where,
-      limit: limit + 1, // Fetch one extra record to determine if there are more pages (hasNext)
-      skip: offset,
-      sort: 'id ASC', // Ensure consistent ordering
-    });
+    const [rows, total] = await Promise.all([
+      sails.models.vbibliographicmetadata.find({
+        where,
+        limit: limit + 1, // Fetch one extra record to determine if there are more pages (hasNext)
+        skip: offset,
+        sort: 'id ASC', // Ensure consistent ordering
+      }),
+      countOaiRows(parameters, filter),
+    ]);
 
     const hasNext = rows.length > limit;
     const records = hasNext ? rows.slice(0, limit) : rows;
 
     return {
       records,
+      total,
       limit,
       offset,
       hasNext,
@@ -202,14 +229,17 @@ async function getOAIRecordsPaginatedWithSet(
 
     // The set filter needs `= ANY(list_sets)`, which Waterline cannot express:
     // page the ids in SQL, then load those rows
-    const { rows: ids } = await sails.sendNativeQuery(
-      `SELECT id_document AS id
-       FROM v_bibliographic_metadata
-       ${whereSQL}
-       ORDER BY id_document ASC
-       LIMIT $${nextIndex} OFFSET $${nextIndex + 1}`,
-      [...params, limit + 1, offset] // One extra row tells whether there is a next page
-    );
+    const [{ rows: ids }, total] = await Promise.all([
+      sails.sendNativeQuery(
+        `SELECT id_document AS id
+         FROM v_bibliographic_metadata
+         ${whereSQL}
+         ORDER BY id_document ASC
+         LIMIT $${nextIndex} OFFSET $${nextIndex + 1}`,
+        [...params, limit + 1, offset] // One extra row tells whether there is a next page
+      ),
+      countOaiRows(parameters, filter),
+    ]);
 
     const hasNext = ids.length > limit;
     const idList = hasNext ? ids.slice(0, limit) : ids;
@@ -221,6 +251,7 @@ async function getOAIRecordsPaginatedWithSet(
 
     return {
       records,
+      total,
       limit,
       offset,
       hasNext,
@@ -240,19 +271,23 @@ async function getOAIIdentifiersPaginatedWithoutSet(
 
     const { where } = buildOaiCriteria(parameters, filter);
 
-    const rows = await sails.models.vbibliographicmetadata.find({
-      where,
-      select: ['oaiIdentifier', 'lastUpdate', 'listSets'],
-      limit: limit + 1, // Fetch one extra identifier to determine if there are more pages (hasNext)
-      skip: offset,
-      sort: 'id ASC',
-    });
+    const [rows, total] = await Promise.all([
+      sails.models.vbibliographicmetadata.find({
+        where,
+        select: ['oaiIdentifier', 'lastUpdate', 'listSets'],
+        limit: limit + 1, // Fetch one extra identifier to determine if there are more pages (hasNext)
+        skip: offset,
+        sort: 'id ASC',
+      }),
+      countOaiRows(parameters, filter),
+    ]);
 
     const hasNext = rows.length > limit;
     const identifiers = hasNext ? rows.slice(0, limit) : rows;
 
     return {
       identifiers,
+      total,
       limit,
       offset,
       hasNext,
@@ -274,20 +309,24 @@ async function getOAIIdentifiersPaginatedWithSet(
       filter
     );
 
-    const { rows } = await sails.sendNativeQuery(
-      `SELECT oai_identifier AS "oaiIdentifier", last_update AS "lastUpdate", list_sets AS "listSets"
-       FROM v_bibliographic_metadata
-       ${whereSQL}
-       ORDER BY id_document ASC
-       LIMIT $${nextIndex} OFFSET $${nextIndex + 1}`,
-      [...params, limit + 1, offset] // One extra row tells whether there is a next page
-    );
+    const [{ rows }, total] = await Promise.all([
+      sails.sendNativeQuery(
+        `SELECT oai_identifier AS "oaiIdentifier", last_update AS "lastUpdate", list_sets AS "listSets"
+         FROM v_bibliographic_metadata
+         ${whereSQL}
+         ORDER BY id_document ASC
+         LIMIT $${nextIndex} OFFSET $${nextIndex + 1}`,
+        [...params, limit + 1, offset] // One extra row tells whether there is a next page
+      ),
+      countOaiRows(parameters, filter),
+    ]);
 
     const hasNext = rows.length > limit;
     const identifiers = hasNext ? rows.slice(0, limit) : rows;
 
     return {
       identifiers,
+      total,
       limit,
       offset,
       hasNext,
@@ -496,6 +535,13 @@ module.exports = {
         conditions.push('false');
         return;
       }
+      // A one-character term matches most of the catalogue
+      if (
+        TEXT_SEARCH_FIELDS.includes(searchField) &&
+        String(value).trim().length < MIN_SEARCH_TERM_LENGTH
+      ) {
+        throw unsupportedSearchField(searchField);
+      }
 
       switch (searchField) {
         case 'id': {
@@ -511,7 +557,7 @@ module.exports = {
           break;
         }
         case 'title': {
-          params.push(`%${value}%`);
+          params.push(`%${escapeLike(value)}%`);
           conditions.push(
             useUnaccent
               ? `unaccent(${dbField}) ILIKE unaccent($${currentParamIndex})`
@@ -524,7 +570,7 @@ module.exports = {
           // One parameter shared by every field: the term matches a record
           // when it is found in any of them. Columns come from the mappings
           // so `any` follows them.
-          params.push(`%${value}%`);
+          params.push(`%${escapeLike(value)}%`);
           const p = `$${currentParamIndex}`;
           const like = (column) =>
             useUnaccent
@@ -554,7 +600,7 @@ module.exports = {
         }
         case 'author':
         case 'publisher': {
-          params.push(`%${value}%`);
+          params.push(`%${escapeLike(value)}%`);
           conditions.push(`${dbField} ILIKE $${currentParamIndex}`);
           currentParamIndex += 1;
           break;
@@ -580,7 +626,7 @@ module.exports = {
         case 'ean':
         case 'isbn':
         case 'issn': {
-          params.push(`%${searchField}:${value}%`);
+          params.push(`%${searchField}:${escapeLike(value)}%`);
           conditions.push(`${dbField} ILIKE $${currentParamIndex}`);
           currentParamIndex += 1;
           break;
@@ -932,14 +978,7 @@ module.exports = {
     filter = { metadataStatus: METADATA_STATUS.REGISTERED }
   ) {
     try {
-      const { whereSQL, params } = buildOaiSqlWhere(parameters, filter);
-
-      const { rows } = await sails.sendNativeQuery(
-        `SELECT count(*)::int AS count FROM v_bibliographic_metadata ${whereSQL}`,
-        params
-      );
-
-      return rows[0].count;
+      return await countOaiRows(parameters, filter);
     } catch (error) {
       sails.log.error('Error in countPublication:', error);
       throw error;
