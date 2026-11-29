@@ -38,7 +38,7 @@ module.exports = async (req, res) => {
     const { ids, error } = readIdListParam(id, MAX_IDS_PER_REQUEST);
     if (error) return res.badRequest({ message: error });
 
-    const isMultipleIds = id.includes(',');
+    const isMultipleIds = ids.length > 1;
     const bibliographicMetadata =
       await BibliographicMetadataService.getMetadata(ids);
 

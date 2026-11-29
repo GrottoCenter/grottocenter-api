@@ -68,7 +68,7 @@ describe('BibliographicMetadata search', () => {
         .set('Accept', 'application/json');
 
     it('should match % and _ literally instead of as wildcards', async () => {
-      // None of the fixture titles, authors or publishers contains these characters
+      // None of the fixtures contains `%`, `\\`, `__` or `D_c`
       for (const term of ['%%', '__', '\\\\', 'Doc%', 'D_c']) {
         for (const field of ['title', 'any', 'author', 'publisher']) {
           // eslint-disable-next-line no-await-in-loop
@@ -78,12 +78,29 @@ describe('BibliographicMetadata search', () => {
       }
     });
 
+    it('should match a literal underscore, and no longer any character in its place', async () => {
+      // Fixture titles "Document 3|5|10|16|19 on interactive_resource"
+      for (const field of ['title', 'any']) {
+        // eslint-disable-next-line no-await-in-loop
+        const exact = await search({ [field]: 'interactive_resource' }).expect(
+          200
+        );
+        exact.body.total.should.equal(5, `${field}: literal _`);
+        // eslint-disable-next-line no-await-in-loop
+        const other = await search({ [field]: 'interactive resource' }).expect(
+          200
+        );
+        other.body.total.should.equal(0, `${field}: _ is not a wildcard`);
+      }
+    });
+
     it('should answer 400 for a text term shorter than two characters', async () => {
       for (const field of ['title', 'any', 'author', 'publisher']) {
         // eslint-disable-next-line no-await-in-loop
         const res = await search({ [field]: '%' }).expect(400);
         res.body.should.have.property('error', 'UNSUPPORTED_SEARCH_FIELD');
         res.body.should.have.property('field', field);
+        res.body.message.should.match(/at least 2 characters/);
       }
       await search({ title: ' a ' }).expect(400);
     });
