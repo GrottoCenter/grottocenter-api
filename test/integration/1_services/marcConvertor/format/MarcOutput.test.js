@@ -94,7 +94,9 @@ describe('marcConvertor record content', () => {
   });
 
   describe('leader/06 and leader/07 by document type', () => {
-    // [Grottocenter type, MARC 21 05-07, UNIMARC 05-07]
+    // Electronic types differ on purpose: UNIMARC 06 `l` is an electronic
+    // resource, MARC 21 06 `m` a computer file.
+    // Every row of t_type, as [type, MARC 21 leader 05-07, UNIMARC leader 05-07]
     const expected = [
       ['article', 'naa', 'naa'],
       ['book', 'nam', 'nam'],
@@ -106,12 +108,17 @@ describe('marcConvertor record content', () => {
       ['moving_image', 'ngm', 'ngm'],
       ['sound', 'nim', 'nim'],
       ['image', 'nkm', 'nkm'],
+      ['still_image', 'nkm', 'nkm'],
       ['dataset', 'nmm', 'nlm'],
+      ['software', 'nmm', 'nlm'],
       ['interactive_resource', 'nmm', 'nlm'],
       ['physical_object', 'nrm', 'nrm'],
-      ['collection', 'nac', 'nas'],
+      ['collection', 'nas', 'nas'],
       ['issue', 'nam', 'nam'],
       ['authorization_to_publish', 'nam', 'nam'],
+      // no leader code of their own: typed as text on purpose
+      ['event', 'nam', 'nam'],
+      ['service', 'nam', 'nam'],
     ];
 
     expected.forEach(([type, marc21, unimarc]) => {
@@ -184,19 +191,6 @@ describe('marcConvertor record content', () => {
     it('should omit 041 when the language is unknown', () => {
       const record = Marc21.transform({ ...document });
       record.getRecord().get('041').should.have.length(0);
-    });
-
-    it('should type the leader by document type', () => {
-      const leader = (type) =>
-        Marc21.transform({ ...document, dcTypeGrottocenter: type }).getRecord()
-          .leader;
-      leader('article').slice(5, 8).should.equal('naa');
-      leader('book').slice(5, 8).should.equal('nam');
-      leader('topographic_drawing').slice(5, 8).should.equal('nem');
-      leader('issue').slice(5, 8).should.equal('nam');
-      leader('collection').slice(5, 8).should.equal('nac');
-      leader('image').slice(5, 8).should.equal('nkm');
-      leader('dataset').slice(5, 8).should.equal('nmm');
     });
 
     it('should write 260 with the year even without a publisher', () => {

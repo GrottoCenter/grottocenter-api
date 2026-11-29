@@ -104,6 +104,11 @@ describe('marcConvertor/Utils', () => {
       should(Utils.determineBibliographicLevel('report')).equal('m');
       should(Utils.determineBibliographicLevel('unknown')).equal('m');
     });
+
+    it('should return m without a type', () => {
+      should(Utils.determineBibliographicLevel(null)).equal('m');
+      should(Utils.determineBibliographicLevel(undefined)).equal('m');
+    });
   });
 
   describe('determineTypeDocument', () => {
@@ -130,11 +135,13 @@ describe('marcConvertor/Utils', () => {
 
     it('should return k for image', () => {
       should(Utils.determineTypeDocument(['image'])).equal('k');
+      should(Utils.determineTypeDocument(['still image'])).equal('k');
     });
 
     it('should return l for interactive resource', () => {
       should(Utils.determineTypeDocument(['interactive resource'])).equal('l');
       should(Utils.determineTypeDocument(['dataset'])).equal('l');
+      should(Utils.determineTypeDocument(['software'])).equal('l');
     });
 
     it('should return a for collection, issue and authorization to publish', () => {
