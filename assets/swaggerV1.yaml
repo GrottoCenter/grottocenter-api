@@ -4023,7 +4023,7 @@ paths:
             default: false
       responses:
         '400':
-          description: Invalid `includeDeleted` flag, or invalid `from` or `until` date.
+          $ref: '#/components/responses/InvalidBoolean'
         '200':
           description: Successful operation
           content:
@@ -4125,7 +4125,7 @@ paths:
             default: false
       responses:
         '400':
-          description: Invalid `includeDeleted` flag, or invalid `from` or `until` date.
+          $ref: '#/components/responses/InvalidBoolean'
         '200':
           description: Successful operation
           content:
@@ -4233,7 +4233,7 @@ paths:
             default: false
       responses:
         '400':
-          description: Invalid `includeDeleted` flag, or invalid `from` or `until` date.
+          $ref: '#/components/responses/InvalidBoolean'
         '200':
           description: Successful operation
           content:

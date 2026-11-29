@@ -540,7 +540,11 @@ module.exports = {
         TEXT_SEARCH_FIELDS.includes(searchField) &&
         String(value).trim().length < MIN_SEARCH_TERM_LENGTH
       ) {
-        throw unsupportedSearchField(searchField);
+        // Same code and field as an unsupported field, so callers that map it keep
+        // working; only the message says what is wrong
+        throw Object.assign(unsupportedSearchField(searchField), {
+          message: `Search term for ${searchField} must be at least ${MIN_SEARCH_TERM_LENGTH} characters long`,
+        });
       }
 
       switch (searchField) {

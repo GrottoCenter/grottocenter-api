@@ -1473,7 +1473,9 @@ describe('BibliographicMetadataService', () => {
     it('should reject a whitespace-only title as too short', async () => {
       await service
         .searchMetadata({ title: '   ' })
-        .should.be.rejectedWith(/Unsupported search field or value: title/);
+        .should.be.rejectedWith(
+          /Search term for title must be at least 2 characters long/
+        );
     });
 
     it('should exclude the negated bibliographiclevel from the results', async () => {
