@@ -3717,7 +3717,10 @@ paths:
       security: []
       description: >-
         Get bibliographic metadata by ID and convert to specific MARC format.
-        `id` is one id, or up to 100 comma-separated ids (the response is then an array).
+        `id` is one id, or up to 100 comma-separated ids. With several ids the response is an array
+        with one entry per requested id, in the request order (a duplicated id appears twice).
+        An id that does not exist keeps its place as `{ id, metadata: null, error: 'Record not found' }`;
+        the call answers 404 only when none of the ids exists.
       parameters:
         - name: id
           in: path
@@ -3742,19 +3745,12 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  metadata:
-                    type: object
-                    description: 'Converted MARC record'
-                  format:
-                    type: string
-                    description: 'Applied MARC format'
-                    example: 'unimarc'
-                  country:
-                    type: string
-                    description: 'Applied country code'
-                    example: 'it'
+                oneOf:
+                  - $ref: '#/components/schemas/MarcRecordEntry'
+                  - type: array
+                    description: 'One entry per requested id, in the request order'
+                    items:
+                      $ref: '#/components/schemas/MarcRecordEntry'
         '400':
           description: 'ID and format parameters are required, the MARC format is not supported (supported formats: marc21, unimarc), an id is malformed or out of range, or more than 100 ids were given. The format is checked first, then the ids, before any record is fetched.'
           content:
@@ -12721,6 +12717,30 @@ components:
             empty. Pending and refused documents are not exported.
           default: 'registered'
 
+    MarcRecordEntry:
+      type: object
+      properties:
+        id:
+          type: integer
+          description: 'Id of the record, as requested'
+          example: 25022
+        metadata:
+          type: object
+          nullable: true
+          description: 'Converted MARC record; null when the id does not exist'
+        format:
+          type: string
+          description: 'Applied MARC format'
+          example: 'unimarc'
+        country:
+          type: string
+          nullable: true
+          description: 'Applied country code; null when the id does not exist'
+          example: 'it'
+        error:
+          type: string
+          description: 'Only present when the id does not exist'
+          example: 'Record not found'
     BibliographicMetadataIdentifier:
       type: object
       description: 'Minimal bibliographic metadata for identifier listing'

@@ -11,7 +11,10 @@ const MAX_IDS_PER_REQUEST = 100;
  * GET /bibliographic-metadata/:id/format/:format
  *
  * `:id` is one id or up to 100 comma-separated ids; a malformed id or a longer list
- * answers 400.
+ * answers 400. With several ids the answer is an array with one entry per requested id,
+ * in the request order (a duplicated id appears twice). An id that does not exist gets
+ * `{ id, metadata: null, error: 'Record not found' }`; the call answers 404 only when
+ * none of the ids exists.
  */
 module.exports = async (req, res) => {
   try {
@@ -48,21 +51,38 @@ module.exports = async (req, res) => {
       });
     }
 
-    const response = await Promise.all(
-      bibliographicMetadata.map(async (document) => {
+    // One entry per requested id, in the request order: a client pairs the
+    // records with the ids it sent. The database returns each record once and
+    // in no particular order, and nothing for an unknown id.
+    const documentsById = new Map(
+      bibliographicMetadata.map((document) => [document.id, document])
+    );
+    const convertedById = new Map();
+    await Promise.all(
+      [...documentsById.values()].map(async (document) => {
         const [marcRecord, countrySelected] =
           await MarcConvertorService.documentToMarc(
             document,
             marcFormat,
             country
           );
-        return {
+        convertedById.set(document.id, {
           id: document.id,
           metadata: marcRecord,
           format: marcFormat,
           country: countrySelected,
-        };
+        });
       })
+    );
+    const response = ids.map(
+      (requestedId) =>
+        convertedById.get(requestedId) || {
+          id: requestedId,
+          metadata: null,
+          format: marcFormat,
+          country: null,
+          error: 'Record not found',
+        }
     );
 
     const params = {
