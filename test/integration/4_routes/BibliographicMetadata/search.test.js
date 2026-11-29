@@ -60,6 +60,34 @@ describe('BibliographicMetadata search', () => {
       res.body.total.should.equal(res.body.data.length);
     });
 
+    const search = (body) =>
+      supertest(sails.hooks.http.app)
+        .post('/api/v1/bibliographic-metadata/search')
+        .send(body)
+        .set('Content-type', 'application/json')
+        .set('Accept', 'application/json');
+
+    it('should match % and _ literally instead of as wildcards', async () => {
+      // None of the fixture titles, authors or publishers contains these characters
+      for (const term of ['%%', '__', '\\\\', 'Doc%', 'D_c']) {
+        for (const field of ['title', 'any', 'author', 'publisher']) {
+          // eslint-disable-next-line no-await-in-loop
+          const res = await search({ [field]: term }).expect(200);
+          res.body.total.should.equal(0, `${field}=${term}`);
+        }
+      }
+    });
+
+    it('should answer 400 for a text term shorter than two characters', async () => {
+      for (const field of ['title', 'any', 'author', 'publisher']) {
+        // eslint-disable-next-line no-await-in-loop
+        const res = await search({ [field]: '%' }).expect(400);
+        res.body.should.have.property('error', 'UNSUPPORTED_SEARCH_FIELD');
+        res.body.should.have.property('field', field);
+      }
+      await search({ title: ' a ' }).expect(400);
+    });
+
     it('should return a total larger than data.length when truncated', async () => {
       const original = sails.config.custom.biblioSearchMaxRows;
       sails.config.custom.biblioSearchMaxRows = 1;

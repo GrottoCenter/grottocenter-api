@@ -1,5 +1,6 @@
 const BibliographicMetadataService = require('../../../services/BibliographicMetadataService');
 const ControllerService = require('../../../services/ControllerService');
+const isValidId = require('../../../utils/isValidId');
 
 /**
  * Bibliographic Metadata Single Record Controller
@@ -16,8 +17,8 @@ module.exports = async (req, res) => {
     // Extract the required numeric ID from the URL parameter
     const id = req.param('id');
 
-    // Validate that ID is provided
-    if (!id || Number.isNaN(Number(id))) {
+    // A record id is a plain positive integer that fits a Postgres integer
+    if (!/^\d+$/.test(String(id)) || !isValidId(Number(id))) {
       return res.notFound({ message: `Record with ID ${id} not found.` });
     }
 

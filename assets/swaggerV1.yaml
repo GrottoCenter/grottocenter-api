@@ -3696,6 +3696,8 @@ paths:
           required: true
           schema:
             type: integer
+            minimum: 1
+            maximum: 2147483647
             example: 25022
       responses:
         '200':
@@ -3705,7 +3707,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/BibliographicMetadataRecord'
         '404':
-          description: Record not found
+          description: Record not found, or an id that is not a positive integer up to 2147483647
 
   '/bibliographic-metadata/{id}/format/{format}':
     get:
@@ -3713,11 +3715,13 @@ paths:
         - bibliographic metadata
       summary: Get a bibliographic record in a MARC format
       security: []
-      description: 'Get bibliographic metadata by ID and convert to specific MARC format.'
+      description: >-
+        Get bibliographic metadata by ID and convert to specific MARC format.
+        `id` is one id, or up to 100 comma-separated ids (the response is then an array).
       parameters:
         - name: id
           in: path
-          description: 'Unique identifier of the bibliographic metadata record'
+          description: 'One id, or up to 100 comma-separated ids. Each is a positive integer up to 2147483647.'
           required: true
           schema:
             type: string
@@ -3752,7 +3756,7 @@ paths:
                     description: 'Applied country code'
                     example: 'it'
         '400':
-          description: 'ID and format parameters are required, or the MARC format is not supported (supported formats: marc21, unimarc). The format is checked before any record is fetched.'
+          description: 'ID and format parameters are required, the MARC format is not supported (supported formats: marc21, unimarc), an id is malformed or out of range, or more than 100 ids were given. The format is checked first, then the ids, before any record is fetched.'
           content:
             application/json:
               schema:
@@ -3970,7 +3974,7 @@ paths:
       parameters:
         - name: limit
           in: query
-          description: 'Maximum number of records to return'
+          description: 'Maximum number of records to return. Capped at 1000; a missing, zero or negative value gives 50.'
           required: false
           schema:
             type: integer
@@ -4019,7 +4023,7 @@ paths:
             default: false
       responses:
         '400':
-          $ref: '#/components/responses/InvalidBoolean'
+          description: Invalid `includeDeleted` flag, or invalid `from` or `until` date.
         '200':
           description: Successful operation
           content:
@@ -4072,7 +4076,7 @@ paths:
       parameters:
         - name: limit
           in: query
-          description: 'Maximum number of identifiers to return'
+          description: 'Maximum number of identifiers to return. Capped at 1000; a missing, zero or negative value gives 50.'
           required: false
           schema:
             type: integer
@@ -4121,7 +4125,7 @@ paths:
             default: false
       responses:
         '400':
-          $ref: '#/components/responses/InvalidBoolean'
+          description: Invalid `includeDeleted` flag, or invalid `from` or `until` date.
         '200':
           description: Successful operation
           content:
@@ -4229,7 +4233,7 @@ paths:
             default: false
       responses:
         '400':
-          $ref: '#/components/responses/InvalidBoolean'
+          description: Invalid `includeDeleted` flag, or invalid `from` or `until` date.
         '200':
           description: Successful operation
           content:
@@ -10135,7 +10139,7 @@ paths:
         - bibliographic metadata
       summary: Search the bibliographic metadata
       security: []
-      description: Search for bibliographic metadata using a query. Accent and case insensitive. Rows are ordered by id and capped at `BIBLIO_SEARCH_MAX_ROWS` (default 10000); `total` is the real number of matches and can be larger than `data.length`.
+      description: Search for bibliographic metadata using a query. Accent and case insensitive. Rows are ordered by id and capped at `BIBLIO_SEARCH_MAX_ROWS` (default 10000); `total` is the real number of matches and can be larger than `data.length`. A text term (`title`, `any`, `author`, `publisher`) needs at least two characters once trimmed, and `%`, `_` and `\` in a term match themselves, not as wildcards.
       requestBody:
         content:
           application/json:
