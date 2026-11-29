@@ -947,13 +947,13 @@ describe('BibliographicMetadataService', () => {
     });
 
     it('should retry with a plain ILIKE when unaccent is missing', async () => {
-      stub = sinon.stub(sails, 'sendNativeQuery');
+      stub = sinon.stub(biblioService, 'executeSearch');
       stub
         .onFirstCall()
         .rejects(new Error('function unaccent(text) does not exist'));
-      stub.onSecondCall().resolves({
-        rows: [{ id_document: 5, dc_title: 'Fallback', total_count: '1' }],
-      });
+      stub
+        .onSecondCall()
+        .resolves([{ id_document: 5, dc_title: 'Fallback', total_count: '1' }]);
 
       const { rows, total } = await biblioService.searchMetadata({
         title: 'fallback',
@@ -968,7 +968,7 @@ describe('BibliographicMetadataService', () => {
     });
 
     it('should rethrow any other error without retrying', async () => {
-      stub = sinon.stub(sails, 'sendNativeQuery');
+      stub = sinon.stub(biblioService, 'executeSearch');
       stub.rejects(new Error('connection refused'));
 
       await biblioService
@@ -978,7 +978,7 @@ describe('BibliographicMetadataService', () => {
     });
 
     it('should not take a validation error quoting "unaccent" for a missing extension', async () => {
-      stub = sinon.stub(sails, 'sendNativeQuery').resolves({ rows: [] });
+      stub = sinon.stub(biblioService, 'executeSearch').resolves([]);
       const warn = sinon.stub(sails.log, 'warn');
       try {
         await biblioService
@@ -995,7 +995,7 @@ describe('BibliographicMetadataService', () => {
     });
 
     it('should not retry on a database error that merely quotes "unaccent"', async () => {
-      stub = sinon.stub(sails, 'sendNativeQuery');
+      stub = sinon.stub(biblioService, 'executeSearch');
       stub.rejects(new Error('invalid input syntax for type text: "unaccent"'));
 
       await biblioService
@@ -1453,13 +1453,10 @@ describe('BibliographicMetadataService', () => {
       results.length.should.equal(0);
     });
 
-    it('should handle search with very long title', async () => {
-      const longTitle = 'a'.repeat(1000);
-      const { rows: results } = await service.searchMetadata({
-        title: longTitle,
-      });
-      results.should.be.an.Array();
-      results.length.should.equal(0);
+    it('should reject a very long title instead of running it', async () => {
+      await service
+        .searchMetadata({ title: 'a'.repeat(1000) })
+        .should.be.rejectedWith({ code: 'SEARCH_QUERY_TOO_COMPLEX' });
     });
 
     it('should handle search with empty title string', async () => {

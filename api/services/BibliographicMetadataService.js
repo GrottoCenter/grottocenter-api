@@ -53,6 +53,85 @@ const unsupportedSearchField = (field) =>
     field,
   });
 
+// Bounds of a search query. On the 231k-row production view each `any` leaf
+// costs about 1 s when nothing matches (measured 2026-11-29: 1 leaf 1.4 s,
+// 5 leaves 5.4 s, 10 leaves 10.6 s, 20 leaves over the 20 s test timeout), so
+// the number of leaves is what bounds the work, and the timeout below is the
+// backstop.
+const MAX_QUERY_DEPTH = 10;
+const MAX_QUERY_LEAVES = 10;
+const MAX_QUERY_CHILDREN = 20;
+const MAX_QUERY_NODES = 100;
+const MAX_SEARCH_TERM_LENGTH = 200;
+const DEFAULT_SEARCH_TIMEOUT_MS = 10000;
+const QUERY_CANCELED = '57014';
+
+/**
+ * Error for a query that is too large or too slow to run. The caller gets a 400
+ * with the reason: the query, not the server, is at fault.
+ * @param {string} message - What bound was exceeded
+ * @returns {Error} Error with `code` SEARCH_QUERY_TOO_COMPLEX
+ */
+const searchQueryTooComplex = (message) =>
+  Object.assign(new Error(message), { code: 'SEARCH_QUERY_TOO_COMPLEX' });
+
+/**
+ * Check the bounds of a query tree before any SQL is built. Walks the tree
+ * with an explicit stack: a recursive walk would overflow the call stack on a
+ * deeply nested body, which is the first thing this guards against. Malformed
+ * nodes are left to `processQueryNode`, which reports them precisely.
+ * @param {Object} query - Search query tree
+ * @param {string[]} leafKeys - Keys of a node that match a field
+ * @throws {Error} `SEARCH_QUERY_TOO_COMPLEX` when a bound is exceeded
+ */
+const assertQueryBounds = (query, leafKeys) => {
+  const stack = [{ node: query, depth: 1 }];
+  let nodes = 0;
+  let leaves = 0;
+  while (stack.length > 0) {
+    const { node, depth } = stack.pop();
+    if (node && typeof node === 'object' && !Array.isArray(node)) {
+      nodes += 1;
+      if (nodes > MAX_QUERY_NODES) {
+        throw searchQueryTooComplex(
+          `Query has more than ${MAX_QUERY_NODES} nodes`
+        );
+      }
+      if (depth > MAX_QUERY_DEPTH) {
+        throw searchQueryTooComplex(
+          `Query is nested more than ${MAX_QUERY_DEPTH} levels deep`
+        );
+      }
+      ['and', 'or'].forEach((key) => {
+        if (!Array.isArray(node[key])) return;
+        if (node[key].length > MAX_QUERY_CHILDREN) {
+          throw searchQueryTooComplex(
+            `"${key}" has more than ${MAX_QUERY_CHILDREN} children`
+          );
+        }
+        node[key].forEach((child) =>
+          stack.push({ node: child, depth: depth + 1 })
+        );
+      });
+      if ('not' in node) stack.push({ node: node.not, depth: depth + 1 });
+      const present = leafKeys.filter((key) => key in node);
+      leaves += present.length;
+      if (leaves > MAX_QUERY_LEAVES) {
+        throw searchQueryTooComplex(
+          `Query has more than ${MAX_QUERY_LEAVES} search terms`
+        );
+      }
+      present.forEach((key) => {
+        if (String(node[key]).length > MAX_SEARCH_TERM_LENGTH) {
+          throw searchQueryTooComplex(
+            `Search term for ${key} is longer than ${MAX_SEARCH_TERM_LENGTH} characters`
+          );
+        }
+      });
+    }
+  }
+};
+
 // `YYYY-MM-DD`, and a datetime that already carries fractional seconds
 const BARE_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const FRACTIONAL_SECONDS = /\.\d+Z$/;
@@ -407,11 +486,58 @@ module.exports = {
       useUnaccent
     );
     if (empty) return { rows: [], total: 0 };
-    const { rows } = await sails.sendNativeQuery(sql, params);
+    const rows = await this.executeSearch(sql, params);
     return {
       rows: rows.map((r) => this.formatSearchResult(r)),
       total: rows.length > 0 ? Number(rows[0].total_count) : 0,
     };
+  },
+
+  /**
+   * Run a search statement under a time limit.
+   * @param {string} sql - Statement built by `buildSearchSQL`
+   * @param {Array} params - Its parameters
+   * @returns {Promise<Object[]>} Result rows
+   * @throws {Error} `SEARCH_QUERY_TOO_COMPLEX` when the limit is exceeded
+   */
+  async executeSearch(sql, params) {
+    const timeoutMs = this.getSearchTimeoutMs();
+    let rows;
+    try {
+      // SET LOCAL ends with the transaction, so the pooled connection goes
+      // back with the role's default (no timeout)
+      rows = await sails.getDatastore().transaction(async (db) => {
+        await sails
+          .sendNativeQuery(`SET LOCAL statement_timeout = ${timeoutMs}`)
+          .usingConnection(db);
+        const result = await sails
+          .sendNativeQuery(sql, params)
+          .usingConnection(db);
+        return result.rows;
+      });
+    } catch (error) {
+      const pgCode =
+        error.raw && ((error.raw.error || {}).code || error.raw.code);
+      if (pgCode === QUERY_CANCELED) {
+        throw searchQueryTooComplex(
+          `Search took longer than ${timeoutMs / 1000} s: narrow the query`
+        );
+      }
+      throw error;
+    }
+    return rows;
+  },
+
+  /**
+   * Time a search may run, from `sails.config.custom.biblioSearchTimeoutMs`.
+   * Falls back to the default if unset or not a positive integer.
+   * @returns {number} Milliseconds
+   */
+  getSearchTimeoutMs() {
+    const value = Number(sails.config.custom.biblioSearchTimeoutMs);
+    return Number.isInteger(value) && value > 0
+      ? value
+      : DEFAULT_SEARCH_TIMEOUT_MS;
   },
 
   /**
@@ -446,6 +572,7 @@ module.exports = {
       : "metadata_status = 'registered'";
     const params = [];
 
+    if (query) assertQueryBounds(query, Object.keys(this.getFieldMappings()));
     const { clause } = query
       ? this.processQueryNode(query, params, 1, useUnaccent)
       : { clause: '' };
