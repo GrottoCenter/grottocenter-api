@@ -121,5 +121,85 @@ describe('BibliographicMetadata search', () => {
         sails.config.custom.biblioSearchMaxRows = original;
       }
     });
+
+    describe('bounds (#2058)', () => {
+      const post = (body) =>
+        supertest(sails.hooks.http.app)
+          .post('/api/v1/bibliographic-metadata/search')
+          .set('Content-type', 'application/json')
+          .set('Accept', 'application/json')
+          .send(body);
+
+      it('should return 400 on a query with too many terms', async () => {
+        const or = Array.from({ length: 11 }, (_, i) => ({ any: `term${i}` }));
+        const res = await post({ or }).expect(400);
+        res.body.should.have.property('error', 'SEARCH_QUERY_TOO_COMPLEX');
+        res.body.message.should.match(/more than 10 search terms/);
+      });
+
+      it('should return 400, not 500, on a deeply nested query', async () => {
+        // 5000 levels fit in the 16 KB limit only as `{"not":` repeated: use
+        // 1500 (about 12 KB) to reach the query bounds rather than the body limit
+        const depth = 1500;
+        const raw = `${'{"not":'.repeat(depth)}{"title":"cave"}${'}'.repeat(depth)}`;
+        const res = await post(raw).expect(400);
+        res.body.should.have.property('error', 'SEARCH_QUERY_TOO_COMPLEX');
+      });
+
+      it('should return 400 on a term that is too long', async () => {
+        const res = await post({ any: 'a'.repeat(201) }).expect(400);
+        res.body.should.have.property('error', 'SEARCH_QUERY_TOO_COMPLEX');
+      });
+
+      it('should return 413 on a body over 16 KB', async () => {
+        const or = Array.from({ length: 3000 }, (_, i) => ({
+          any: `term${i}`,
+        }));
+        const res = await post({ or }).expect(413);
+        res.body.should.have.property('message');
+      });
+
+      it('should return 413 on a chunked body over 16 KB', async () => {
+        // Written in pieces with no Content-Length: only the check on the
+        // parsed body can catch it
+        const req = supertest(sails.hooks.http.app)
+          .post('/api/v1/bibliographic-metadata/search')
+          .set('Content-type', 'application/json');
+        req.write('{"any":"');
+        req.write('a'.repeat(10000));
+        req.write('a'.repeat(10000));
+        req.write('"}');
+        const res = await req.expect(413);
+        res.body.should.have.property('message');
+      });
+
+      it('should still accept a body just under the limit', async () => {
+        await post({ any: 'a'.repeat(200) }).expect(200);
+      });
+
+      it('should return 400 when the search outlives the timeout', async () => {
+        const original = sails.config.custom.biblioSearchTimeoutMs;
+        sails.config.custom.biblioSearchTimeoutMs = 100;
+        const stub = sinon
+          .stub(sails.services.bibliographicmetadataservice, 'buildSearchSQL')
+          .returns({ sql: 'SELECT pg_sleep(2)', params: [], empty: false });
+        try {
+          const start = Date.now();
+          const res = await post({ any: 'Document' }).expect(400);
+          res.body.should.have.property('error', 'SEARCH_QUERY_TOO_COMPLEX');
+          res.body.message.should.match(/took longer than 0.1 s/);
+          stub.callCount.should.be.greaterThan(0);
+          (Date.now() - start).should.be.below(1500);
+        } finally {
+          stub.restore();
+          sails.config.custom.biblioSearchTimeoutMs = original;
+        }
+      });
+
+      it('should not leave the timeout on the pooled connection', async () => {
+        const { rows } = await sails.sendNativeQuery('SHOW statement_timeout');
+        rows[0].statement_timeout.should.not.equal('10s');
+      });
+    });
   });
 });

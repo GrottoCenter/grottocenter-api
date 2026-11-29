@@ -47,6 +47,17 @@ const AUTH_PATHS = [
 // Content-Length header.
 const AUTH_BODY_LIMIT = 1024;
 
+// The bibliographic search is public and its cost grows with the size of the
+// query tree (#2058). Real queries are a few hundred bytes (the Z39.50 server
+// is the only client); the default 1 MB parser limit would let one request
+// carry thousands of terms.
+const SEARCH_PATH = '/api/v1/bibliographic-metadata/search';
+const SEARCH_BODY_LIMIT = 16 * 1024;
+const searchBodyTooLarge = (res) =>
+  res
+    .status(413)
+    .json({ message: 'Request body too large for this endpoint.' });
+
 module.exports.http = {
   /** **************************************************************************
    *                                                                           *
@@ -95,8 +106,10 @@ module.exports.http = {
       'authRateLimit',
       'requestLogger',
       'fileMiddleware',
+      'searchContentLengthLimit',
       'bodyParser',
       'authBodyLimit',
+      'searchBodyLimit',
       'adminAuthRateLimit',
       'compress',
       'poweredBy',
@@ -176,6 +189,27 @@ module.exports.http = {
       // Hygiene, not a privacy control: only crawlers that comply obey it (#1763)
       res.set('X-Robots-Tag', 'noindex, nofollow');
       return next();
+    },
+
+    // Rejects an oversized search before it is buffered and parsed, when the
+    // client declares its size.
+    searchContentLengthLimit(req, res, next) {
+      if (req.method !== 'POST' || req.path !== SEARCH_PATH) return next();
+      if (Number(req.headers['content-length']) > SEARCH_BODY_LIMIT) {
+        return searchBodyTooLarge(res);
+      }
+      return next();
+    },
+
+    // Same limit on the parsed payload, which a chunked body (no
+    // Content-Length) gets past the check above.
+    searchBodyLimit(req, res, next) {
+      if (req.method !== 'POST' || req.path !== SEARCH_PATH) return next();
+      const bodySize = Buffer.byteLength(
+        JSON.stringify(req.body) || '',
+        'utf8'
+      );
+      return bodySize > SEARCH_BODY_LIMIT ? searchBodyTooLarge(res) : next();
     },
 
     // Stricter body size limit for auth endpoints (1 KB max).

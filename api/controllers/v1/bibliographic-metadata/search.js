@@ -28,6 +28,13 @@ module.exports = async (req, res) => {
         message: error.message,
       });
     }
+    // Too large or too slow: report it instead of a 500 that pages the team
+    if (error.code === 'SEARCH_QUERY_TOO_COMPLEX') {
+      return res.badRequest({
+        error: error.code,
+        message: error.message,
+      });
+    }
     throw error;
   }
   const { rows, total } = result;
