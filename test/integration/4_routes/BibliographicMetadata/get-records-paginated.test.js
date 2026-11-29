@@ -97,6 +97,34 @@ describe('Bibliographic Metadata Get Records Paginated Controller', () => {
       });
   });
 
+  it('should echo the limit and offset actually applied in parameters', async () => {
+    const res = await supertest(sails.hooks.http.app)
+      .get(
+        '/api/v1/bibliographic-metadata/records-paginated?limit=1000000&offset=-4'
+      )
+      .set('Authorization', adminToken)
+      .expect(200);
+    res.body.pagination.should.have.property('limit', 1000);
+    res.body.parameters.should.have.property('limit', 1000);
+    res.body.parameters.should.have.property('offset', 0);
+  });
+
+  it('should answer 400 for a date that is not YYYY-MM-DD or a UTC datetime', async () => {
+    for (const value of ['2025', 'March 5', '2025-02-31']) {
+      // eslint-disable-next-line no-await-in-loop
+      await supertest(sails.hooks.http.app)
+        .get(`/api/v1/bibliographic-metadata/records-paginated?from=${value}`)
+        .set('Authorization', adminToken)
+        .expect(400);
+    }
+    await supertest(sails.hooks.http.app)
+      .get(
+        '/api/v1/bibliographic-metadata/records-paginated?from=2025-01-05T10:20:30Z'
+      )
+      .set('Authorization', adminToken)
+      .expect(200);
+  });
+
   it('should respect limit parameter', (done) => {
     supertest(sails.hooks.http.app)
       .get('/api/v1/bibliographic-metadata/records-paginated?limit=5')

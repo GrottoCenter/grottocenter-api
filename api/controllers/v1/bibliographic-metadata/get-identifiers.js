@@ -1,4 +1,5 @@
 const getIdentifiersPaginated = require('./get-identifiers-paginated');
+const requireLimit = require('../../../utils/requireLimit');
 
 /**
  * Bibliographic Metadata Identifiers Controller
@@ -18,9 +19,6 @@ const getIdentifiersPaginated = require('./get-identifiers-paginated');
  * @returns {Object} Same body as `identifiers-paginated`
  */
 module.exports = async (req, res) =>
-  parseInt(req.query.limit, 10) > 0
+  requireLimit(req, res, 'identifiers')
     ? getIdentifiersPaginated(req, res)
-    : res.badRequest({
-        message:
-          'The limit parameter is required (a positive integer, at most 1000). Use /api/v1/bibliographic-metadata/identifiers-paginated to page through the identifiers.',
-      });
+    : undefined;

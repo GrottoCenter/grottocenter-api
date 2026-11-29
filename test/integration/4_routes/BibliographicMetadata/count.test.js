@@ -145,6 +145,31 @@ describe('Bibliographic Metadata Count Controller', () => {
       .expect(400);
   });
 
+  describe('datetime bounds (sound set: 2025-01-02, 01-05, 01-15, 01-16, 01-18, all at 00:00:00)', () => {
+    const count = async (query) =>
+      (
+        await supertest(sails.hooks.http.app)
+          .get(
+            `/api/v1/bibliographic-metadata/count?set=grottocenter:sound&${query}`
+          )
+          .set('Authorization', adminToken)
+          .expect(200)
+      ).body.count;
+
+    it('honours the time of "from"', async () => {
+      (await count('from=2025-01-05')).should.equal(4); // whole day
+      (await count('from=2025-01-05T00:00:00Z')).should.equal(4);
+      (await count('from=2025-01-05T00:00:01Z')).should.equal(3);
+    });
+
+    it('honours the time of "until" and includes its whole second', async () => {
+      (await count('until=2025-01-05')).should.equal(2); // whole day
+      (await count('until=2025-01-05T00:00:00Z')).should.equal(2);
+      (await count('until=2025-01-04T23:59:59Z')).should.equal(1);
+      (await count('until=2025-01-04T23:59:59.000Z')).should.equal(1);
+    });
+  });
+
   after(() => {
     // Restore original timezone
     delete process.env.TZ;

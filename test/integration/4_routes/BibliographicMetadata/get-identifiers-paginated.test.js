@@ -79,6 +79,58 @@ describe('Bibliographic Metadata Get Identifiers Paginated Controller', () => {
       });
   });
 
+  it('should echo the limit and offset actually applied in parameters', async () => {
+    const res = await supertest(sails.hooks.http.app)
+      .get(
+        '/api/v1/bibliographic-metadata/identifiers-paginated?limit=1000000&offset=-4'
+      )
+      .set('Authorization', adminToken)
+      .expect(200);
+    res.body.pagination.should.have.property('limit', 1000);
+    res.body.parameters.should.have.property('limit', 1000);
+    res.body.parameters.should.have.property('offset', 0);
+  });
+
+  it('should answer 400 for a date that is not YYYY-MM-DD or a UTC datetime', async () => {
+    for (const value of ['2025', 'March 5', '2025-02-31']) {
+      // eslint-disable-next-line no-await-in-loop
+      await supertest(sails.hooks.http.app)
+        .get(
+          `/api/v1/bibliographic-metadata/identifiers-paginated?from=${value}`
+        )
+        .set('Authorization', adminToken)
+        .expect(400);
+    }
+    await supertest(sails.hooks.http.app)
+      .get(
+        '/api/v1/bibliographic-metadata/identifiers-paginated?from=2025-01-05T10:20:30Z'
+      )
+      .set('Authorization', adminToken)
+      .expect(200);
+  });
+
+  it('should honour the time of from and until without a set', async () => {
+    // Count on one page: it must hold the whole result, or the totals below mean nothing
+    const total = async (query) => {
+      const res = await supertest(sails.hooks.http.app)
+        .get(
+          `/api/v1/bibliographic-metadata/identifiers-paginated?limit=1000&${query}`
+        )
+        .set('Authorization', adminToken)
+        .expect(200);
+      res.body.pagination.should.have.property('hasNext', false);
+      return res.body.identifiers.length;
+    };
+
+    // One registered record is dated 2025-01-05 00:00:00
+    const wholeDay = await total('from=2025-01-05');
+    (await total('from=2025-01-05T00:00:00Z')).should.equal(wholeDay);
+    (await total('from=2025-01-05T00:00:01Z')).should.equal(wholeDay - 1);
+    const upToDay = await total('until=2025-01-05');
+    (await total('until=2025-01-05T00:00:00Z')).should.equal(upToDay);
+    (await total('until=2025-01-04T23:59:59Z')).should.equal(upToDay - 1);
+  });
+
   it('should respect limit parameter', (done) => {
     supertest(sails.hooks.http.app)
       .get('/api/v1/bibliographic-metadata/identifiers-paginated?limit=5')
