@@ -71,20 +71,33 @@ describe('marcConvertor/Utils', () => {
     });
   });
 
-  describe('determineIsoCode3166', () => {
-    it('should return 1 for 3-letter codes', () => {
-      should(Utils.determineIsoCode3166('USA')).equal(1);
-      should(Utils.determineIsoCode3166('FRA')).equal(1);
+  describe('classifyCoverage', () => {
+    it('should classify two letters as an ISO 3166-1 alpha-2 country', () => {
+      should(Utils.classifyCoverage('FR')).eql({ kind: 'country', code: 'FR' });
+      should(Utils.classifyCoverage('us')).eql({ kind: 'country', code: 'US' });
     });
 
-    it('should return 2 for codes longer than 3', () => {
-      should(Utils.determineIsoCode3166('US-CA')).equal(2);
-      should(Utils.determineIsoCode3166('FR-75')).equal(2);
+    it('should classify XX-... as an ISO 3166-2 subdivision', () => {
+      should(Utils.classifyCoverage('FR-ARA')).eql({
+        kind: 'subdivision',
+        code: 'FR-ARA',
+      });
+      should(Utils.classifyCoverage('FR-75')).eql({
+        kind: 'subdivision',
+        code: 'FR-75',
+      });
+      should(Utils.classifyCoverage(' us-ca ')).eql({
+        kind: 'subdivision',
+        code: 'US-CA',
+      });
     });
 
-    it('should return 0 for codes shorter than 3', () => {
-      should(Utils.determineIsoCode3166('US')).equal(0);
-      should(Utils.determineIsoCode3166('FR')).equal(0);
+    it('should return null for anything else', () => {
+      should(Utils.classifyCoverage('FRA')).be.null();
+      should(Utils.classifyCoverage('Coverage')).be.null();
+      should(Utils.classifyCoverage('FR-')).be.null();
+      should(Utils.classifyCoverage('')).be.null();
+      should(Utils.classifyCoverage(null)).be.null();
     });
   });
 

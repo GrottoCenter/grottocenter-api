@@ -145,6 +145,27 @@ describe('marcConvertor record content', () => {
     });
   });
 
+  describe('country coverage', () => {
+    const coverages = ['FR', 'FR-ARA', 'Atlantis'];
+
+    it('should write the countries in 102 $a and the subdivisions in 102 $b in UNIMARC', async () => {
+      const record = await Unimarc.transform({
+        ...document,
+        dcCoverages: coverages,
+      });
+      // one 102 per code
+      subfield(record, '102', 'a').should.eql(['FR', undefined]);
+      subfield(record, '102', 'b').should.eql([undefined, 'FR-ARA']);
+      record.getRecord().get('300').should.have.length(0);
+    });
+
+    it('should write the countries and subdivisions in 043 $c in MARC 21, and keep free text as a note', () => {
+      const record = Marc21.transform({ ...document, dcCoverages: coverages });
+      subfield(record, '043', 'c').should.eql(['FR', 'FR-ARA']);
+      subfield(record, '500', 'a').should.eql(['Atlantis']);
+    });
+  });
+
   describe('MARC21', () => {
     it('should have a 008 with the creation date, year and language', () => {
       const record = Marc21.transform({ ...document });

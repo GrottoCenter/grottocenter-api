@@ -46,20 +46,6 @@ function getFileFormat(url) {
   return formatMap[extension] || null;
 }
 
-/** * Determine ISO 3166 country code format
- * @param {string} countryCode - The country code to check
- * @returns {number} - Returns 1 for 3-letter codes, 2 for longer codes, and 0 for shorter codes
- */
-function determineIsoCode3166(countryCode) {
-  if (countryCode.length === 3) {
-    return 1;
-  }
-  if (countryCode.length > 3) {
-    return 2;
-  }
-
-  return 0;
-}
 /**
  * Determine bibliographic level of the document according to UNIMARC standard
  * @param {string} type - The type of document (e.g., 'collection', 'article', 'book')
@@ -225,6 +211,22 @@ function splitName(name) {
   };
 }
 
+/**
+ * Classify a coverage code of the bibliographic view. `j_document_country`
+ * holds ISO 3166-1 alpha-2 country codes (`FR`) and ISO 3166-2 subdivision
+ * codes (`FR-ARA`).
+ * @param {string} coverage
+ * @returns {{kind: 'country'|'subdivision', code: string}|null} the code in
+ * upper case, null when it is neither (free text, alpha-3, ...)
+ */
+function classifyCoverage(coverage) {
+  const code = (cleanText(coverage) || '').toUpperCase();
+  if (/^[A-Z]{2}$/.test(code)) return { kind: 'country', code };
+  if (/^[A-Z]{2}-[A-Z0-9]{1,3}$/.test(code))
+    return { kind: 'subdivision', code };
+  return null;
+}
+
 module.exports = {
   formatDateYYYYMMDD,
   cleanText,
@@ -233,7 +235,7 @@ module.exports = {
   extractIdentifier,
   formatDateForMarc,
   getFileFormat,
-  determineIsoCode3166,
+  classifyCoverage,
   determineBibliographicLevel,
   determineTypeDocument,
   getTypeWithListSets,

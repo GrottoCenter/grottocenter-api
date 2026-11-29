@@ -1,6 +1,6 @@
 const Marc = require('../MarcRecord');
 const {
-  determineIsoCode3166,
+  classifyCoverage,
   formatDateForMarc,
   formatDateYYYYMMDD,
   extractIdentifier,
@@ -208,11 +208,14 @@ module.exports = {
 
     if (document.dcCoverages && document.dcCoverages.length > 0) {
       document.dcCoverages.forEach((coverage) => {
-        const isoCode = determineIsoCode3166(coverage);
-        if (isoCode === 1) {
-          marcRecord.addDataField('043', ' ', ' ', [['c', coverage]]);
-        } else {
-          marcRecord.addDataField('500', ' ', ' ', [['a', coverage]]);
+        const parsed = classifyCoverage(coverage);
+        if (parsed) {
+          // 043 $c: ISO 3166 code, a country (`FR`) or a subdivision (`FR-ARA`)
+          marcRecord.addDataField('043', ' ', ' ', [['c', parsed.code]]);
+        } else if (cleanText(coverage)) {
+          marcRecord.addDataField('500', ' ', ' ', [
+            ['a', cleanText(coverage)],
+          ]);
         }
       });
     }
