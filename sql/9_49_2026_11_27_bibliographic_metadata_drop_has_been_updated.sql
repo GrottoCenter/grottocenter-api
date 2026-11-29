@@ -7,7 +7,7 @@
 -- The column was the constant false for every record, so it told a consumer
 -- nothing. last_update is the real signal (OAI-PMH datestamp).
 --
--- Same method as 9_47: the replacement is built and populated under another
+-- Same method as 9_48: the replacement is built and populated under another
 -- name, indexed, given the same owner and grants, then swapped in by renames in
 -- one short transaction (AGENTS.md: never a plain REFRESH or DROP + CREATE).
 --
@@ -15,9 +15,11 @@
 -- wait for the deploy to finish, then apply this file, or the running API
 -- selects a column that is gone and every bibliographic endpoint returns 500.
 -- Production does not run migrations on deploy: apply it by hand, outside
--- 04:20-05:10 UTC and Azure's Saturday 03:00 UTC window. If the lock_timeout of
--- the swap fires, run the file again: it always rebuilds and swaps, so the live
--- view ends on this definition whatever an earlier run left.
+-- 03:40 UTC (daily CONCURRENTLY refresh of this view, which holds an EXCLUSIVE
+-- lock and makes the swap time out), 04:20-05:10 UTC and Azure's Saturday 03:00
+-- UTC window. If the lock_timeout of the swap fires, run the file again: it
+-- always rebuilds and swaps, so the live view ends on this definition whatever
+-- an earlier run left.
 
 DROP MATERIALIZED VIEW IF EXISTS v_bibliographic_metadata_new;
 
