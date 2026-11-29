@@ -3771,9 +3771,30 @@ paths:
       tags:
         - bibliographic metadata
       summary: List bibliographic records (ListRecords)
+      deprecated: true
       security: []
-      description: 'Retrieve multiple bibliographic metadata records with full metadata (ListRecords operation).'
+      description: >
+        Deprecated: use `/bibliographic-metadata/records-paginated`. This route requires `limit` and answers
+        like the paginated one, with at most 1000 records per call; it used to return the whole catalogue in one
+        response. Without a valid `limit` it answers 400.
       parameters:
+        - name: limit
+          in: query
+          description: 'Maximum number of records to return. Required.'
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            example: 50
+        - name: offset
+          in: query
+          description: 'Number of records to skip for pagination'
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
         - name: set
           in: query
           description: 'Filter records by set specification'
@@ -3808,7 +3829,15 @@ paths:
             default: false
       responses:
         '400':
-          $ref: '#/components/responses/InvalidBoolean'
+          description: >
+            Missing or invalid `limit`, invalid `from` or `until` date, or invalid `includeDeleted` flag.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
         '200':
           description: Successful operation
           content:
@@ -3820,9 +3849,15 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/BibliographicMetadataRecord'
-                  count:
-                    type: integer
-                    description: 'Total number of records returned'
+                  pagination:
+                    type: object
+                    properties:
+                      limit:
+                        type: integer
+                      offset:
+                        type: integer
+                      hasNext:
+                        type: boolean
                   parameters:
                     type: object
                     description: 'Applied filter parameters'
@@ -3833,15 +3868,40 @@ paths:
                         type: string
                       until:
                         type: string
+                      limit:
+                        type: integer
+                      offset:
+                        type: integer
 
   '/bibliographic-metadata/identifiers':
     get:
       tags:
         - bibliographic metadata
       summary: List bibliographic record headers (ListIdentifiers)
+      deprecated: true
       security: []
-      description: 'Retrieve record headers only without full metadata (ListIdentifiers operation).'
+      description: >
+        Deprecated: use `/bibliographic-metadata/identifiers-paginated`. This route requires `limit` and answers
+        like the paginated one, with at most 1000 identifiers per call; it used to return the whole catalogue in one
+        response. Without a valid `limit` it answers 400.
       parameters:
+        - name: limit
+          in: query
+          description: 'Maximum number of identifiers to return. Required.'
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            example: 50
+        - name: offset
+          in: query
+          description: 'Number of identifiers to skip for pagination'
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
         - name: set
           in: query
           description: 'Filter records by set specification'
@@ -3876,7 +3936,15 @@ paths:
             default: false
       responses:
         '400':
-          $ref: '#/components/responses/InvalidBoolean'
+          description: >
+            Missing or invalid `limit`, invalid `from` or `until` date, or invalid `includeDeleted` flag.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
         '200':
           description: Successful operation
           content:
@@ -3888,9 +3956,15 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/BibliographicMetadataIdentifier'
-                  count:
-                    type: integer
-                    description: 'Total number of identifiers returned'
+                  pagination:
+                    type: object
+                    properties:
+                      limit:
+                        type: integer
+                      offset:
+                        type: integer
+                      hasNext:
+                        type: boolean
                   parameters:
                     type: object
                     description: 'Applied filter parameters'
@@ -3901,6 +3975,10 @@ paths:
                         type: string
                       until:
                         type: string
+                      limit:
+                        type: integer
+                      offset:
+                        type: integer
 
   '/bibliographic-metadata/records-paginated':
     get:

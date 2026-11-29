@@ -1401,8 +1401,8 @@ describe('BibliographicMetadataService', () => {
     });
 
     it('should handle database errors in countRecords', async () => {
-      const originalFind = sails.models.vbibliographicmetadata.find;
-      sails.models.vbibliographicmetadata.find = () => {
+      const originalSendNativeQuery = sails.sendNativeQuery;
+      sails.sendNativeQuery = () => {
         throw new Error('Database error in countRecords');
       };
 
@@ -1412,7 +1412,7 @@ describe('BibliographicMetadataService', () => {
       } catch (error) {
         error.message.should.match(/Database error in countRecords/);
       } finally {
-        sails.models.vbibliographicmetadata.find = originalFind;
+        sails.sendNativeQuery = originalSendNativeQuery;
       }
     });
 

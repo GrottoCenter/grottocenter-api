@@ -23,6 +23,10 @@ const METADATA_STATUS = {
 // Default ceiling on the rows a search returns; override with BIBLIO_SEARCH_MAX_ROWS
 const DEFAULT_SEARCH_MAX_ROWS = 10000;
 
+// Page size when the caller gives no `limit`, and the ceiling it cannot exceed
+const DEFAULT_PAGE_SIZE = 50;
+const MAX_PAGE_SIZE = 1000;
+
 // Largest value of a Postgres `integer` column such as `id_document`
 const MAX_INT4 = 2147483647;
 
@@ -46,7 +50,7 @@ const unsupportedSearchField = (field) =>
  *
  * @param {Object} parameters - OAI parameters (from, until, set)
  * @param {Object} baseCriteria - Base Waterline criteria (e.g. metadataStatus)
- * @returns {{ where: Object, postFilter: Function|null }}
+ * @returns {{ where: Object }}
  */
 function buildOaiCriteria(parameters = {}, baseCriteria = {}) {
   const where = { ...baseCriteria };
@@ -74,14 +78,64 @@ function buildOaiCriteria(parameters = {}, baseCriteria = {}) {
     where.lastUpdate = range;
   }
 
-  // Handle set filtering after Waterline (array includes)
-  const { set } = parameters;
-  const postFilter = set
-    ? (record) =>
-        Array.isArray(record.listSets) && record.listSets.includes(set)
-    : null;
+  return { where };
+}
 
-  return { where, postFilter };
+/**
+ * Builds a parameterized SQL WHERE clause for the OAI-PMH filters on
+ * `v_bibliographic_metadata`, including the `set` filter Waterline cannot express
+ * (`$n = ANY(list_sets)`). Date bounds come from `buildOaiCriteria`, so they match
+ * the Waterline paths.
+ *
+ * @param {Object} parameters - OAI parameters (from, until, set)
+ * @param {Object} baseCriteria - Base criteria (e.g. metadataStatus)
+ * @returns {{ whereSQL: string, params: Array, nextIndex: number }} `whereSQL` is
+ * empty or starts with `WHERE`; `nextIndex` is the next free `$n` placeholder.
+ */
+function buildOaiSqlWhere(parameters = {}, baseCriteria = {}) {
+  const { where } = buildOaiCriteria(parameters, baseCriteria);
+  const conditions = [];
+  const params = [];
+  const bind = (value) => {
+    params.push(value);
+    return `$${params.length}`;
+  };
+
+  if (where.metadataStatus) {
+    conditions.push(`metadata_status = ${bind(where.metadataStatus)}`);
+  }
+  if (where.lastUpdate && where.lastUpdate['>=']) {
+    conditions.push(`last_update >= ${bind(where.lastUpdate['>='])}`);
+  }
+  if (where.lastUpdate && where.lastUpdate['<=']) {
+    conditions.push(`last_update <= ${bind(where.lastUpdate['<='])}`);
+  }
+  if (parameters.set) {
+    conditions.push(`${bind(parameters.set)} = ANY(list_sets)`);
+  }
+
+  return {
+    whereSQL: conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '',
+    params,
+    nextIndex: params.length + 1,
+  };
+}
+
+/**
+ * Reads `limit` and `offset` from the OAI parameters: a missing or invalid `limit`
+ * becomes DEFAULT_PAGE_SIZE and a larger one is capped at MAX_PAGE_SIZE, so one call
+ * can never load the whole view.
+ * @param {Object} parameters - OAI parameters (limit, offset)
+ * @returns {{ limit: number, offset: number }}
+ */
+function readPagination(parameters = {}) {
+  const requested = parseInt(parameters.limit, 10);
+  const limit =
+    Number.isNaN(requested) || requested <= 0
+      ? DEFAULT_PAGE_SIZE
+      : Math.min(requested, MAX_PAGE_SIZE);
+  const offset = Math.max(0, parseInt(parameters.offset, 10) || 0);
+  return { limit, offset };
 }
 
 async function getOAIRecordsPaginatedWithoutSet(
@@ -89,9 +143,7 @@ async function getOAIRecordsPaginatedWithoutSet(
   filter = { metadataStatus: METADATA_STATUS.REGISTERED }
 ) {
   try {
-    // Validate and sanitize pagination parameters
-    const limit = Math.max(0, parseInt(parameters.limit, 10) || 50);
-    const offset = Math.max(0, parseInt(parameters.offset, 10) || 0);
+    const { limit, offset } = readPagination(parameters);
 
     const { where } = buildOaiCriteria(parameters, filter);
 
@@ -123,54 +175,21 @@ async function getOAIRecordsPaginatedWithSet(
   filter = { metadataStatus: METADATA_STATUS.REGISTERED }
 ) {
   try {
-    // Validate and sanitize pagination parameters
-    const limit = Math.max(0, parseInt(parameters.limit, 10) || 50);
-    const offset = Math.max(0, parseInt(parameters.offset, 10) || 0);
+    const { limit, offset } = readPagination(parameters);
+    const { whereSQL, params, nextIndex } = buildOaiSqlWhere(
+      parameters,
+      filter
+    );
 
-    // Set filtering requires different approach due to array filtering
-    // Use native SQL query for performance
-    const setCondition = parameters.set ? `AND $1 = ANY(list_sets)` : '';
-    const setParams = parameters.set ? [parameters.set] : [];
-
-    const whereConditions = [];
-
-    // Only add metadata status filter if explicitly provided
-    if (filter.metadataStatus) {
-      whereConditions.push(`metadata_status = '${filter.metadataStatus}'`);
-    }
-
-    const sqlParams = [...setParams];
-    let paramIndex = setParams.length + 1;
-
-    // Add date conditions
-    if (parameters.from) {
-      whereConditions.push(`last_update >= $${paramIndex}::timestamp`);
-      sqlParams.push(parameters.from);
-      paramIndex += 1;
-    }
-    if (parameters.until) {
-      whereConditions.push(`last_update <= $${paramIndex}::timestamp`);
-      sqlParams.push(parameters.until);
-      paramIndex += 1;
-    }
-
-    const whereClause =
-      whereConditions.length > 0 ? whereConditions.join(' AND ') : '';
-    const whereSQL = whereClause ? `WHERE ${whereClause}` : 'WHERE 1=1';
-
-    // Query to fetch paginated records
-    const recordsQuery = `
-    SELECT id_document as id
-    FROM v_bibliographic_metadata
-    ${whereSQL} ${setCondition}
-    ORDER BY id_document ASC
-    LIMIT $${paramIndex} OFFSET $${paramIndex + 1} 
-  `;
-
-    const recordsParams = [...sqlParams, limit + 1, offset]; // Fetch one extra record to check if there are more pages
+    // The set filter needs `= ANY(list_sets)`, which Waterline cannot express:
+    // page the ids in SQL, then load those rows
     const { rows: ids } = await sails.sendNativeQuery(
-      recordsQuery,
-      recordsParams
+      `SELECT id_document AS id
+       FROM v_bibliographic_metadata
+       ${whereSQL}
+       ORDER BY id_document ASC
+       LIMIT $${nextIndex} OFFSET $${nextIndex + 1}`,
+      [...params, limit + 1, offset] // One extra row tells whether there is a next page
     );
 
     const hasNext = ids.length > limit;
@@ -178,6 +197,7 @@ async function getOAIRecordsPaginatedWithSet(
 
     const records = await sails.models.vbibliographicmetadata.find({
       where: { id: idList.map((r) => r.id) },
+      sort: 'id ASC',
     });
 
     return {
@@ -197,8 +217,7 @@ async function getOAIIdentifiersPaginatedWithoutSet(
   filter = { metadataStatus: METADATA_STATUS.REGISTERED }
 ) {
   try {
-    const limit = Math.max(0, parseInt(parameters.limit, 10) || 50);
-    const offset = Math.max(0, parseInt(parameters.offset, 10) || 0);
+    const { limit, offset } = readPagination(parameters);
 
     const { where } = buildOaiCriteria(parameters, filter);
 
@@ -230,49 +249,19 @@ async function getOAIIdentifiersPaginatedWithSet(
   filter = { metadataStatus: METADATA_STATUS.REGISTERED }
 ) {
   try {
-    const limit = parseInt(parameters.limit, 10) || 50;
-    const offset = parseInt(parameters.offset, 10) || 0;
+    const { limit, offset } = readPagination(parameters);
+    const { whereSQL, params, nextIndex } = buildOaiSqlWhere(
+      parameters,
+      filter
+    );
 
-    const setCondition = parameters.set ? `AND $1 = ANY(list_sets)` : '';
-    const setParams = parameters.set ? [parameters.set] : [];
-
-    const whereConditions = [];
-
-    if (filter.metadataStatus) {
-      whereConditions.push(`metadata_status = '${filter.metadataStatus}'`);
-    }
-
-    const sqlParams = [...setParams];
-    let paramIndex = setParams.length + 1;
-
-    if (parameters.from) {
-      whereConditions.push(`last_update >= $${paramIndex}::timestamp`);
-      sqlParams.push(parameters.from);
-      paramIndex += 1;
-    }
-    if (parameters.until) {
-      whereConditions.push(`last_update <= $${paramIndex}::timestamp`);
-      sqlParams.push(parameters.until);
-      paramIndex += 1;
-    }
-
-    const whereClause =
-      whereConditions.length > 0 ? whereConditions.join(' AND ') : '';
-    const whereSQL = whereClause ? `WHERE ${whereClause}` : 'WHERE 1=1';
-
-    // Query to fetch paginated identifiers (only necessary fields)
-    const identifiersQuery = `
-      SELECT oai_identifier as "oaiIdentifier", last_update as "lastUpdate", list_sets as "listSets"
-      FROM v_bibliographic_metadata
-      ${whereSQL} ${setCondition}
-      ORDER BY id_document ASC
-      LIMIT $${paramIndex} OFFSET $${paramIndex + 1}
-    `;
-
-    const identifiersParams = [...sqlParams, limit + 1, offset]; // Fetch one extra identifier to check if there are more pages
     const { rows } = await sails.sendNativeQuery(
-      identifiersQuery,
-      identifiersParams
+      `SELECT oai_identifier AS "oaiIdentifier", last_update AS "lastUpdate", list_sets AS "listSets"
+       FROM v_bibliographic_metadata
+       ${whereSQL}
+       ORDER BY id_document ASC
+       LIMIT $${nextIndex} OFFSET $${nextIndex + 1}`,
+      [...params, limit + 1, offset] // One extra row tells whether there is a next page
     );
 
     const hasNext = rows.length > limit;
@@ -833,16 +822,20 @@ module.exports = {
     filter = { metadataStatus: METADATA_STATUS.REGISTERED }
   ) {
     try {
-      const { where, postFilter } = buildOaiCriteria(parameters, filter);
-
-      // Execute database query with non-array filters (Waterline doesn't support array filtering)
-      let records = await sails.models.vbibliographicmetadata.find(where);
-
-      // Apply set filtering in JavaScript since listSets is an array field
-      // This is necessary because SQL/Waterline array operations are limited
-      if (postFilter) {
-        records = records.filter(postFilter);
+      if (parameters.set) {
+        // Waterline cannot filter on an array column: select the ids in SQL
+        const { whereSQL, params } = buildOaiSqlWhere(parameters, filter);
+        const { rows: ids } = await sails.sendNativeQuery(
+          `SELECT id_document AS id FROM v_bibliographic_metadata ${whereSQL}`,
+          params
+        );
+        return sails.models.vbibliographicmetadata.find({
+          where: { id: ids.map((r) => r.id) },
+        });
       }
+
+      const { where } = buildOaiCriteria(parameters, filter);
+      const records = await sails.models.vbibliographicmetadata.find(where);
 
       return records;
     } catch (error) {
@@ -875,23 +868,23 @@ module.exports = {
     filter = { metadataStatus: METADATA_STATUS.REGISTERED }
   ) {
     try {
-      const { where, postFilter } = buildOaiCriteria(parameters, filter);
+      if (parameters.set) {
+        const { whereSQL, params } = buildOaiSqlWhere(parameters, filter);
+        const { rows } = await sails.sendNativeQuery(
+          `SELECT oai_identifier AS "oaiIdentifier", last_update AS "lastUpdate", list_sets AS "listSets"
+           FROM v_bibliographic_metadata ${whereSQL}`,
+          params
+        );
+        return rows;
+      }
 
-      // Optimize query by selecting only essential fields for identifier response
-      // This reduces network transfer and memory usage for large datasets
-      let records = await sails.models.vbibliographicmetadata.find({
+      // Select only the fields an identifier response needs
+      const { where } = buildOaiCriteria(parameters, filter);
+      const records = await sails.models.vbibliographicmetadata.find({
         where,
         select: ['oaiIdentifier', 'lastUpdate', 'listSets'],
       });
 
-      // Apply set filtering in JavaScript since array operations are limited in SQL
-      // This post-query filtering ensures accurate results for set-based queries
-      if (postFilter) {
-        records = records.filter(postFilter);
-      }
-
-      // Return records with listSets included for OAI-PMH header information
-      // ListSets is required for proper OAI-PMH identifier responses
       return records;
     } catch (error) {
       sails.log.error('Error in identifiersQuery:', error);
@@ -920,20 +913,14 @@ module.exports = {
     filter = { metadataStatus: METADATA_STATUS.REGISTERED }
   ) {
     try {
-      const { where, postFilter } = buildOaiCriteria(parameters, filter);
+      const { whereSQL, params } = buildOaiSqlWhere(parameters, filter);
 
-      const records = await sails.models.vbibliographicmetadata.find({
-        where,
-        select: ['id', 'lastUpdate', 'listSets', 'metadataStatus'],
-      });
+      const { rows } = await sails.sendNativeQuery(
+        `SELECT count(*)::int AS count FROM v_bibliographic_metadata ${whereSQL}`,
+        params
+      );
 
-      if (postFilter) {
-        const filteredRecords = records.filter(postFilter);
-
-        return filteredRecords.length;
-      }
-
-      return records.length;
+      return rows[0].count;
     } catch (error) {
       sails.log.error('Error in countPublication:', error);
       throw error;

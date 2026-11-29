@@ -69,6 +69,34 @@ describe('Bibliographic Metadata Get Records Paginated Controller', () => {
       });
   });
 
+  it('should cap an oversized limit at 1000', (done) => {
+    supertest(sails.hooks.http.app)
+      .get('/api/v1/bibliographic-metadata/records-paginated?limit=1000000')
+      .set('Authorization', adminToken)
+      .expect(200)
+      .end((err, res) => {
+        if (err) return done(err);
+        res.body.pagination.should.have.property('limit', 1000);
+        res.body.records.length.should.be.belowOrEqual(1000);
+        return done();
+      });
+  });
+
+  it('should cap an oversized limit at 1000 when filtering by set', (done) => {
+    supertest(sails.hooks.http.app)
+      .get(
+        '/api/v1/bibliographic-metadata/records-paginated?set=grottocenter:sound&limit=1000000'
+      )
+      .set('Authorization', adminToken)
+      .expect(200)
+      .end((err, res) => {
+        if (err) return done(err);
+        res.body.pagination.should.have.property('limit', 1000);
+        res.body.records.length.should.equal(5);
+        return done();
+      });
+  });
+
   it('should respect limit parameter', (done) => {
     supertest(sails.hooks.http.app)
       .get('/api/v1/bibliographic-metadata/records-paginated?limit=5')

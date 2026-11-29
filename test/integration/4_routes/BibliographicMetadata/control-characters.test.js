@@ -55,7 +55,7 @@ describe('Bibliographic Metadata control characters', () => {
 
   it('strips them from GET /records', async () => {
     const res = await supertest(sails.hooks.http.app)
-      .get('/api/v1/bibliographic-metadata/records')
+      .get('/api/v1/bibliographic-metadata/records?limit=1000')
       .set('Authorization', adminToken)
       .expect(200);
 
