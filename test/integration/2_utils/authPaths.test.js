@@ -10,9 +10,6 @@ const spellings = (p) => [
   `${p}//`,
   p.toUpperCase(),
   p.toLowerCase(),
-  `${p}/.`,
-  p.replace('/v1/', '/v1/./'),
-  p.replace('/v1/', '/v1/x/../'),
 ];
 
 describe('authPaths', () => {

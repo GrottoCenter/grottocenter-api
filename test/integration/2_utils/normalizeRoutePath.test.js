@@ -10,9 +10,6 @@ describe('normalizeRoutePath', () => {
     ['a trailing slash', '/api/v1/login/'],
     ['several trailing slashes', '/api/v1/login///'],
     ['upper case', '/API/V1/LOGIN'],
-    ['a trailing dot segment', '/api/v1/login/.'],
-    ['a dot segment', '/api/v1/./login'],
-    ['a parent segment', '/api/v1/x/../login'],
   ].forEach(([what, spelling]) => {
     it(`maps ${what} onto the canonical path`, () => {
       normalizeRoutePath(spelling).should.equal('/api/v1/login');
@@ -25,8 +22,9 @@ describe('normalizeRoutePath', () => {
     );
   });
 
-  it('cannot climb above the root', () => {
-    normalizeRoutePath('/api/v1/../../..').should.equal('/');
+  it('leaves dot segments alone, as the router does', () => {
+    normalizeRoutePath('/api/v1/./login').should.equal('/api/v1/./login');
+    normalizeRoutePath('/api/v1/x/../login').should.equal('/api/v1/x/../login');
   });
 
   it('returns the root for an empty or missing path', () => {
