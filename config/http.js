@@ -25,21 +25,8 @@ const sanitize = require('../api/utils/sanitize');
 const accessLogEntry = require('../api/utils/accessLogEntry');
 const { toScrubSafeJson } = require('../api/utils/redactLogArgs');
 const isMultipartClientError = require('../api/utils/isMultipartClientError');
-
-// Auth endpoints that receive credentials and need stricter limits.
-// Note: PATCH /api/v1/account is intentionally excluded — while it can accept
-// a password field, it is primarily a general profile-update endpoint (nickname,
-// email, language, etc.) that requires an existing valid token. The dedicated
-// password-change route (/api/v1/account/password) is the one exposed to
-// unauthenticated reset flows and is covered here.
-const AUTH_PATHS = [
-  '/api/v1/login',
-  '/api/v1/signup',
-  '/api/v1/forgotPassword',
-  '/api/v1/account/password',
-  '/api/v1/mfa/enroll',
-  '/api/v1/mfa/verify',
-];
+const normalizeRoutePath = require('../api/utils/normalizeRoutePath');
+const { isAuthPath, isLoginPath } = require('../api/utils/authPaths');
 
 // Maximum body size for auth endpoints (1 KB).
 // Checked against the actual parsed body after the body parser runs,
@@ -53,10 +40,9 @@ const AUTH_BODY_LIMIT = 1024;
 // carry thousands of terms.
 const SEARCH_PATH = '/api/v1/bibliographic-metadata/search';
 const SEARCH_BODY_LIMIT = 16 * 1024;
-// The router ignores case and a trailing slash, so the limit must as well
+// The router ignores case, a trailing slash and dot segments, so the limit must too
 const isSearchPost = (req) =>
-  req.method === 'POST' &&
-  req.path.toLowerCase().replace(/\/+$/, '') === SEARCH_PATH;
+  req.method === 'POST' && normalizeRoutePath(req.path) === SEARCH_PATH;
 const searchBodyTooLarge = (res) =>
   res
     .status(413)
@@ -82,7 +68,7 @@ module.exports.http = {
     // Stricter rate limiter for auth endpoints only.
     // Wraps the express-rate-limit instance so it only fires on auth paths.
     authRateLimit(req, res, next) {
-      if (AUTH_PATHS.includes(req.path)) {
+      if (isAuthPath(req.path)) {
         return rateLimiter.authRateLimit(req, res, next);
       }
       return next();
@@ -220,7 +206,7 @@ module.exports.http = {
     // Runs after the body parser so it checks the actual parsed payload size,
     // not the client-supplied Content-Length header (immune to chunked bypass).
     authBodyLimit(req, res, next) {
-      if (!AUTH_PATHS.includes(req.path)) {
+      if (!isAuthPath(req.path)) {
         return next();
       }
       const bodySize = Buffer.byteLength(
@@ -258,7 +244,7 @@ module.exports.http = {
     //     marginal security gain given the existing rate-limit protection.
     adminAuthRateLimit(req, res, next) {
       // Only apply to POST /api/v1/login
-      if (req.method.toUpperCase() !== 'POST' || req.path !== '/api/v1/login') {
+      if (req.method.toUpperCase() !== 'POST' || !isLoginPath(req.path)) {
         return next();
       }
 
