@@ -10135,7 +10135,7 @@ paths:
         - bibliographic metadata
       summary: Search the bibliographic metadata
       security: []
-      description: Search for bibliographic metadata using a query. Accent and case insensitive. Rows are ordered by id and capped at `BIBLIO_SEARCH_MAX_ROWS` (default 10000); `total` is the real number of matches and can be larger than `data.length`. A text term (`title`, `any`, `author`, `publisher`) needs at least two characters once trimmed, and `%`, `_` and `\` in a term match themselves, not as wildcards. The query is bounded to at most 10 search terms (one per field of a node), 10 levels of nesting, 20 children per `and`/`or`, 100 nodes and 200 characters per term, in a body of at most 16 KB. A search that runs longer than 10 seconds is cancelled. Both limits answer 400 (size or nesting) or 413 (body).
+      description: Search for bibliographic metadata using a query. Accent and case insensitive. Rows are ordered by id and capped at `BIBLIO_SEARCH_MAX_ROWS` (default 10000); `total` is the real number of matches and can be larger than `data.length`. A text term (`title`, `any`, `author`, `publisher`) needs at least two characters once trimmed, and `%`, `_` and `\` in a term match themselves, not as wildcards. The query is bounded to at most 8 search terms (one per field of a node), 10 levels of nesting, 20 children per `and`/`or`, 100 nodes and 200 characters per term, in a body of at most 16 KB. A query over these bounds answers 400 `SEARCH_QUERY_TOO_COMPLEX`. A search that runs longer than 10 seconds is cancelled and answers 400 `SEARCH_TIMEOUT`; how long a query takes depends on the load of the database, so unlike a bound it may succeed if retried later. A body over 16 KB answers 413.
       requestBody:
         content:
           application/json:
@@ -10178,8 +10178,9 @@ paths:
             `error` `UNSUPPORTED_SEARCH_FIELD`, the offending `field` and a
             `message`. Nothing is silently dropped from the query. A query
             that exceeds a bound listed above, or that is cancelled after 10
-            seconds, returns `error` `SEARCH_QUERY_TOO_COMPLEX` and a `message`
-            that says which bound.
+            seconds, returns `error` `SEARCH_QUERY_TOO_COMPLEX` or
+            `SEARCH_TIMEOUT` and a `message` that says which. Only a timeout
+            is worth retrying unchanged.
           content:
             application/json:
               schema:
@@ -10191,6 +10192,7 @@ paths:
                       - Invalid request body
                       - UNSUPPORTED_SEARCH_FIELD
                       - SEARCH_QUERY_TOO_COMPLEX
+                      - SEARCH_TIMEOUT
                   field:
                     type: string
                     description: Only with `UNSUPPORTED_SEARCH_FIELD`.

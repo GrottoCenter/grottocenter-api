@@ -28,8 +28,12 @@ module.exports = async (req, res) => {
         message: error.message,
       });
     }
-    // Too large or too slow: report it instead of a 500 that pages the team
-    if (error.code === 'SEARCH_QUERY_TOO_COMPLEX') {
+    // Refused or timed out: a client-side 400, not a 500 that pages the team.
+    // The two codes differ because only a timeout is worth retrying.
+    if (
+      error.code === 'SEARCH_QUERY_TOO_COMPLEX' ||
+      error.code === 'SEARCH_TIMEOUT'
+    ) {
       return res.badRequest({
         error: error.code,
         message: error.message,
