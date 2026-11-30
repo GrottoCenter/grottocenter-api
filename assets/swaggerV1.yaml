@@ -12642,7 +12642,7 @@ components:
         dcContributor:
           type: string
           description: 'Grottocenter user who entered the record. Not a contributor to the work: the OAI-PMH and MARC exports do not use it.'
-          example: 'Vincent'
+          example: 'jdoe'
         dcPublisher:
           type: string
           description: 'Dublin Core publisher'

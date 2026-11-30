@@ -164,7 +164,8 @@ module.exports = {
     }
 
     // document.dcContributor is not exported: it is the Grottocenter user who
-    // entered the record, not a contributor to the work (#54).
+    // entered the record, not a contributor to the work
+    // (GrottoCenter/OAI-and-Z39-50-servers#54).
 
     const publisher = cleanText(document.dcPublisher);
     const publicationYear = document.dcDate

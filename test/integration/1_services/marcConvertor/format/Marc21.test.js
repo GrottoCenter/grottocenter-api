@@ -148,12 +148,15 @@ describe('marcConvertor/format/Marc21', () => {
         id: 1,
         lastUpdate: new Date('2024-01-01'),
         dcTitle: 'Test',
-        dcCreators: ['DOE John'],
-        dcContributor: 'Vincent',
+        dcCreators: ['DOE John', 'ROE Jane'],
+        dcContributor: 'jdoe',
       };
       const record = Marc21.transform(document).getRecord();
-      should(record.get('700')).have.length(0);
-      should(JSON.stringify(record.get('100'))).not.containEql('Vincent');
+      const fields700 = record.get('700');
+      should(fields700).have.length(1);
+      should(JSON.stringify(fields700)).containEql('ROE');
+      should(JSON.stringify(fields700)).not.containEql('jdoe');
+      should(JSON.stringify(record.get('100'))).not.containEql('jdoe');
     });
 
     it('should handle Unknown publisher', () => {
