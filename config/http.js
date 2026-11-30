@@ -53,6 +53,10 @@ const AUTH_BODY_LIMIT = 1024;
 // carry thousands of terms.
 const SEARCH_PATH = '/api/v1/bibliographic-metadata/search';
 const SEARCH_BODY_LIMIT = 16 * 1024;
+// The router ignores case and a trailing slash, so the limit must as well
+const isSearchPost = (req) =>
+  req.method === 'POST' &&
+  req.path.toLowerCase().replace(/\/+$/, '') === SEARCH_PATH;
 const searchBodyTooLarge = (res) =>
   res
     .status(413)
@@ -194,7 +198,7 @@ module.exports.http = {
     // Rejects an oversized search before it is buffered and parsed, when the
     // client declares its size.
     searchContentLengthLimit(req, res, next) {
-      if (req.method !== 'POST' || req.path !== SEARCH_PATH) return next();
+      if (!isSearchPost(req)) return next();
       if (Number(req.headers['content-length']) > SEARCH_BODY_LIMIT) {
         return searchBodyTooLarge(res);
       }
@@ -204,7 +208,7 @@ module.exports.http = {
     // Same limit on the parsed payload, which a chunked body (no
     // Content-Length) gets past the check above.
     searchBodyLimit(req, res, next) {
-      if (req.method !== 'POST' || req.path !== SEARCH_PATH) return next();
+      if (!isSearchPost(req)) return next();
       const bodySize = Buffer.byteLength(
         JSON.stringify(req.body) || '',
         'utf8'

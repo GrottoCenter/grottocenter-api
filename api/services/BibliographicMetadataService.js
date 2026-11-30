@@ -55,11 +55,12 @@ const unsupportedSearchField = (field) =>
 
 // Bounds of a search query. On the 231k-row production view each `any` leaf
 // costs about 1 s when nothing matches (measured 2026-11-29: 1 leaf 1.4 s,
-// 5 leaves 5.4 s, 10 leaves 10.6 s, 20 leaves over the 20 s test timeout), so
-// the number of leaves is what bounds the work, and the timeout below is the
-// backstop.
+// 5 leaves 5.4 s, 10 leaves 10.6 s, 20 leaves over 20 s), so the number of
+// leaves is what bounds the work. 8 leaves (about 8.5 s) is the most that
+// still finishes under the 10 s timeout, which stays as the backstop for a
+// slow database (cold cache, the 04:20 UTC refresh).
 const MAX_QUERY_DEPTH = 10;
-const MAX_QUERY_LEAVES = 10;
+const MAX_QUERY_LEAVES = 8;
 const MAX_QUERY_CHILDREN = 20;
 const MAX_QUERY_NODES = 100;
 const MAX_SEARCH_TERM_LENGTH = 200;
@@ -67,13 +68,27 @@ const DEFAULT_SEARCH_TIMEOUT_MS = 10000;
 const QUERY_CANCELED = '57014';
 
 /**
- * Error for a query that is too large or too slow to run. The caller gets a 400
- * with the reason: the query, not the server, is at fault.
+ * Error for a query that exceeds a bound. The bounds are deterministic: the
+ * same query is refused every time, so the caller must change it.
  * @param {string} message - What bound was exceeded
  * @returns {Error} Error with `code` SEARCH_QUERY_TOO_COMPLEX
  */
 const searchQueryTooComplex = (message) =>
   Object.assign(new Error(message), { code: 'SEARCH_QUERY_TOO_COMPLEX' });
+
+/**
+ * Error for a search that ran past the time limit. Unlike a bound, it depends
+ * on the load of the database, so the same query may succeed later.
+ * @param {number} timeoutMs - The limit that was exceeded
+ * @returns {Error} Error with `code` SEARCH_TIMEOUT
+ */
+const searchTimeout = (timeoutMs) =>
+  Object.assign(
+    new Error(
+      `Search took longer than ${timeoutMs / 1000} s: narrow the query or try again later`
+    ),
+    { code: 'SEARCH_TIMEOUT' }
+  );
 
 /**
  * Check the bounds of a query tree before any SQL is built. Walks the tree
@@ -498,7 +513,7 @@ module.exports = {
    * @param {string} sql - Statement built by `buildSearchSQL`
    * @param {Array} params - Its parameters
    * @returns {Promise<Object[]>} Result rows
-   * @throws {Error} `SEARCH_QUERY_TOO_COMPLEX` when the limit is exceeded
+   * @throws {Error} `SEARCH_TIMEOUT` when the limit is exceeded
    */
   async executeSearch(sql, params) {
     const timeoutMs = this.getSearchTimeoutMs();
@@ -516,12 +531,14 @@ module.exports = {
         return result.rows;
       });
     } catch (error) {
-      const pgCode =
-        error.raw && ((error.raw.error || {}).code || error.raw.code);
-      if (pgCode === QUERY_CANCELED) {
-        throw searchQueryTooComplex(
-          `Search took longer than ${timeoutMs / 1000} s: narrow the query`
-        );
+      const raw = (error.raw && error.raw.error) || error.raw || {};
+      // 57014 is also what a client disconnect or pg_cancel_backend produces
+      // ("due to user request"): only a real timeout is reported as one
+      if (
+        raw.code === QUERY_CANCELED &&
+        /statement timeout/.test(raw.message || '')
+      ) {
+        throw searchTimeout(timeoutMs);
       }
       throw error;
     }

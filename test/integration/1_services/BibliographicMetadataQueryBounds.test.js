@@ -47,14 +47,14 @@ describe('BibliographicMetadataService query bounds', () => {
     const terms = (n) =>
       Array.from({ length: n }, (_, i) => ({ any: `term${i}` }));
 
-    it('accepts 10 terms', () => {
-      should(rejectedAs({ or: terms(10) })).be.null();
+    it('accepts 8 terms', () => {
+      should(rejectedAs({ or: terms(8) })).be.null();
     });
 
-    it('rejects 11 terms', () => {
-      const error = rejectedAs({ or: terms(11) });
+    it('rejects 9 terms', () => {
+      const error = rejectedAs({ or: terms(9) });
       error.code.should.equal('SEARCH_QUERY_TOO_COMPLEX');
-      error.message.should.match(/more than 10 search terms/);
+      error.message.should.match(/more than 8 search terms/);
     });
 
     it('counts several fields of one node as several terms', () => {
@@ -67,8 +67,6 @@ describe('BibliographicMetadataService query bounds', () => {
         issn: '2',
         ean: '3',
         date: '1990',
-        id: 1,
-        bibliographiclevel: 'a',
       };
       should(rejectedAs(node)).be.null();
       rejectedAs({ ...node, and: [{ title: 'ee' }] }).code.should.equal(

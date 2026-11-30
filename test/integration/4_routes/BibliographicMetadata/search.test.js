@@ -131,10 +131,10 @@ describe('BibliographicMetadata search', () => {
           .send(body);
 
       it('should return 400 on a query with too many terms', async () => {
-        const or = Array.from({ length: 11 }, (_, i) => ({ any: `term${i}` }));
+        const or = Array.from({ length: 9 }, (_, i) => ({ any: `term${i}` }));
         const res = await post({ or }).expect(400);
         res.body.should.have.property('error', 'SEARCH_QUERY_TOO_COMPLEX');
-        res.body.message.should.match(/more than 10 search terms/);
+        res.body.message.should.match(/more than 8 search terms/);
       });
 
       it('should return 400, not 500, on a deeply nested query', async () => {
@@ -173,8 +173,79 @@ describe('BibliographicMetadata search', () => {
         res.body.should.have.property('message');
       });
 
-      it('should still accept a body just under the limit', async () => {
-        await post({ any: 'a'.repeat(200) }).expect(200);
+      it('should accept a body just under 16 KB and refuse one just over', async () => {
+        // Whitespace padding is the only way a valid query gets near the limit
+        const padded = (bytes) =>
+          JSON.stringify({ any: 'cave' }) +
+          ' '.repeat(bytes - JSON.stringify({ any: 'cave' }).length);
+        await post(padded(16 * 1024)).expect(200);
+        const res = await post(padded(16 * 1024 + 1)).expect(413);
+        res.body.should.have.property('message');
+      });
+
+      it('should apply the body limit whatever the spelling of the path', async () => {
+        const big = JSON.stringify({ any: 'a'.repeat(20000) });
+        await Promise.all(
+          [
+            '/api/v1/bibliographic-metadata/search/',
+            '/API/v1/bibliographic-metadata/search',
+            '/api/v1/Bibliographic-Metadata/search//',
+          ].map((path) =>
+            supertest(sails.hooks.http.app)
+              .post(path)
+              .set('Content-type', 'application/json')
+              .send(big)
+              .expect(413)
+          )
+        );
+      });
+
+      describe('body limit middlewares', () => {
+        const SEARCH = '/api/v1/bibliographic-metadata/search';
+        // Whether the request got past the middleware, with a 20 KB body. A
+        // refusal must be the 413 the endpoint promises.
+        const passes = (middleware, method, path) => {
+          const next = sinon.spy();
+          const status = sinon.stub().returns({ json: () => {} });
+          middleware(
+            {
+              method,
+              path,
+              headers: { 'content-length': '20000' },
+              body: { any: 'a'.repeat(20000) },
+            },
+            { status },
+            next
+          );
+          if (!next.called) status.calledOnceWith(413).should.be.true();
+          return next.called;
+        };
+
+        ['searchContentLengthLimit', 'searchBodyLimit'].forEach((name) => {
+          // Resolved at call time: Sails has not lifted when this file loads
+          const middleware = (...args) =>
+            sails.config.http.middleware[name](...args);
+          it(`${name} refuses a POST to the search, however it is spelled`, () => {
+            [SEARCH, `${SEARCH}/`, SEARCH.toUpperCase(), `${SEARCH}//`].forEach(
+              (path) => passes(middleware, 'POST', path).should.be.false()
+            );
+          });
+
+          it(`${name} lets other methods and other paths through`, () => {
+            passes(middleware, 'GET', SEARCH).should.be.true();
+            passes(middleware, 'PUT', SEARCH).should.be.true();
+            passes(
+              middleware,
+              'POST',
+              '/api/v1/bibliographic-metadata/count'
+            ).should.be.true();
+            passes(
+              middleware,
+              'POST',
+              '/api/v1/bibliographic-metadata/search-other'
+            ).should.be.true();
+          });
+        });
       });
 
       it('should return 400 when the search outlives the timeout', async () => {
@@ -186,7 +257,7 @@ describe('BibliographicMetadata search', () => {
         try {
           const start = Date.now();
           const res = await post({ any: 'Document' }).expect(400);
-          res.body.should.have.property('error', 'SEARCH_QUERY_TOO_COMPLEX');
+          res.body.should.have.property('error', 'SEARCH_TIMEOUT');
           res.body.message.should.match(/took longer than 0.1 s/);
           stub.callCount.should.be.greaterThan(0);
           (Date.now() - start).should.be.below(1500);
@@ -196,9 +267,52 @@ describe('BibliographicMetadata search', () => {
         }
       });
 
-      it('should not leave the timeout on the pooled connection', async () => {
-        const { rows } = await sails.sendNativeQuery('SHOW statement_timeout');
-        rows[0].statement_timeout.should.not.equal('10s');
+      it('should scope the timeout to the search transaction', async () => {
+        const spy = sinon.spy(sails, 'sendNativeQuery');
+        try {
+          await sails.services.bibliographicmetadataservice.executeSearch(
+            'SELECT 1 AS n',
+            []
+          );
+          spy.firstCall.args[0].should.match(
+            /^SET LOCAL statement_timeout = \d+$/
+          );
+          spy.secondCall.args[0].should.equal('SELECT 1 AS n');
+        } finally {
+          spy.restore();
+        }
+      });
+
+      it('should leave no timeout on any pooled connection after a timeout', async () => {
+        const original = sails.config.custom.biblioSearchTimeoutMs;
+        sails.config.custom.biblioSearchTimeoutMs = 100;
+        try {
+          await sails.services.bibliographicmetadataservice
+            .executeSearch('SELECT pg_sleep(2)', [])
+            .should.be.rejectedWith({ code: 'SEARCH_TIMEOUT' });
+        } finally {
+          sails.config.custom.biblioSearchTimeoutMs = original;
+        }
+        // Several concurrent reads reach several pooled connections. The idle
+        // value is '0' (read on this database before any search).
+        const results = await Promise.all(
+          Array.from({ length: 6 }, () =>
+            sails.sendNativeQuery(
+              'SELECT pg_sleep(0.1), current_setting($1) AS t',
+              ['statement_timeout']
+            )
+          )
+        );
+        results.forEach(({ rows }) => rows[0].t.should.equal('0'));
+      });
+
+      it('should not report a client cancellation as a timeout', async () => {
+        await sails.services.bibliographicmetadataservice
+          .executeSearch('SELECT pg_cancel_backend(pg_backend_pid())', [])
+          .should.be.rejected()
+          .then((error) => {
+            error.should.not.have.property('code', 'SEARCH_TIMEOUT');
+          });
       });
     });
   });

@@ -15,11 +15,10 @@ const term = fc.stringMatching(/^[a-z]{2,20}$/);
 const leaf = term.map((any) => ({ any }));
 
 describe('BibliographicMetadataService query bounds (property)', () => {
-  it('accepts a flat `or` of 1 to 10 terms and rejects 11 to 60', () => {
+  it('accepts a flat `or` of 1 to 8 terms and rejects 9 to 60', () => {
     fc.assert(
       fc.property(fc.array(leaf, { minLength: 1, maxLength: 60 }), (leaves) => {
-        const expected =
-          leaves.length <= 10 ? 'ok' : 'SEARCH_QUERY_TOO_COMPLEX';
+        const expected = leaves.length <= 8 ? 'ok' : 'SEARCH_QUERY_TOO_COMPLEX';
         return outcome({ or: leaves }) === expected;
       })
     );
