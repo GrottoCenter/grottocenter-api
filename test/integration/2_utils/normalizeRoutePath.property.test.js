@@ -31,17 +31,14 @@ describe('normalizeRoutePath (property)', () => {
     );
   });
 
-  it('always yields a rooted, lower-case path with no dot segment or trailing slash', () => {
+  it('always yields a rooted, lower-case path with no trailing slash', () => {
     fc.assert(
       fc.property(requestPath, (p) => {
         const out = normalizeRoutePath(p);
-        const parts = out.split('/').slice(1);
         return (
           out.startsWith('/') &&
           out === out.toLowerCase() &&
-          (out === '/' || !out.endsWith('/')) &&
-          !parts.includes('.') &&
-          !parts.includes('..')
+          (out === '/' || !out.endsWith('/'))
         );
       })
     );

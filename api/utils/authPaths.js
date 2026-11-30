@@ -16,8 +16,8 @@ const AUTH_PATHS = [
 ];
 
 // Compared with the normalised request path: the router ignores case and a
-// trailing slash and resolves dot segments, so a check on `req.path` as
-// written is skipped by `/login/`, `/API/v1/login` or `/api/v1/./login`.
+// trailing slash, so a check on `req.path` as written is skipped by `/login/`
+// or `/API/v1/login`.
 const AUTH_ROUTES = AUTH_PATHS.map(normalizeRoutePath);
 const LOGIN_ROUTE = normalizeRoutePath('/api/v1/login');
 

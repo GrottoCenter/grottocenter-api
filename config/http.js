@@ -40,7 +40,7 @@ const AUTH_BODY_LIMIT = 1024;
 // carry thousands of terms.
 const SEARCH_PATH = '/api/v1/bibliographic-metadata/search';
 const SEARCH_BODY_LIMIT = 16 * 1024;
-// The router ignores case, a trailing slash and dot segments, so the limit must too
+// The router ignores case and a trailing slash, so the limit must too
 const isSearchPost = (req) =>
   req.method === 'POST' && normalizeRoutePath(req.path) === SEARCH_PATH;
 const searchBodyTooLarge = (res) =>
