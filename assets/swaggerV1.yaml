@@ -12641,8 +12641,8 @@ components:
           example: ['Smith, John', 'Doe, Jane']
         dcContributor:
           type: string
-          description: 'Dublin Core contributor'
-          example: 'National Speleological Society'
+          description: 'Grottocenter user who entered the record. Not a contributor to the work: the OAI-PMH and MARC exports do not use it.'
+          example: 'Vincent'
         dcPublisher:
           type: string
           description: 'Dublin Core publisher'

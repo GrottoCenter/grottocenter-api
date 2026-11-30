@@ -163,12 +163,8 @@ module.exports = {
       marcRecord.addDataField('100', '0', ' ', [['a', 'Unknown Author']]);
     }
 
-    if (
-      cleanText(document.dcContributor) &&
-      document.dcContributor !== 'Unknown'
-    ) {
-      addNameField(marcRecord, '700', document.dcContributor);
-    }
+    // document.dcContributor is not exported: it is the Grottocenter user who
+    // entered the record, not a contributor to the work (#54).
 
     const publisher = cleanText(document.dcPublisher);
     const publicationYear = document.dcDate

@@ -143,26 +143,17 @@ describe('marcConvertor/format/Marc21', () => {
       should.exist(result);
     });
 
-    it('should handle contributor', () => {
+    it('does not write the entering user (dcContributor) as a 700 added entry', () => {
       const document = {
         id: 1,
         lastUpdate: new Date('2024-01-01'),
         dcTitle: 'Test',
-        dcContributor: 'Contributor Name',
+        dcCreators: ['DOE John'],
+        dcContributor: 'Vincent',
       };
-      const result = Marc21.transform(document);
-      should.exist(result);
-    });
-
-    it('should handle Unknown contributor', () => {
-      const document = {
-        id: 1,
-        lastUpdate: new Date('2024-01-01'),
-        dcTitle: 'Test',
-        dcContributor: 'Unknown',
-      };
-      const result = Marc21.transform(document);
-      should.exist(result);
+      const record = Marc21.transform(document).getRecord();
+      should(record.get('700')).have.length(0);
+      should(JSON.stringify(record.get('100'))).not.containEql('Vincent');
     });
 
     it('should handle Unknown publisher', () => {
