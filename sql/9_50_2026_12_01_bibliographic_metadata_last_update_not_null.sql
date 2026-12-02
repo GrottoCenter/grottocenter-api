@@ -139,6 +139,11 @@ base AS (
       ds.gone AS is_gone,
       -- Datestamp of a deleted or merged record; date_inscription (NOT NULL)
       -- when it was never validated nor reviewed: last_update is never NULL.
+      -- Only legacy or hand-edited rows reach the fallback (document/delete.js
+      -- always sets date_reviewed; none in production on 2026-12-01). Its
+      -- creation date predates the deletion, so an incremental harvest (from=)
+      -- may miss that tombstone: accepted, as a full harvest still gets it.
+      -- now() is no option, it would move on every refresh.
       COALESCE(
         GREATEST(d.date_validation, d.date_reviewed),
         d.date_inscription
