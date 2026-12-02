@@ -69,6 +69,11 @@ describe('v_bibliographic_metadata SQL (#2056)', () => {
       isDeleted: true,
       dateReviewed: '2026-03-04T00:00:00.000Z',
     });
+    // Legacy row: document/delete.js always sets dateReviewed today.
+    await create('deletedNeverReviewed', {
+      isDeleted: true,
+      dateValidation: null,
+    });
     await create('merged', {
       redirectTo: null,
       dateReviewed: '2026-03-05T00:00:00.000Z',
@@ -202,6 +207,13 @@ describe('v_bibliographic_metadata SQL (#2056)', () => {
     new Date(rows.deleted.last_update)
       .toISOString()
       .should.equal('2026-03-04T00:00:00.000Z');
+  });
+
+  it('dates a tombstone never validated nor reviewed by its creation (OAI-and-Z39-50-servers#53)', () => {
+    rows.deletedNeverReviewed.metadata_status.should.equal('deleted');
+    new Date(rows.deletedNeverReviewed.last_update)
+      .toISOString()
+      .should.equal('2026-01-01T00:00:00.000Z');
   });
 
   it('leaves out pending and refused documents', () => {
