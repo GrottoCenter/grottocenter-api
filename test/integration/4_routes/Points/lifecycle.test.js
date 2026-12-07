@@ -164,6 +164,60 @@ describe('Point lifecycle', () => {
       ).expect(200);
       should(res.body.positionCount).equal(1);
     });
+
+    describe('administrative area', () => {
+      let enqueueStub;
+
+      beforeEach(() => {
+        // eslint-disable-next-line global-require
+        const sinon = require('sinon');
+        enqueueStub = sinon
+          .stub(sails.services.enrichmentqueueservice, 'enqueue')
+          .resolves('job');
+      });
+
+      afterEach(() => enqueueStub.restore());
+
+      it('requests the area of a point with coordinates restored without one', async () => {
+        // Created or moved, then deleted before its job ran: the job skipped it.
+        const point = await createPoint({
+          underground: false,
+          latitude: '45.9',
+          longitude: '6.12',
+          isDeleted: true,
+        });
+        await request(
+          'post',
+          `/api/v1/points/${point.id}/restore`,
+          'moderator'
+        ).expect(200);
+        should(enqueueStub.callCount).equal(1);
+        should(enqueueStub.firstCall.args).deepEqual([point.id, 'point']);
+      });
+
+      it('requests nothing for a point restored with its area or without coordinates', async () => {
+        const resolved = await createPoint({
+          underground: false,
+          latitude: '45.9',
+          longitude: '6.12',
+          country: 'FR',
+          city: 'Annecy',
+          isDeleted: true,
+        });
+        const svgOnly = await createPoint({ isDeleted: true });
+        await request(
+          'post',
+          `/api/v1/points/${resolved.id}/restore`,
+          'moderator'
+        ).expect(200);
+        await request(
+          'post',
+          `/api/v1/points/${svgOnly.id}/restore`,
+          'moderator'
+        ).expect(200);
+        should(enqueueStub.callCount).equal(0);
+      });
+    });
   });
 
   describe('DELETE /api/v1/points/:id?isPermanent', () => {

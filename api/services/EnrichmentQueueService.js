@@ -137,25 +137,38 @@ module.exports = {
   },
 
   /**
-   * Enqueue an enrichment job.
+   * Enqueue an enrichment job. A job already queued for the same entity is
+   * not duplicated (singletonKey).
    *
    * @param {number} entityId - The ID of the entrance, organization or point
    * @param {'entrance'|'organization'|'point'} entityType
    * @param {string} [traceId] - Optional trace ID from the originating request
+   * @param {Object} [options]
+   * @param {Object} [options.boss] - the pg-boss instance to send with, for a
+   *   script that does not start the worker; the API's own by default
+   * @param {number} [options.priority] - pg-boss priority, higher first
+   *   (0 by default); a backfill sends below the jobs of user edits
+   * @returns {Promise<string|null|undefined>} the job id, null when a job is
+   *   already queued for the entity, undefined when there is no queue
    */
-  async enqueue(entityId, entityType, traceId) {
-    if (!sails.enrichmentBoss) {
+  async enqueue(entityId, entityType, traceId, { boss, priority } = {}) {
+    const queue = boss ?? sails.enrichmentBoss;
+    if (!queue) {
       sails.log.warn(
         'EnrichmentQueueService: queue not initialized, skipping enqueue'
       );
-      return;
+      return undefined;
     }
-    await sails.enrichmentBoss.send(
+    const jobId = await queue.send(
       QUEUE_NAME,
       { entityId, entityType, traceId },
-      { singletonKey: `${entityType}-${entityId}` }
+      {
+        singletonKey: `${entityType}-${entityId}`,
+        ...(priority !== undefined && { priority }),
+      }
     );
     sails.log.info(`Enrichment job enqueued: ${entityType} ${entityId}`);
+    return jobId;
   },
 
   /**

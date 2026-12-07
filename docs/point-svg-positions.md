@@ -147,6 +147,19 @@ values, as for entrances. `iso3166` is the most precise ISO 3166-2 code known.
   the commit. Changing them also clears the area in the same write, so a list
   never shows the area of a former location. The job writes only if the
   coordinates are still the ones it geocoded.
+- Any other update of a point that has coordinates but no area, and the
+  restoration of such a point, enqueue the job too: the job of a point deleted
+  before it ran skipped it.
+- The points that existed before the area (and any other point with
+  coordinates and no area) are requested by
+  `node scripts/backfill-point-administrative-area.js` (`--dry-run` counts
+  them, `--limit N` takes the first N by id). It is idempotent: a resolved
+  point is not selected again, and a point with a job queued gets no second
+  one. It only fills the queue: the API's single worker takes the jobs one at
+  a time, after those of user edits (lower pg-boss priority), so Nominatim's
+  usage policy is respected. Run it after the migration and the deployment,
+  where the production environment variables are set, like
+  `scripts/bot-surface-run.js`.
 - Removing the coordinates clears the area. A point without coordinates never
   has one: cave or entrance coordinates are never substituted, so any
   administrative filter or bounds exclude it.

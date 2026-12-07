@@ -330,6 +330,19 @@ describe('Point search', () => {
       should(enqueueStub.callCount).equal(0);
     });
 
+    it('requests the area of a point that has coordinates but none, on any update', async () => {
+      // Such as a point created before the administrative area existed
+      const point = await createPoint({
+        label: `${tag}-unresolved`,
+        underground: false,
+        latitude: '45.9',
+        longitude: '6.12',
+      });
+      await patch(point.id, { label: `${tag}-unresolved2` });
+      should(enqueueStub.callCount).equal(1);
+      should(enqueueStub.firstCall.args).deepEqual([point.id, 'point']);
+    });
+
     it('requests the administrative area of a point created with coordinates', async () => {
       const res = await json(
         supertest(sails.hooks.http.app)
@@ -346,6 +359,134 @@ describe('Point search', () => {
       should(res.body.country).be.null();
       should(enqueueStub.callCount).equal(1);
       should(enqueueStub.firstCall.args).deepEqual([res.body.id, 'point']);
+    });
+  });
+  describe('backfill of the administrative area', () => {
+    // eslint-disable-next-line global-require
+    const sinon = require('sinon');
+    let PointService;
+    let EnrichmentQueueService;
+    let jobs;
+    let boss;
+
+    before(() => {
+      // eslint-disable-next-line global-require
+      PointService = require('../../../../api/services/PointService');
+      EnrichmentQueueService = sails.services.enrichmentqueueservice;
+    });
+
+    beforeEach(() => {
+      // A pg-boss stand-in with its singletonKey behaviour: a key already
+      // queued is not queued again.
+      jobs = [];
+      boss = {
+        send: sinon.stub().callsFake(async (queue, data, options) => {
+          if (jobs.some((j) => j.options.singletonKey === options.singletonKey))
+            return null;
+          jobs.push({ id: `job-${jobs.length}`, data, options });
+          return `job-${jobs.length}`;
+        }),
+      };
+    });
+
+    afterEach(() => sinon.restore());
+
+    it('makes a point created before the area existed searchable, without moving it', async () => {
+      const preMigration = await createPoint({
+        label: `${tag} Pre-migration spring`,
+        underground: false,
+        latitude: '45.07',
+        longitude: '5.55',
+      });
+      const resolved = await createPoint({
+        label: `${tag} Resolved`,
+        underground: false,
+        latitude: '45.07',
+        longitude: '5.55',
+        country: 'FR',
+      });
+      const deletedPoint = await createPoint({
+        label: `${tag} Deleted unresolved`,
+        underground: false,
+        latitude: '45.07',
+        longitude: '5.55',
+        isDeleted: true,
+      });
+      const svgOnly = await createPoint({
+        label: `${tag} SVG only`,
+        underground: true,
+      });
+      const unresolved = await search('&city=Villard-de-Lans').expect(200);
+      should(ids(unresolved)).not.containEql(preMigration.id);
+
+      const first = await PointService.requestMissingAdministrativeAreas({
+        boss,
+      });
+      should(first.pointIds).containEql(preMigration.id);
+      [resolved.id, deletedPoint.id, svgOnly.id].forEach((id) =>
+        should(first.pointIds).not.containEql(id)
+      );
+      should(first.enqueued).equal(first.pointIds.length);
+      const job = jobs.find((j) => j.data.entityId === preMigration.id);
+      should(job.data.entityType).equal('point');
+      // After the jobs of user edits
+      should(job.options.priority).equal(-1);
+
+      // Idempotent while the jobs are queued: nothing is queued twice.
+      const again = await PointService.requestMissingAdministrativeAreas({
+        boss,
+      });
+      should(again.enqueued).equal(0);
+
+      const reverse = sinon
+        .stub(sails.services.geocodingservice, 'reverse')
+        .resolves({
+          id_country: 'FR',
+          region: 'Auvergne-Rhône-Alpes',
+          county: 'Isère',
+          city: 'Villard-de-Lans',
+          iso_3166_2: 'FR-38',
+        });
+      await EnrichmentQueueService.processJob({ id: job.id, data: job.data });
+      should(reverse.callCount).equal(1);
+
+      const res = await search('&country=FR&city=villard-de-lans').expect(200);
+      should(ids(res)).deepEqual([preMigration.id]);
+      should(res.body.points[0]).match({
+        latitude: 45.07,
+        longitude: 5.55,
+        county: 'Isère',
+        iso3166: 'FR-38',
+      });
+
+      // Once resolved, a later run does not select it again.
+      const later = await PointService.requestMissingAdministrativeAreas({
+        boss,
+      });
+      should(later.pointIds).not.containEql(preMigration.id);
+    });
+
+    it('selects without enqueuing in a dry run, and honours the limit', async () => {
+      await createPoint({
+        label: `${tag} Dry run`,
+        underground: false,
+        latitude: '45',
+        longitude: '6',
+      });
+      const all = await PointService.requestMissingAdministrativeAreas({
+        boss,
+        dryRun: true,
+      });
+      should(all.pointIds.length).be.greaterThan(0);
+      should(all.enqueued).equal(0);
+      should(boss.send.called).be.false();
+
+      const limited = await PointService.requestMissingAdministrativeAreas({
+        boss,
+        limit: 1,
+      });
+      should(limited.pointIds).deepEqual([all.pointIds[0]]);
+      should(boss.send.callCount).equal(1);
     });
   });
 

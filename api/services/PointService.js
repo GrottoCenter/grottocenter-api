@@ -70,6 +70,22 @@ const sameCoordinate = (stored, value) =>
 const toNullableNumber = (value) =>
   value === null || value === undefined ? null : Number(value);
 
+// A point with coordinates whose administrative area was never resolved:
+// created before #1961, geocoded while deleted, or not answered by Nominatim.
+const hasCoordinates = (point) =>
+  point.latitude !== null &&
+  point.latitude !== undefined &&
+  point.longitude !== null &&
+  point.longitude !== undefined;
+const lacksAdministrativeArea = (point) =>
+  hasCoordinates(point) &&
+  Object.keys(NO_ADMINISTRATIVE_AREA).every(
+    (key) => point[key] === null || point[key] === undefined
+  );
+
+// The jobs of the backfill run after those of user edits (pg-boss priority 0).
+const BACKFILL_PRIORITY = -1;
+
 /**
  * Validate the label of a point.
  * @returns {string|null} an error message, or null when valid
@@ -305,7 +321,8 @@ module.exports = {
    * @param {number} pointId
    * @param {Object} params - as returned by readPointParams()
    * When the coordinates change, the administrative area is cleared and
-   * requested again for the new ones once the update is committed.
+   * requested again for the new ones once the update is committed. It is also
+   * requested when the point has coordinates but no area yet.
    *
    * @param {number} reviewerId
    * @returns {Promise<{notFound: true}|{error: string}|{ok: true, geocode: boolean}>}
@@ -375,7 +392,12 @@ module.exports = {
         .usingConnection(db);
       const latitude =
         data.latitude !== undefined ? data.latitude : point.latitude;
-      return { ok: true, geocode: moved && latitude !== null };
+      // An update also retries a point whose area was never resolved, such
+      // as one created before the area existed.
+      return {
+        ok: true,
+        geocode: latitude !== null && (moved || lacksAdministrativeArea(point)),
+      };
     }),
 
   /**
@@ -646,7 +668,9 @@ module.exports = {
   },
 
   /**
-   * Restore a soft-deleted point.
+   * Restore a soft-deleted point. When it has coordinates but no
+   * administrative area, the area is requested again: the enrichment job of a
+   * point created or moved just before its deletion skipped it.
    *
    * @returns {Promise<{notFound: true}|{ok: true}>} notFound when the point
    *   does not exist or is not deleted, as for the other restore endpoints
@@ -660,7 +684,60 @@ module.exports = {
       reviewer: reviewerId,
       dateReviewed: new Date(),
     });
-    return restored ? { ok: true } : { notFound: true };
+    if (!restored) return { notFound: true };
+    if (lacksAdministrativeArea(restored)) {
+      await module.exports.requestAdministrativeArea(pointId);
+    }
+    return { ok: true };
+  },
+
+  /**
+   * Request the administrative area of every non-deleted point that has
+   * coordinates but no area yet, such as the points created before the area
+   * existed (#1961). Run by scripts/backfill-point-administrative-area.js.
+   *
+   * Idempotent: a point already resolved is not selected again, and a point
+   * that already has a job queued does not get a second one (singletonKey).
+   * The jobs go to the same queue as user edits, with a lower priority, and
+   * its single worker takes them one at a time, which keeps Nominatim within
+   * its usage policy.
+   *
+   * @param {Object} options
+   * @param {Object} [options.boss] - the pg-boss instance to send with
+   * @param {number} [options.limit] - at most this many points, by id
+   * @param {boolean} [options.dryRun] - select without enqueuing
+   * @returns {Promise<{pointIds: number[], enqueued: number}>} the points
+   *   selected, and how many jobs were added
+   */
+  requestMissingAdministrativeAreas: async ({ boss, limit, dryRun } = {}) => {
+    const values = [];
+    let sql = `SELECT id FROM t_point
+      WHERE is_deleted = false
+        AND latitude IS NOT NULL AND longitude IS NOT NULL
+        AND id_country IS NULL AND region IS NULL AND county IS NULL
+        AND city IS NULL AND iso_3166_2 IS NULL
+      ORDER BY id ASC`;
+    if (limit !== undefined) {
+      values.push(limit);
+      sql += ' LIMIT $1';
+    }
+    const { rows } = await CommonService.query(sql, values);
+    const pointIds = rows.map((row) => row.id);
+    let enqueued = 0;
+    if (!dryRun) {
+      for (const pointId of pointIds) {
+        // Sequential: one INSERT at a time on the queue table.
+        // eslint-disable-next-line no-await-in-loop
+        const jobId = await sails.services.enrichmentqueueservice.enqueue(
+          pointId,
+          'point',
+          'point-area-backfill',
+          { boss, priority: BACKFILL_PRIORITY }
+        );
+        if (jobId) enqueued += 1;
+      }
+    }
+    return { pointIds, enqueued };
   },
 
   /**

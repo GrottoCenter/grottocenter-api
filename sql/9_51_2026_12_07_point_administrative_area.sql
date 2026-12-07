@@ -19,6 +19,14 @@
 -- Additive: apply this file by hand BEFORE deploying the API that reads the
 -- new columns (Waterline selects every column a model declares). The API still
 -- running ignores them. Idempotent.
+--
+-- The existing points start without an area. Once the API is deployed, run
+--   node scripts/backfill-point-administrative-area.js --dry-run   (count)
+--   node scripts/backfill-point-administrative-area.js             (enqueue)
+-- where the production environment variables are set: it queues one
+-- reverse-geocoding job per point with coordinates and no area, which the
+-- API's worker takes one at a time. Idempotent; run it again to retry the
+-- points Nominatim did not answer.
 -- =============================================================================
 
 ALTER TABLE t_point ADD COLUMN IF NOT EXISTS id_country bpchar(2) NULL;

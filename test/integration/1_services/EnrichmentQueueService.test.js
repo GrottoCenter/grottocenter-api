@@ -28,6 +28,33 @@ describe('EnrichmentQueueService', () => {
       EnrichmentQueueService.setBoss(null);
     });
 
+    it('sends with the given pg-boss instance and priority, and returns the job id', async () => {
+      const ownSend = sinon.stub().resolves('own-job');
+      EnrichmentQueueService.setBoss({ send: ownSend });
+      const sendStub = sinon.stub().resolves('job-id');
+
+      const jobId = await EnrichmentQueueService.enqueue(7, 'point', 'trace', {
+        boss: { send: sendStub },
+        priority: -1,
+      });
+
+      should(jobId).equal('job-id');
+      should(ownSend.called).be.false();
+      should(sendStub.firstCall.args[2]).deepEqual({
+        singletonKey: 'point-7',
+        priority: -1,
+      });
+      EnrichmentQueueService.setBoss(null);
+    });
+
+    it('returns null when a job is already queued for the entity', async () => {
+      const sendStub = sinon.stub().resolves(null);
+      const jobId = await EnrichmentQueueService.enqueue(7, 'point', 'trace', {
+        boss: { send: sendStub },
+      });
+      should(jobId).be.null();
+    });
+
     it('should log warning and return without error when boss is null', async () => {
       EnrichmentQueueService.setBoss(null);
       const warnStub = sinon.stub(sails.log, 'warn');
