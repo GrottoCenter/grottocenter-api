@@ -19,5 +19,16 @@ describe('Search quick-search', () => {
         .set('Accept', 'application/json')
         .expect(404);
     });
+    it('should return 400 when entities is not an array', async () => {
+      await supertest(sails.hooks.http.app)
+        .post('/api/v1/search')
+        .send({
+          query: 'Veryovkina',
+          entities: 'networks',
+        })
+        .set('Content-type', 'application/json')
+        .set('Accept', 'application/json')
+        .expect(400);
+    });
   });
 });
