@@ -19,6 +19,11 @@ const QUEUE_NAME = 'geocoding-enrichment';
 
 const TRANSIENT_ERROR_CODES = ['ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND'];
 
+// Nominatim's level of detail for a point: 13 resolves villages and towns,
+// where caves and springs usually are; the default 10 stops at cities
+// (https://nominatim.org/release-docs/latest/api/Reverse/#result-restriction).
+const POINT_REVERSE_ZOOM = 13;
+
 module.exports = {
   /**
    * Set boss reference (for testing).
@@ -299,7 +304,9 @@ module.exports = {
    * The area is written only if the coordinates are still the ones that were
    * geocoded: a point moved while Nominatim answered keeps the area cleared by
    * its update, and the job its update enqueued resolves the new one.
-   * A country code unknown to t_country is stored as null.
+   * A country code unknown to t_country is stored as null. Nominatim is asked
+   * for village-level detail, so that the municipality of a rural point is
+   * resolved.
    *
    * @param {number} pointId
    */
@@ -321,7 +328,8 @@ module.exports = {
 
     const address = await sails.services.geocodingservice.reverse(
       point.latitude,
-      point.longitude
+      point.longitude,
+      { zoom: POINT_REVERSE_ZOOM }
     );
     if (!address) {
       sails.log.info(

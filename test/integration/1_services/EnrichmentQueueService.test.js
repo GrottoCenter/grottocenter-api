@@ -308,13 +308,66 @@ describe('EnrichmentQueueService', () => {
       await EnrichmentQueueService.processPoint(point.id);
 
       should(reverseStub.callCount).equal(1);
-      should(reverseStub.firstCall.args.map(Number)).deepEqual([45.9, 6.12]);
+      should(reverseStub.firstCall.args.slice(0, 2).map(Number)).deepEqual([
+        45.9, 6.12,
+      ]);
+      // Village-level detail, not the city-level default of the entrances
+      should(reverseStub.firstCall.args[2]).deepEqual({ zoom: 13 });
       should(await TPoint.findOne({ id: point.id })).match({
         country: 'FR',
         region: 'Auvergne-Rhône-Alpes',
         county: 'Haute-Savoie',
         city: 'Annecy',
         iso_3166_2: 'FR-74',
+      });
+    });
+
+    it('asks Nominatim for village-level detail and stores the village', async () => {
+      // eslint-disable-next-line global-require
+      const https = require('https');
+      const getStub = sinon
+        .stub(https, 'get')
+        .callsFake((url, options, callback) => {
+          const res = {
+            headers: { 'content-type': 'application/json; charset=utf-8' },
+            on: (event, handler) => {
+              if (event === 'data') {
+                handler(
+                  Buffer.from(
+                    JSON.stringify({
+                      address: {
+                        village: 'Saint-Martin-en-Vercors',
+                        county: 'Drôme',
+                        state: 'Auvergne-Rhône-Alpes',
+                        'ISO3166-2-lvl4': 'FR-ARA',
+                        'ISO3166-2-lvl6': 'FR-26',
+                        country_code: 'fr',
+                      },
+                    })
+                  )
+                );
+              }
+              if (event === 'end') handler();
+              return res;
+            },
+          };
+          callback(res);
+          return { on: () => {} };
+        });
+
+      await EnrichmentQueueService.processPoint(point.id);
+
+      should(getStub.callCount).equal(1);
+      const url = new URL(getStub.firstCall.args[0]);
+      should(url.searchParams.get('zoom')).equal('13');
+      should(Number(url.searchParams.get('lat'))).equal(45.9);
+      should(Number(url.searchParams.get('lon'))).equal(6.12);
+      should(await TPoint.findOne({ id: point.id })).match({
+        country: 'FR',
+        region: 'Auvergne-Rhône-Alpes',
+        county: 'Drôme',
+        city: 'Saint-Martin-en-Vercors',
+        iso_3166_2: 'FR-26',
       });
     });
 

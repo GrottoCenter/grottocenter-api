@@ -126,7 +126,10 @@ no request per point.
 `t_point.id_country`, `region`, `county`, `city` and `iso_3166_2` hold the
 administrative area of the point, with the same meaning as on `t_entrance`.
 They are resolved from the point's **own** coordinates by the reverse-geocoding
-enrichment queue (`EnrichmentQueueService.processPoint`, Nominatim):
+enrichment queue (`EnrichmentQueueService.processPoint`, Nominatim). Points
+ask Nominatim for village-level detail (`zoom=13`), so that the municipality of
+a rural cave or spring is found; entrances and organizations keep the
+city-level default (`zoom=10`):
 
 | Field     | Nominatim address field                     | France      | Switzerland             | Spain     |
 | --------- | ------------------------------------------- | ----------- | ----------------------- | --------- |

@@ -29,11 +29,15 @@ async function ratelimitNominatim() {
   return later(nextExecTs - now, true);
 }
 
-async function osmNominatimReverse(latitude, longitude) {
+// Nominatim's level of detail (https://nominatim.org/release-docs/latest/api/Reverse/#result-restriction):
+// 10 is a city, 12 a town or borough, 13 a village or suburb.
+const DEFAULT_REVERSE_ZOOM = 10;
+
+async function osmNominatimReverse(latitude, longitude, zoom) {
   return new Promise((resolve, reject) => {
     // https://nominatim.org/release-docs/latest/api/Reverse/
     // There is no 'accept-language' header to have the data in their default language
-    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=10&lat=${latitude}&lon=${longitude}`;
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1&zoom=${zoom}&lat=${latitude}&lon=${longitude}`;
     https
       .get(url, { headers: { 'user-agent': NOMINATIM_USER_AGENT } }, (res) => {
         if (!res.headers['content-type'].startsWith('application/json')) {
@@ -54,12 +58,22 @@ async function osmNominatimReverse(latitude, longitude) {
 }
 
 module.exports = {
-  async reverse(latitude, longitude) {
+  /**
+   * Reverse-geocode coordinates with Nominatim.
+   *
+   * @param {number|string} latitude
+   * @param {number|string} longitude
+   * @param {Object} [options]
+   * @param {number} [options.zoom=10] - Nominatim's level of detail: 10 stops
+   *   at cities, 13 also resolves towns and villages
+   * @returns {Promise<Object|null>} the administrative area, or null
+   */
+  async reverse(latitude, longitude, { zoom = DEFAULT_REVERSE_ZOOM } = {}) {
     const canContinue = await ratelimitNominatim();
     if (!canContinue) return null;
 
-    const rep = await osmNominatimReverse(latitude, longitude).catch((err) =>
-      sails.log.error('osmNominatimReverse', latitude, longitude, err)
+    const rep = await osmNominatimReverse(latitude, longitude, zoom).catch(
+      (err) => sails.log.error('osmNominatimReverse', latitude, longitude, err)
     );
 
     // https://nominatim.org/release-docs/latest/api/Output/#addressdetails
