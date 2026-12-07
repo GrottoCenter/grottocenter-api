@@ -1990,6 +1990,9 @@ paths:
             type: string
         - name: pointId
           in: query
+          description: >-
+            Id of the non-deleted point the description is about (also
+            accepted as `point`).
           schema:
             type: string
       responses:
@@ -8496,6 +8499,94 @@ paths:
         '429':
           $ref: '#/components/responses/TooManyRequests'
 
+  '/geoloc/pointsCoordinates':
+    get:
+      tags:
+        - geoloc
+      summary: List the point coordinates in a bounding box
+      security: []
+      description: >-
+        Compact coordinates of the non-deleted points with complete
+        coordinates inside the box, for client-side clustering and filtering,
+        sorted by point id. Points positioned on SVG documents only have no
+        coordinates and never appear. The response is not truncated, and is
+        cacheable for 60 seconds; each filter combination is a distinct URL,
+        hence a distinct cache entry.
+      parameters:
+        - $ref: '#/components/parameters/sw_lat'
+        - $ref: '#/components/parameters/sw_lng'
+        - $ref: '#/components/parameters/ne_lat'
+        - $ref: '#/components/parameters/ne_lng'
+        - $ref: '#/components/parameters/pointUndergroundFilter'
+      responses:
+        '200':
+          description: '`[longitude, latitude, underground]` per point.'
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: public, max-age=60
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: array
+                  minItems: 3
+                  maxItems: 3
+                  items:
+                    type: number
+                    nullable: true
+                  description: '`underground` is `true`, `false` or `null` (not classified yet).'
+                example:
+                  - [6.12, 45.9, false]
+                  - [6.13, 45.95, null]
+        '400':
+          description: Missing, non-numeric or out-of-range bounds, or an invalid `underground`.
+
+  '/geoloc/points':
+    get:
+      tags:
+        - geoloc
+      summary: List the point markers of a viewport
+      security: []
+      description: >-
+        Lightweight markers of the non-deleted points with complete
+        coordinates inside the viewport, sorted by point id, with the same
+        eligibility and classification filter as `/geoloc/pointsCoordinates`.
+        Descriptions, documents and observations are not included: open
+        `GET /points/{id}` from a marker. The viewport is limited to 35 000 km²
+        of surface area; a larger one is refused with 400
+        `BBOX_AREA_EXCEEDED` rather than truncated. Cacheable for 60 seconds.
+      parameters:
+        - $ref: '#/components/parameters/sw_lat'
+        - $ref: '#/components/parameters/sw_lng'
+        - $ref: '#/components/parameters/ne_lat'
+        - $ref: '#/components/parameters/ne_lng'
+        - $ref: '#/components/parameters/pointUndergroundFilter'
+      responses:
+        '200':
+          description: The markers of the viewport.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: public, max-age=60
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  points:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PointMapMarker'
+        '400':
+          description: >-
+            Missing, non-numeric or out-of-range bounds, an invalid
+            `underground`, or a viewport over the area cap
+            (`code: BBOX_AREA_EXCEEDED`).
+
   '/geoloc/massifs':
     get:
       tags:
@@ -11041,17 +11132,114 @@ paths:
     get:
       tags:
         - points
-      summary: List points
+      summary: Search points
       security: []
       description: >-
-        List the non-deleted points, sorted by id, which makes the pages
-        stable. Without `caveId`, detached points (`caveId: null`, for
-        instance after their cave was permanently deleted) are listed too.
+        Search the non-deleted points, sorted by id, which makes the pages
+        stable. Every filter is optional, and all the filters given combine
+        (AND). They apply before the pagination: `total` counts the whole
+        filtered collection. Without `caveId`, detached points (`caveId: null`,
+        for instance after their cave was permanently deleted) are listed too.
+        Each row carries what a search-results table needs (label, timestamps,
+        administrative area, classification) without a request per point.
         Public access.
+
+
+        **Administrative area.** `country`, `region`, `county` and `city` are
+        resolved from the point's own coordinates by reverse geocoding
+        (Nominatim, as for entrances), never from its cave or an entrance:
+        `country` is the ISO 3166-1 alpha-2 code; `region` is Nominatim's
+        `state` (or `region`), for instance a French région or a Swiss canton;
+        `county` its `county` (or `state_district`), for instance a French
+        département; `city` its `village`, `city`, `town` or `municipality`.
+        A level the local hierarchy or the available data does not provide is
+        `null`. A point without coordinates has no administrative area, so any
+        administrative filter, and the bounds, exclude it. The area is cleared
+        when the coordinates change and resolved again in the background, so a
+        point just created or moved matches no administrative filter for a
+        short while. A selection whose levels contradict each other (a region
+        of another country) is not an error: it matches nothing.
+
+
+        **Classification.** `underground` filters the classification. Points
+        created before it existed are not classified (`underground: null`)
+        until a user sets it with `PATCH /points/{id}`; they are never
+        inferred from their cave or their coordinates. Omit `underground` to
+        list every point, or send `underground=null` to find the points still
+        to classify.
       parameters:
+        - name: query
+          in: query
+          description: >-
+            Part of the label, case- and accent-insensitive. `%` and `_` are
+            matched literally. At most 200 characters.
+          required: false
+          schema:
+            type: string
+        - $ref: '#/components/parameters/pointUndergroundFilter'
+        - name: sw_lat
+          in: query
+          description: South-west latitude of the bounds. The four bounds are given together or not at all.
+          required: false
+          schema:
+            type: number
+            minimum: -90
+            maximum: 90
+        - name: sw_lng
+          in: query
+          description: South-west longitude of the bounds.
+          required: false
+          schema:
+            type: number
+            minimum: -180
+            maximum: 180
+        - name: ne_lat
+          in: query
+          description: North-east latitude of the bounds, not below `sw_lat`.
+          required: false
+          schema:
+            type: number
+            minimum: -90
+            maximum: 90
+        - name: ne_lng
+          in: query
+          description: North-east longitude of the bounds, not below `sw_lng`.
+          required: false
+          schema:
+            type: number
+            minimum: -180
+            maximum: 180
+        - name: country
+          in: query
+          description: ISO 3166-1 alpha-2 code of the country, case-insensitive.
+          required: false
+          schema:
+            type: string
+            pattern: '^[A-Za-z]{2}$'
+            example: FR
+        - name: region
+          in: query
+          description: Region name, as returned in `region`, case-insensitive. At most 100 characters.
+          required: false
+          schema:
+            type: string
+        - name: county
+          in: query
+          description: Department or county name, as returned in `county`, case-insensitive. At most 100 characters.
+          required: false
+          schema:
+            type: string
+        - name: city
+          in: query
+          description: Municipality or city name, as returned in `city`, case-insensitive. At most 100 characters.
+          required: false
+          schema:
+            type: string
         - name: caveId
           in: query
-          description: Only the points of this cave.
+          description: >-
+            Only the points of this cave. To be replaced by the `entranceId` /
+            `networkId` association filters of #1978.
           required: false
           schema:
             type: integer
@@ -11077,7 +11265,12 @@ paths:
                     type: integer
                     description: Number of points matching the filters.
         '400':
-          description: Invalid caveId, page or size.
+          description: >-
+            Invalid page or size, or an invalid filter: blank or overlong
+            text, an `underground` other than `true`, `false`, `1`, `0` or
+            `null`, incomplete, non-numeric, out-of-range or inverted bounds, a
+            `country` that is not an alpha-2 code, a repeated parameter, or a
+            non-positive `caveId`.
 
     post:
       tags:
@@ -11124,9 +11317,11 @@ paths:
       description: >-
         Get a point with a summary of its positions on SVG documents (the first
         20, by document id; `positionCount` gives their number, and
-        `GET /points/{id}/positions` the complete collection) and the documents
-        attached to it. Public access; a soft-deleted point is only visible to
-        moderators.
+        `GET /points/{id}/positions` the complete collection), the documents
+        attached to it (`GET /points/{id}/documents` pages them), its most
+        relevant descriptions, its names and its latest observations. Public
+        access; a soft-deleted point is only visible to moderators and
+        administrators, with `isDeleted: true`, and answers 404 to anyone else.
       parameters:
         - name: id
           in: path
@@ -11187,8 +11382,98 @@ paths:
         - points
       summary: Delete a point
       description: >-
-        Soft-delete a point (Moderator or Administrator). Its positions, and the
-        documents and observations linked to it, are kept.
+        By default, soft-delete a point (Moderator or Administrator). Its
+        positions, and the documents, descriptions, names and observations
+        linked to it, are kept, and come back with `POST /points/{id}/restore`.
+        Deleting an already soft-deleted point leaves it unchanged.
+
+
+        With `isPermanent=true`, permanently delete it (Administrator only), in
+        one transaction: its positions on SVG documents are removed, the
+        documents attached to it are kept and detached, and its descriptions
+        and names are removed (their history is kept). Scientific and
+        historical records are never deleted with a point: while an
+        observation (even soft-deleted), a rigging or a history references it,
+        the request answers 409 and nothing is written; reassign or delete
+        them first.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: isPermanent
+          in: query
+          required: false
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/BooleanLike'
+          description: >-
+            `true` or `1` to permanently delete the point. `false`, `0` or no
+            value performs a soft delete; any other value is a 400, before
+            anything is written.
+      responses:
+        '200':
+          description: >-
+            The deleted point, with `isDeleted: true`. After a permanent
+            delete, it describes what the delete left: no positions,
+            documents, descriptions or names.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PointDetails'
+        '400':
+          $ref: '#/components/responses/InvalidBoolean'
+        '401':
+          description: Authentication required.
+        '403':
+          description: >-
+            Neither a moderator nor an administrator, or `isPermanent=true`
+            without the Administrator role.
+        '404':
+          description: Point not found.
+        '409':
+          description: >-
+            Permanent delete refused: observations, riggings or histories
+            still reference the point. `metadata` lists their ids. Nothing was
+            written.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/StructuredError'
+                  - type: object
+                    properties:
+                      code:
+                        type: string
+                        enum:
+                          - E_POINT_HAS_DEPENDENCIES
+                      metadata:
+                        type: object
+                        properties:
+                          observations:
+                            type: array
+                            items:
+                              type: integer
+                          riggings:
+                            type: array
+                            items:
+                              type: integer
+                          histories:
+                            type: array
+                            items:
+                              type: integer
+
+  '/points/{id}/restore':
+    post:
+      tags:
+        - points
+      summary: Restore a point
+      description: >-
+        Restore a soft-deleted point (Moderator or Administrator), with
+        everything its soft delete kept.
       security:
         - bearerAuth: []
       parameters:
@@ -11199,7 +11484,7 @@ paths:
             type: integer
       responses:
         '200':
-          description: The deleted point.
+          description: 'The restored point, with `isDeleted: false`.'
           content:
             application/json:
               schema:
@@ -11207,7 +11492,49 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: You are not authorized to delete a point.
+          description: Neither a moderator nor an administrator.
+        '404':
+          description: Point not found or not deleted.
+
+  '/points/{id}/documents':
+    get:
+      tags:
+        - points
+      summary: List the documents attached to a point
+      security: []
+      description: >-
+        The non-deleted documents attached to the point, sorted by id. They
+        are distinct from the documents the point is drawn on
+        (`GET /points/{id}/positions`). Public access; the documents of a
+        soft-deleted point are only visible to moderators and administrators.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - $ref: '#/components/parameters/pointPage'
+        - $ref: '#/components/parameters/pointPageSize'
+      responses:
+        '200':
+          description: A page of documents.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  documents:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PointReferencedDocument'
+                  page:
+                    type: integer
+                  size:
+                    type: integer
+                  total:
+                    type: integer
+        '400':
+          description: Invalid page or size.
         '404':
           description: Point not found.
 
@@ -11220,7 +11547,7 @@ paths:
       description: >-
         The positions of the point on non-deleted SVG documents, sorted by
         document id. Public access; the positions of a soft-deleted point are
-        only visible to moderators.
+        only visible to moderators and administrators.
       parameters:
         - name: id
           in: path
@@ -11817,6 +12144,17 @@ components:
         default: 50
         minimum: 1
         maximum: 100
+    pointUndergroundFilter:
+      name: underground
+      in: query
+      required: false
+      description: >-
+        `true` or `1` for the underground points, `false` or `0` for the
+        surface points, `null` for the points not classified yet. Omitted:
+        no classification filter.
+      schema:
+        type: string
+        enum: ['true', 'false', '1', '0', 'null']
     pointPage:
       name: page
       in: query
@@ -15120,6 +15458,84 @@ components:
         longitude:
           type: number
           nullable: true
+        country:
+          type: string
+          nullable: true
+          description: >-
+            ISO 3166-1 alpha-2 code of the country the coordinates are in.
+            This and the other administrative fields are resolved from the
+            point's own coordinates (see `GET /points`): `null` without
+            coordinates, for a level the local hierarchy or the data does not
+            provide, and until the coordinates of a new or moved point are
+            geocoded.
+          example: FR
+        countryName:
+          type: string
+          nullable: true
+          description: Display name of the country.
+          example: France
+        region:
+          type: string
+          nullable: true
+          description: Region, as named by the geocoder; also the value of the `region` filter.
+          example: Auvergne-Rhône-Alpes
+        county:
+          type: string
+          nullable: true
+          description: Department or county; also the value of the `county` filter.
+          example: Haute-Savoie
+        city:
+          type: string
+          nullable: true
+          description: Municipality or city; also the value of the `city` filter.
+          example: Annecy
+        iso3166:
+          type: string
+          nullable: true
+          description: ISO 3166-2 code of the most precise subdivision known.
+          example: FR-74
+        dateInscription:
+          type: string
+          format: date-time
+          nullable: true
+          description: Creation date.
+        dateReviewed:
+          type: string
+          format: date-time
+          nullable: true
+          description: Date of the last change, `null` for a point never changed since its creation.
+
+    PointObservationSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+        observationDate:
+          type: string
+          format: date-time
+          nullable: true
+        observationTypeCode:
+          type: string
+        dateInscription:
+          type: string
+          format: date-time
+          nullable: true
+
+    PointMapMarker:
+      type: object
+      properties:
+        id:
+          type: integer
+        label:
+          type: string
+        latitude:
+          type: number
+        longitude:
+          type: number
+        underground:
+          type: boolean
+          nullable: true
+          description: '`null` for a point not classified yet.'
 
     PointPosition:
       type: object
@@ -15228,20 +15644,42 @@ components:
               description: Number of positions on non-deleted documents.
             documents:
               type: array
-              description: The non-deleted documents attached to the point.
+              description: >-
+                The non-deleted documents attached to the point.
+                `GET /points/{id}/documents` pages them.
               items:
                 $ref: '#/components/schemas/PointReferencedDocument'
+            descriptions:
+              type: array
+              maxItems: 20
+              description: >-
+                The 20 most relevant non-deleted descriptions. Create one with
+                `POST /descriptions` and `pointId`.
+              items:
+                $ref: '#/components/schemas/Description'
+            descriptionCount:
+              type: integer
+              description: Number of non-deleted descriptions.
+            names:
+              type: array
+              description: The non-deleted names of the point.
+              items:
+                $ref: '#/components/schemas/Name'
+            observations:
+              type: array
+              maxItems: 20
+              description: The 20 latest non-deleted observations made at the point.
+              items:
+                $ref: '#/components/schemas/PointObservationSummary'
+            observationCount:
+              type: integer
+              description: Number of non-deleted observations made at the point.
             author:
               $ref: '#/components/schemas/SimpleCaver'
             reviewer:
               type: object
               allOf:
                 - $ref: '#/components/schemas/SimpleCaver'
-              nullable: true
-            dateInscription:
-              type: string
-            dateReviewed:
-              type: string
               nullable: true
             isDeleted:
               type: boolean

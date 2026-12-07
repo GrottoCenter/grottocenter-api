@@ -1,16 +1,12 @@
 const ControllerService = require('../../../services/ControllerService');
 const PointService = require('../../../services/PointService');
-const RightService = require('../../../services/RightService');
 const { toPoint } = require('../../../services/mapping/converters');
 
 module.exports = async (req, res) => {
   const pointId = Number(req.param('id'));
 
   // Public endpoint: req.token is only set for an authenticated request.
-  const hasRight = RightService.hasGroup(
-    req.token?.groups,
-    RightService.G.MODERATOR
-  );
+  const hasRight = PointService.canManageDeletedPoints(req.token?.groups);
 
   const point = await PointService.getPopulatedPoint(pointId);
   if (!point || (point.isDeleted && !hasRight)) {

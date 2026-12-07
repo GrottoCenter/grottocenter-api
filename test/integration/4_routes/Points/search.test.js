@@ -1,0 +1,351 @@
+const should = require('should');
+const supertest = require('supertest');
+const AuthTokenService = require('../../AuthTokenService');
+
+const json = (req) =>
+  req.set('Content-type', 'application/json').set('Accept', 'application/json');
+
+// #1961: search filters, administrative area and search-result fields of
+// GET /api/v1/points. Every test searches a label unique to this run, so that
+// the points other test files leave behind never reach its results.
+describe('Point search', () => {
+  const tag = `srch${Date.now()}`;
+  const createdPointIds = [];
+  let annecy;
+  let geneva;
+  let cave;
+  let legacy;
+  let deleted;
+
+  const createPoint = async (data) => {
+    const point = await TPoint.create({
+      author: 1,
+      dateInscription: new Date('2026-01-02T03:04:05Z'),
+      ...data,
+    }).fetch();
+    createdPointIds.push(point.id);
+    return point;
+  };
+
+  const search = (params = '') =>
+    json(
+      supertest(sails.hooks.http.app).get(
+        `/api/v1/points?query=${tag}${params}`
+      )
+    );
+
+  const ids = (res) => res.body.points.map((p) => p.id);
+
+  before(async () => {
+    annecy = await createPoint({
+      label: `${tag} Résurgence Annecy`,
+      underground: false,
+      latitude: '45.9',
+      longitude: '6.12',
+      country: 'FR',
+      region: 'Auvergne-Rhône-Alpes',
+      county: 'Haute-Savoie',
+      city: 'Annecy',
+      iso_3166_2: 'FR-74',
+    });
+    geneva = await createPoint({
+      label: `${tag} Source Genève`,
+      underground: true,
+      latitude: '46.2',
+      longitude: '6.15',
+      country: 'ES',
+      region: 'Genève',
+      county: null,
+      city: 'Genève',
+    });
+    cave = await createPoint({
+      label: `${tag} Galerie sans coordonnées`,
+      underground: true,
+    });
+    legacy = await createPoint({
+      label: `${tag} Legacy`,
+      underground: null,
+      latitude: '45.95',
+      longitude: '6.13',
+    });
+    deleted = await createPoint({
+      label: `${tag} Deleted`,
+      underground: false,
+      latitude: '45.9',
+      longitude: '6.12',
+      country: 'FR',
+      isDeleted: true,
+    });
+  });
+
+  after(async () => {
+    await TPoint.destroy({ id: createdPointIds });
+  });
+
+  it('searches the label, case- and accent-insensitively', async () => {
+    const res = await search('%20resurgence').expect(200);
+    should(ids(res)).deepEqual([annecy.id]);
+    const res2 = await json(
+      supertest(sails.hooks.http.app).get(
+        `/api/v1/points?query=${tag.toUpperCase()}%20R%C3%89SURGENCE`
+      )
+    ).expect(200);
+    should(ids(res2)).deepEqual([annecy.id]);
+  });
+
+  it('treats LIKE wildcards in the query literally', async () => {
+    const res = await json(
+      supertest(sails.hooks.http.app).get(`/api/v1/points?query=${tag}%25`)
+    ).expect(200);
+    should(res.body.total).equal(0);
+  });
+
+  it('lists every non-deleted match without filter, with the search-result fields', async () => {
+    const res = await search().expect(200);
+    should(ids(res)).deepEqual([annecy.id, geneva.id, cave.id, legacy.id]);
+    should(ids(res)).not.containEql(deleted.id);
+    should(res.body.total).equal(4);
+    const row = res.body.points[0];
+    should(row).match({
+      id: annecy.id,
+      label: `${tag} Résurgence Annecy`,
+      underground: false,
+      country: 'FR',
+      countryName: 'France',
+      region: 'Auvergne-Rhône-Alpes',
+      county: 'Haute-Savoie',
+      city: 'Annecy',
+      iso3166: 'FR-74',
+      dateReviewed: null,
+    });
+    should(new Date(row.dateInscription).toISOString()).equal(
+      '2026-01-02T03:04:05.000Z'
+    );
+    // A point without coordinates has no administrative area.
+    should(res.body.points[2]).match({
+      id: cave.id,
+      latitude: null,
+      country: null,
+      countryName: null,
+      region: null,
+      county: null,
+      city: null,
+      iso3166: null,
+    });
+  });
+
+  describe('underground', () => {
+    [
+      ['true', () => [geneva.id, cave.id]],
+      ['1', () => [geneva.id, cave.id]],
+      ['false', () => [annecy.id]],
+      ['0', () => [annecy.id]],
+      ['null', () => [legacy.id]],
+    ].forEach(([value, expected]) => {
+      it(`filters underground=${value}`, async () => {
+        const res = await search(`&underground=${value}`).expect(200);
+        should(ids(res)).deepEqual(expected());
+        should(res.body.total).equal(expected().length);
+      });
+    });
+
+    it('returns 400 for an invalid value', async () => {
+      await search('&underground=yes').expect(400);
+    });
+  });
+
+  describe('geographic bounds', () => {
+    it('keeps the points inside the box, never those without coordinates', async () => {
+      const res = await search(
+        '&sw_lat=45.8&sw_lng=6&ne_lat=46&ne_lng=6.2'
+      ).expect(200);
+      should(ids(res)).deepEqual([annecy.id, legacy.id]);
+    });
+
+    it('returns 400 for an incomplete box', async () => {
+      await search('&sw_lat=45.8&sw_lng=6').expect(400);
+    });
+
+    it('returns 400 for an inverted box', async () => {
+      await search('&sw_lat=46&sw_lng=6&ne_lat=45&ne_lng=7').expect(400);
+    });
+
+    it('returns 400 for a non-numeric bound', async () => {
+      await search('&sw_lat=abc&sw_lng=6&ne_lat=46&ne_lng=7').expect(400);
+    });
+  });
+
+  describe('administrative filters', () => {
+    it('filters by country, case-insensitively', async () => {
+      const res = await search('&country=fr').expect(200);
+      should(ids(res)).deepEqual([annecy.id]);
+    });
+
+    it('filters by region, county and city, case-insensitively', async () => {
+      const [region, county, city] = await Promise.all([
+        search('&region=auvergne-rh%C3%B4ne-alpes').expect(200),
+        search('&county=HAUTE-SAVOIE').expect(200),
+        search('&city=gen%C3%A8ve').expect(200),
+      ]);
+      should(ids(region)).deepEqual([annecy.id]);
+      should(ids(county)).deepEqual([annecy.id]);
+      should(ids(city)).deepEqual([geneva.id]);
+    });
+
+    it('answers an empty page for an inconsistent selection', async () => {
+      const res = await search('&country=ES&county=Haute-Savoie').expect(200);
+      should(res.body).match({ points: [], total: 0 });
+    });
+
+    it('never matches a point whose level is unknown', async () => {
+      const res = await search('&county=Gen%C3%A8ve').expect(200);
+      should(res.body.total).equal(0);
+    });
+
+    it('returns 400 for a country that is not an alpha-2 code', async () => {
+      await search('&country=FRA').expect(400);
+    });
+
+    it('returns 400 for a blank region', async () => {
+      await search('&region=%20').expect(400);
+    });
+
+    it('returns 400 for a repeated parameter', async () => {
+      await search('&city=a&city=b').expect(400);
+    });
+  });
+
+  it('combines every filter, before the pagination', async () => {
+    const res = await search(
+      '&underground=false&country=FR&region=Auvergne-Rh%C3%B4ne-Alpes&county=Haute-Savoie&city=Annecy&sw_lat=45&sw_lng=6&ne_lat=46&ne_lng=7'
+    ).expect(200);
+    should(ids(res)).deepEqual([annecy.id]);
+    should(res.body.total).equal(1);
+  });
+
+  it('counts the filtered collection across pages', async () => {
+    const pages = await Promise.all(
+      [1, 2, 3].map((page) =>
+        search(`&underground=true&page=${page}&size=1`).expect(200)
+      )
+    );
+    pages.forEach((res) => should(res.body.total).equal(2));
+    should(pages.map(ids)).deepEqual([[geneva.id], [cave.id], []]);
+  });
+
+  it('exposes the same administrative fields in the details', async () => {
+    const res = await json(
+      supertest(sails.hooks.http.app).get(`/api/v1/points/${annecy.id}`)
+    ).expect(200);
+    should(res.body).match({
+      country: 'FR',
+      countryName: 'France',
+      region: 'Auvergne-Rhône-Alpes',
+      county: 'Haute-Savoie',
+      city: 'Annecy',
+      iso3166: 'FR-74',
+    });
+  });
+
+  describe('when the coordinates change', () => {
+    let token;
+    let enqueueStub;
+
+    before(async () => {
+      token = await AuthTokenService.getRawBearerUserToken();
+    });
+
+    beforeEach(() => {
+      // eslint-disable-next-line global-require
+      const sinon = require('sinon');
+      enqueueStub = sinon
+        .stub(sails.services.enrichmentqueueservice, 'enqueue')
+        .resolves();
+    });
+
+    afterEach(() => enqueueStub.restore());
+
+    const patch = (id, body) =>
+      json(
+        supertest(sails.hooks.http.app)
+          .patch(`/api/v1/points/${id}`)
+          .set('Authorization', token)
+          .send(body)
+      ).expect(200);
+
+    it('clears the administrative area and requests it for the new coordinates', async () => {
+      const point = await createPoint({
+        label: `${tag}-moved`,
+        underground: false,
+        latitude: '45.9',
+        longitude: '6.12',
+        country: 'FR',
+        region: 'R',
+        county: 'C',
+        city: 'V',
+        iso_3166_2: 'FR-74',
+      });
+      const res = await patch(point.id, { latitude: 44 });
+      should(res.body).match({
+        latitude: 44,
+        country: null,
+        region: null,
+        county: null,
+        city: null,
+        iso3166: null,
+      });
+      should(enqueueStub.callCount).equal(1);
+      should(enqueueStub.firstCall.args).deepEqual([point.id, 'point']);
+    });
+
+    it('clears the administrative area without a request when the coordinates are removed', async () => {
+      const point = await createPoint({
+        label: `${tag}-cleared`,
+        underground: true,
+        latitude: '45.9',
+        longitude: '6.12',
+        country: 'FR',
+        city: 'V',
+      });
+      const res = await patch(point.id, { latitude: null, longitude: null });
+      should(res.body).match({ country: null, city: null });
+      should(enqueueStub.callCount).equal(0);
+    });
+
+    it('keeps the administrative area when the coordinates are sent unchanged', async () => {
+      const point = await createPoint({
+        label: `${tag}-same`,
+        underground: false,
+        latitude: '45.9',
+        longitude: '6.12',
+        country: 'FR',
+        city: 'V',
+      });
+      const res = await patch(point.id, {
+        label: `${tag}-same2`,
+        latitude: 45.9,
+        longitude: 6.12,
+      });
+      should(res.body).match({ country: 'FR', city: 'V' });
+      should(enqueueStub.callCount).equal(0);
+    });
+
+    it('requests the administrative area of a point created with coordinates', async () => {
+      const res = await json(
+        supertest(sails.hooks.http.app)
+          .post('/api/v1/points')
+          .set('Authorization', token)
+          .send({
+            label: `${tag}-created`,
+            underground: false,
+            latitude: 45,
+            longitude: 6,
+          })
+      ).expect(200);
+      createdPointIds.push(res.body.id);
+      should(res.body.country).be.null();
+      should(enqueueStub.callCount).equal(1);
+      should(enqueueStub.firstCall.args).deepEqual([res.body.id, 'point']);
+    });
+  });
+});

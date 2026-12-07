@@ -398,6 +398,8 @@ module.exports.routes = {
   'GET /api/v1/geoloc/massifs': 'v1/geoloc/find-massifs',
   'GET /api/v1/geoloc/massifsCoordinates': 'v1/geoloc/find-massifs-coordinates',
   'GET /api/v1/geoloc/organizations': 'v1/geoloc/find-organizations',
+  'GET /api/v1/geoloc/points': 'v1/geoloc/find-points',
+  'GET /api/v1/geoloc/pointsCoordinates': 'v1/geoloc/find-points-coordinates',
 
   /**
    * @deprecated use geoloc/countEntrances instead
@@ -500,6 +502,8 @@ module.exports.routes = {
   'POST /api/v1/points': 'v1/point/create',
   'PATCH /api/v1/points/:id': 'v1/point/update',
   'DELETE /api/v1/points/:id': 'v1/point/delete',
+  'POST /api/v1/points/:id/restore': 'v1/point/restore',
+  'GET /api/v1/points/:id/documents': 'v1/point/find-documents',
   'GET /api/v1/points/:id/positions': 'v1/point/find-positions',
   'PUT /api/v1/points/:id/positions/:documentId': 'v1/point/put-position',
   'DELETE /api/v1/points/:id/positions/:documentId': 'v1/point/delete-position',

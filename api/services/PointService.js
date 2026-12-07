@@ -1,6 +1,11 @@
 const CaveLifecycleService = require('./CaveLifecycleService');
+const CommonService = require('./CommonService');
 const DocumentService = require('./DocumentService');
+const GeoLocService = require('./GeoLocService');
+const RightService = require('./RightService');
 const isValidId = require('../utils/isValidId');
+const parseBool = require('../utils/parseBool');
+const escapeLike = require('../utils/escapeLike');
 
 // Document types a point can be positioned on (sql/2_2021_09_26_1_doc_types.sql):
 // Topographic Drawing, Topographic Data and Map — plans and sections.
@@ -24,8 +29,35 @@ const UPDATABLE_FIELDS = [
 // rather than ignored, so that a client still sending them finds out.
 const LEGACY_POSITION_FIELDS = ['referenceDocumentId', 'x', 'y'];
 
+// Descriptions and observations included in a point's details.
+const DESCRIPTIONS_SUMMARY_SIZE = 20;
+const OBSERVATIONS_SUMMARY_SIZE = 20;
+
+// The administrative area of a point, cleared when its coordinates change
+// until the enrichment queue geocodes the new ones.
+const NO_ADMINISTRATIVE_AREA = {
+  country: null,
+  region: null,
+  county: null,
+  city: null,
+  iso_3166_2: null,
+};
+
+// Search parameters of GET /api/v1/points, compared case-insensitively.
+const ADMINISTRATIVE_NAME_FILTERS = ['region', 'county', 'city'];
+const ADMINISTRATIVE_NAME_MAX_LENGTH = 100;
+const QUERY_MAX_LENGTH = 200;
+const BOUND_PARAMS = ['sw_lat', 'sw_lng', 'ne_lat', 'ne_lng'];
+
 const isFiniteNumber = (value) =>
   typeof value === 'number' && Number.isFinite(value);
+
+// A stored coordinate (numeric, read as a string, or null) against a number
+// or null.
+const sameCoordinate = (stored, value) =>
+  stored === null || stored === undefined
+    ? value === null
+    : value !== null && Number(stored) === value;
 
 const toNullableNumber = (value) =>
   value === null || value === undefined ? null : Number(value);
@@ -226,8 +258,8 @@ module.exports = {
    * @param {number} authorId
    * @returns {Promise<{error: string}|{point: Object}>}
    */
-  createPoint: async (params, authorId) =>
-    sails.getDatastore().transaction(async (db) => {
+  createPoint: async (params, authorId) => {
+    const result = await sails.getDatastore().transaction(async (db) => {
       const { error, data } = await module.exports.validatePointInput(
         params,
         null,
@@ -242,7 +274,13 @@ module.exports = {
         .fetch()
         .usingConnection(db);
       return { point };
-    }),
+    });
+    // After the commit: the worker must find the point it is asked to geocode.
+    if (result.point && result.point.latitude !== null) {
+      await module.exports.requestAdministrativeArea(result.point.id);
+    }
+    return result;
+  },
 
   /**
    * Apply a partial update (PATCH) to a point. The point is locked, validated
@@ -258,10 +296,33 @@ module.exports = {
    *
    * @param {number} pointId
    * @param {Object} params - as returned by readPointParams()
+   * When the coordinates change, the administrative area is cleared and
+   * requested again for the new ones once the update is committed.
+   *
    * @param {number} reviewerId
-   * @returns {Promise<{notFound: true}|{error: string}|{ok: true}>}
+   * @returns {Promise<{notFound: true}|{error: string}|{ok: true, geocode: boolean}>}
    */
-  updatePoint: async (pointId, params, reviewerId) =>
+  updatePoint: async (pointId, params, reviewerId) => {
+    const result = await module.exports.updatePointInTransaction(
+      pointId,
+      params,
+      reviewerId
+    );
+    if (result.geocode) {
+      await module.exports.requestAdministrativeArea(pointId);
+    }
+    return result;
+  },
+
+  /**
+   * The transaction of updatePoint(). When the coordinates change, the
+   * administrative area resolved from the former ones is cleared in the same
+   * write, and `geocode` tells the caller to request it for the new ones once
+   * committed: a list or a filter never shows the area of a former location.
+   *
+   * @returns {Promise<{notFound: true}|{error: string}|{ok: true, geocode: boolean}>}
+   */
+  updatePointInTransaction: async (pointId, params, reviewerId) =>
     sails.getDatastore().transaction(async (db) => {
       // The cave before the point, in the lock order of CaveLifecycleService:
       // a lifecycle operation holding this cave and waiting for the point
@@ -290,10 +351,23 @@ module.exports = {
       );
       if (error) return { error };
 
+      const moved =
+        (data.latitude !== undefined &&
+          !sameCoordinate(point.latitude, toNullableNumber(data.latitude))) ||
+        (data.longitude !== undefined &&
+          !sameCoordinate(point.longitude, toNullableNumber(data.longitude)));
+
       await TPoint.updateOne({ id: pointId })
-        .set({ ...data, reviewer: reviewerId, dateReviewed: new Date() })
+        .set({
+          ...data,
+          ...(moved && NO_ADMINISTRATIVE_AREA),
+          reviewer: reviewerId,
+          dateReviewed: new Date(),
+        })
         .usingConnection(db);
-      return { ok: true };
+      const latitude =
+        data.latitude !== undefined ? data.latitude : point.latitude;
+      return { ok: true, geocode: moved && latitude !== null };
     }),
 
   /**
@@ -437,7 +511,17 @@ module.exports = {
       .populate('reviewer');
     if (!point) return null;
 
-    const [{ positions, total }, documents] = await Promise.all([
+    const liveDescriptions = { point: pointId, isDeleted: false };
+    const liveObservations = { point: pointId, isDeleted: false };
+    const [
+      { positions, total },
+      documents,
+      descriptions,
+      descriptionCount,
+      names,
+      observations,
+      observationCount,
+    ] = await Promise.all([
       module.exports.getPointPositions(pointId, {
         limit: POSITIONS_SUMMARY_SIZE,
       }),
@@ -446,11 +530,36 @@ module.exports = {
         .populate('type')
         .populate('descriptions')
         .populate('files', { where: { isValidated: true } }),
+      TDescription.find(liveDescriptions)
+        .sort([{ relevance: 'DESC' }, { id: 'ASC' }])
+        .limit(DESCRIPTIONS_SUMMARY_SIZE)
+        .populate('author')
+        .populate('reviewer'),
+      TDescription.count(liveDescriptions),
+      TName.find({ point: pointId, isDeleted: false }).sort('id ASC'),
+      TObservation.find({
+        where: liveObservations,
+        select: [
+          'id',
+          'observationDate',
+          'observationTypeCode',
+          'dateInscription',
+        ],
+      })
+        .sort([{ observationDate: 'DESC' }, { id: 'DESC' }])
+        .limit(OBSERVATIONS_SUMMARY_SIZE),
+      TObservation.count(liveObservations),
     ]);
 
     point.positions = positions;
     point.positionCount = total;
     point.documents = await DocumentService.setValidationStatuses(documents);
+    point.descriptions = descriptions;
+    point.descriptionCount = descriptionCount;
+    point.names = names;
+    point.observations = observations;
+    point.observationCount = observationCount;
+    await module.exports.setCountries([point]);
     return point;
   },
 
@@ -475,6 +584,450 @@ module.exports = {
       label: point.label,
       x: positionByPoint.get(point.id).x,
       y: positionByPoint.get(point.id).y,
+    }));
+  },
+
+  // ===========================================================================
+  // Lifecycle (#1961)
+  // ===========================================================================
+
+  /**
+   * Moderators and administrators, each role on its own, can see, delete and
+   * restore deleted points; roles are not hierarchical.
+   *
+   * @param {Object[]} [groups] - req.token?.groups, undefined when anonymous
+   * @returns {boolean}
+   */
+  canManageDeletedPoints: (groups) =>
+    RightService.hasGroup(groups, RightService.G.MODERATOR) ||
+    RightService.hasGroup(groups, RightService.G.ADMINISTRATOR),
+
+  /**
+   * Ask the enrichment queue to resolve the administrative area of a point
+   * from its coordinates. Never fails the request that changed the point: the
+   * area stays empty until a later request succeeds.
+   *
+   * @param {number} pointId
+   */
+  requestAdministrativeArea: async (pointId) => {
+    try {
+      await sails.services.enrichmentqueueservice.enqueue(pointId, 'point');
+    } catch (err) {
+      sails.log.error(`Failed to enqueue point ${pointId} enrichment:`, err);
+    }
+  },
+
+  /**
+   * Soft-delete a point. Its positions, documents, descriptions, names and
+   * observations keep their link and come back with it on restoration.
+   *
+   * @returns {Promise<{notFound: true}|{ok: true}>}
+   */
+  softDeletePoint: async (pointId, reviewerId) => {
+    const point = await TPoint.findOne({ id: pointId });
+    if (!point) return { notFound: true };
+    // t_point has no histo_delete trigger: a destroy would remove the row.
+    if (!point.isDeleted) {
+      await TPoint.updateOne({ id: pointId }).set({
+        isDeleted: true,
+        reviewer: reviewerId,
+        dateReviewed: new Date(),
+      });
+    }
+    return { ok: true };
+  },
+
+  /**
+   * Restore a soft-deleted point.
+   *
+   * @returns {Promise<{notFound: true}|{ok: true}>} notFound when the point
+   *   does not exist or is not deleted, as for the other restore endpoints
+   */
+  restorePoint: async (pointId, reviewerId) => {
+    const restored = await TPoint.updateOne({
+      id: pointId,
+      isDeleted: true,
+    }).set({
+      isDeleted: false,
+      reviewer: reviewerId,
+      dateReviewed: new Date(),
+    });
+    return restored ? { ok: true } : { notFound: true };
+  },
+
+  /**
+   * Permanently delete a point, in one transaction.
+   *
+   * Scientific and historical records are never deleted with it: when an
+   * observation (deleted or not), a rigging or a history still references the
+   * point, nothing is written and the dependencies are returned, so that they
+   * are reassigned or deleted first. Otherwise:
+   * - its positions on SVG documents are removed (their coordinates mean
+   *   nothing without the point);
+   * - the documents attached to it are kept and detached (id_point = NULL);
+   * - its descriptions and names, with the notifications about them, are
+   *   removed; their h_ history rows are kept, as for a cave.
+   *
+   * @param {number} pointId
+   * @returns {Promise<{notFound: true}|{conflict: Object}|{ok: true, detachedDocuments: number[]}>}
+   */
+  permanentlyDeletePoint: async (pointId) =>
+    sails.getDatastore().transaction(async (db) => {
+      const locked = await CommonService.query(
+        'SELECT id FROM t_point WHERE id = $1 FOR UPDATE',
+        [pointId],
+        db
+      );
+      if (locked.rows.length === 0) return { notFound: true };
+
+      const on = (query) => query.usingConnection(db);
+      const [observations, riggings, histories] = await Promise.all([
+        on(TObservation.find({ where: { point: pointId }, select: ['id'] })),
+        on(TRigging.find({ where: { point: pointId }, select: ['id'] })),
+        on(THistory.find({ where: { point: pointId }, select: ['id'] })),
+      ]);
+      const ids = (rows) => rows.map((r) => r.id).sort((a, b) => a - b);
+      if (observations.length + riggings.length + histories.length > 0) {
+        return {
+          conflict: {
+            observations: ids(observations),
+            riggings: ids(riggings),
+            histories: ids(histories),
+          },
+        };
+      }
+
+      const [descriptions, documents] = await Promise.all([
+        on(TDescription.find({ where: { point: pointId }, select: ['id'] })),
+        on(TDocument.find({ where: { point: pointId }, select: ['id'] })),
+      ]);
+      const descriptionIds = ids(descriptions);
+
+      await on(JPointDocumentPosition.destroy({ point: pointId }));
+      if (documents.length > 0) {
+        await on(TDocument.update({ point: pointId }).set({ point: null }));
+      }
+      if (descriptionIds.length > 0) {
+        await on(TNotification.destroy({ description: descriptionIds }));
+        await on(TDescription.destroy({ point: pointId })); // Soft delete
+        await on(TDescription.destroy({ point: pointId })); // Hard delete
+      }
+      await on(TName.destroy({ point: pointId })); // Soft delete
+      await on(TName.destroy({ point: pointId })); // Hard delete
+      await on(TPoint.destroyOne({ id: pointId }));
+
+      sails.log.info(
+        `Permanent delete of point ${pointId}: ${JSON.stringify({
+          descriptions: descriptionIds,
+          detachedDocuments: ids(documents),
+        })}`
+      );
+      return { ok: true, detachedDocuments: ids(documents) };
+    }),
+
+  // ===========================================================================
+  // Search (#1961)
+  // ===========================================================================
+
+  /**
+   * Read the classification filter of the point search and map endpoints:
+   * `true`/`1` underground, `false`/`0` at the surface, `null` the legacy
+   * points not classified yet. Omitted (undefined) means no filter.
+   *
+   * @param {*} raw - req.param('underground')
+   * @returns {{value: boolean|null|undefined}|{error: string}}
+   */
+  readUndergroundFilter: (raw) => {
+    if (raw === undefined) return { value: undefined };
+    if (raw === 'null') return { value: null };
+    const value = parseBool(raw);
+    if (value === undefined || value === parseBool.INVALID) {
+      return {
+        error:
+          "underground must be 'true', 'false', '1', '0' or 'null' (not classified yet).",
+      };
+    }
+    return { value };
+  },
+
+  /**
+   * Read and validate the filters of GET /api/v1/points. Every filter is
+   * optional and they all combine (AND).
+   *
+   * - `query`: part of the label, case- and accent-insensitive;
+   * - `underground`: `true`/`1`, `false`/`0`, or `null` for the legacy
+   *   points not classified yet; omitted means no classification filter;
+   * - `sw_lat`, `sw_lng`, `ne_lat`, `ne_lng`: all four or none, the points
+   *   whose coordinates are inside the box;
+   * - `country` (ISO 3166-1 alpha-2), `region`, `county`, `city`: the
+   *   administrative area resolved from the point's own coordinates, names
+   *   compared case-insensitively;
+   * - `caveId`: the cave the point is associated with.
+   *
+   * @param {Object} req
+   * @returns {{error: string}|{filters: Object}}
+   */
+  readSearchParams: (req) => {
+    const filters = {};
+    const raw = (name) => req.param(name);
+    const stringParam = (name, maxLength) => {
+      const value = raw(name);
+      if (value === undefined) return { value: undefined };
+      if (typeof value !== 'string' || !value.trim()) {
+        return { error: `${name} must be a non-blank string.` };
+      }
+      if (value.trim().length > maxLength) {
+        return {
+          error: `${name} must not exceed ${maxLength} characters.`,
+        };
+      }
+      return { value: value.trim() };
+    };
+
+    const query = stringParam('query', QUERY_MAX_LENGTH);
+    if (query.error) return { error: query.error };
+    filters.query = query.value;
+
+    const underground = module.exports.readUndergroundFilter(
+      raw('underground')
+    );
+    if (underground.error) return { error: underground.error };
+    filters.underground = underground.value;
+
+    if (BOUND_PARAMS.some((name) => raw(name) !== undefined)) {
+      const { southWestBound, northEastBound, errorMessage } =
+        GeoLocService.checkAndGetCoordinatesParams(req);
+      if (errorMessage !== '') return { error: errorMessage };
+      if (southWestBound.lat > northEastBound.lat) {
+        return { error: 'sw_lat must not be greater than ne_lat.' };
+      }
+      if (southWestBound.lng > northEastBound.lng) {
+        return { error: 'sw_lng must not be greater than ne_lng.' };
+      }
+      filters.bounds = { southWestBound, northEastBound };
+    }
+
+    const country = raw('country');
+    if (country !== undefined) {
+      if (typeof country !== 'string' || !/^[A-Za-z]{2}$/.test(country)) {
+        return {
+          error: 'country must be an ISO 3166-1 alpha-2 code, such as FR.',
+        };
+      }
+      filters.country = country.toUpperCase();
+    }
+
+    for (const name of ADMINISTRATIVE_NAME_FILTERS) {
+      const value = stringParam(name, ADMINISTRATIVE_NAME_MAX_LENGTH);
+      if (value.error) return { error: value.error };
+      filters[name] = value.value;
+    }
+
+    const caveId = raw('caveId');
+    if (caveId !== undefined) {
+      const num = Number(caveId);
+      if (typeof caveId !== 'string' || !Number.isInteger(num) || num < 1) {
+        return { error: 'caveId must be a positive integer.' };
+      }
+      filters.caveId = num;
+    }
+
+    return { filters };
+  },
+
+  /**
+   * The non-deleted points matching every filter, by id: the filters apply
+   * before the pagination, and `total` counts the whole filtered collection.
+   *
+   * @param {Object} filters - as returned by readSearchParams()
+   * @param {Object} page - { skip, limit }
+   * @returns {Promise<{points: Object[], total: number}>}
+   */
+  searchPoints: async (filters, { skip, limit }) => {
+    const conditions = ['p.is_deleted = false'];
+    const values = [];
+    const bind = (value) => {
+      values.push(value);
+      return `$${values.length}`;
+    };
+
+    if (filters.query !== undefined) {
+      conditions.push(
+        `unaccent(p.label) ILIKE unaccent('%' || ${bind(
+          escapeLike(filters.query)
+        )} || '%')`
+      );
+    }
+    if (filters.underground === null) {
+      conditions.push('p.is_underground IS NULL');
+    } else if (filters.underground !== undefined) {
+      conditions.push(`p.is_underground = ${bind(filters.underground)}`);
+    }
+    if (filters.bounds) {
+      const { southWestBound: sw, northEastBound: ne } = filters.bounds;
+      conditions.push(
+        `ST_Within(p.point_geom, ST_MakeEnvelope(${bind(sw.lng)}, ${bind(
+          sw.lat
+        )}, ${bind(ne.lng)}, ${bind(ne.lat)}, 4326))`
+      );
+    }
+    if (filters.country !== undefined) {
+      conditions.push(`p.id_country = ${bind(filters.country)}`);
+    }
+    for (const name of ADMINISTRATIVE_NAME_FILTERS) {
+      if (filters[name] !== undefined) {
+        conditions.push(`lower(p.${name}) = lower(${bind(filters[name])})`);
+      }
+    }
+    if (filters.caveId !== undefined) {
+      conditions.push(`p.id_cave = ${bind(filters.caveId)}`);
+    }
+
+    const where = conditions.join(' AND ');
+    const filterValues = [...values];
+    const pageSql = `SELECT p.id FROM t_point AS p WHERE ${where}
+      ORDER BY p.id ASC
+      LIMIT ${bind(limit)} OFFSET ${bind(skip)}`;
+    const [countResult, pageResult] = await Promise.all([
+      CommonService.query(
+        `SELECT count(*) AS total FROM t_point AS p WHERE ${where}`,
+        filterValues
+      ),
+      CommonService.query(pageSql, values),
+    ]);
+    const total = Number(countResult.rows[0].total);
+    const pageIds = pageResult.rows.map((row) => row.id);
+    const points =
+      pageIds.length === 0
+        ? []
+        : await TPoint.find({ id: pageIds }).sort('id ASC');
+    return {
+      points: await module.exports.setCountries(points),
+      total,
+    };
+  },
+
+  /**
+   * Replace the country code of each point with the country, for its display
+   * name, in one query for the whole list.
+   *
+   * @param {Object[]} points - points whose `country` is a code or null
+   * @returns {Promise<Object[]>} the same points
+   */
+  setCountries: async (points) => {
+    const codes = [
+      ...new Set(
+        points.map((p) => p.country).filter((code) => typeof code === 'string')
+      ),
+    ];
+    if (codes.length === 0) return points;
+    const countries = await TCountry.find({
+      where: { id: codes },
+      select: ['id', 'nativeName'],
+    });
+    const countryById = new Map(countries.map((c) => [c.id, c]));
+    for (const point of points) {
+      if (typeof point.country === 'string') {
+        // eslint-disable-next-line no-param-reassign
+        point.country = countryById.get(point.country) ?? {
+          id: point.country,
+        };
+      }
+    }
+    return points;
+  },
+
+  // ===========================================================================
+  // Related resources (#1961)
+  // ===========================================================================
+
+  /**
+   * The non-deleted documents attached to a point, by id. They are distinct
+   * from the documents the point is drawn on (getPointPositions()).
+   *
+   * @param {number} pointId
+   * @param {Object} page - { skip, limit }
+   * @returns {Promise<{documents: Object[], total: number}>}
+   */
+  getPointDocuments: async (pointId, { skip, limit }) => {
+    const where = { point: pointId, isDeleted: false };
+    const [documents, total] = await Promise.all([
+      TDocument.find(where)
+        .sort('id ASC')
+        .skip(skip)
+        .limit(limit)
+        .populate('type')
+        .populate('descriptions')
+        .populate('files', { where: { isValidated: true } }),
+      TDocument.count(where),
+    ]);
+    return {
+      documents: await DocumentService.setValidationStatuses(documents),
+      total,
+    };
+  },
+
+  // ===========================================================================
+  // Map (#1961)
+  // ===========================================================================
+
+  /**
+   * The SQL condition shared by both map endpoints: non-deleted points with
+   * complete coordinates inside the box, and the classification filter.
+   * Points positioned on SVG documents only have no geometry and never match.
+   */
+  mapConditions: ({ southWestBound: sw, northEastBound: ne }, underground) => {
+    const values = [sw.lng, sw.lat, ne.lng, ne.lat];
+    let sql = `p.is_deleted = false
+      AND p.point_geom IS NOT NULL
+      AND ST_Within(p.point_geom, ST_MakeEnvelope($1, $2, $3, $4, 4326))`;
+    if (underground === null) {
+      sql += ' AND p.is_underground IS NULL';
+    } else if (underground !== undefined) {
+      values.push(underground);
+      sql += ` AND p.is_underground = $${values.length}`;
+    }
+    return { sql, values };
+  },
+
+  /**
+   * Compact coordinates for client-side clustering, by point id.
+   *
+   * @returns {Promise<Array<[number, number, boolean|null]>>}
+   *   [longitude, latitude, underground]
+   */
+  getPointsCoordinates: async (bounds, underground) => {
+    const { sql, values } = module.exports.mapConditions(bounds, underground);
+    const result = await CommonService.query(
+      `SELECT p.longitude, p.latitude, p.is_underground
+       FROM t_point AS p WHERE ${sql} ORDER BY p.id ASC`,
+      values
+    );
+    return result.rows.map((row) => [
+      Number(row.longitude),
+      Number(row.latitude),
+      row.is_underground,
+    ]);
+  },
+
+  /**
+   * Lightweight markers of the points of a viewport, by point id.
+   *
+   * @returns {Promise<Object[]>} { id, label, latitude, longitude, underground }
+   */
+  getPointsMarkers: async (bounds, underground) => {
+    const { sql, values } = module.exports.mapConditions(bounds, underground);
+    const result = await CommonService.query(
+      `SELECT p.id, p.label, p.latitude, p.longitude, p.is_underground
+       FROM t_point AS p WHERE ${sql} ORDER BY p.id ASC`,
+      values
+    );
+    return result.rows.map((row) => ({
+      id: row.id,
+      label: row.label,
+      latitude: Number(row.latitude),
+      longitude: Number(row.longitude),
+      underground: row.is_underground,
     }));
   },
 };
