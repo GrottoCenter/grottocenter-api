@@ -276,6 +276,109 @@ describe('EnrichmentQueueService', () => {
     });
   });
 
+  describe('processPoint()', () => {
+    const address = {
+      region: 'Auvergne-Rhône-Alpes',
+      county: 'Haute-Savoie',
+      city: 'Annecy',
+      id_country: 'FR',
+      iso_3166_2: 'FR-74',
+    };
+    let point;
+
+    beforeEach(async () => {
+      point = await TPoint.create({
+        label: 'Enrichment point',
+        author: 1,
+        underground: false,
+        latitude: '45.9',
+        longitude: '6.12',
+      }).fetch();
+    });
+
+    afterEach(async () => {
+      await TPoint.destroy({ id: point.id });
+    });
+
+    it('stores the administrative area resolved from the coordinates', async () => {
+      const reverseStub = sinon
+        .stub(sails.services.geocodingservice, 'reverse')
+        .resolves(address);
+
+      await EnrichmentQueueService.processPoint(point.id);
+
+      should(reverseStub.callCount).equal(1);
+      should(reverseStub.firstCall.args.map(Number)).deepEqual([45.9, 6.12]);
+      should(await TPoint.findOne({ id: point.id })).match({
+        country: 'FR',
+        region: 'Auvergne-Rhône-Alpes',
+        county: 'Haute-Savoie',
+        city: 'Annecy',
+        iso_3166_2: 'FR-74',
+      });
+    });
+
+    it('stores a country unknown to t_country as null', async () => {
+      sinon
+        .stub(sails.services.geocodingservice, 'reverse')
+        .resolves({ ...address, id_country: 'ZZ' });
+
+      await EnrichmentQueueService.processPoint(point.id);
+
+      should(await TPoint.findOne({ id: point.id })).match({
+        country: null,
+        city: 'Annecy',
+      });
+    });
+
+    it('writes nothing when the point moved while it was geocoded', async () => {
+      sinon
+        .stub(sails.services.geocodingservice, 'reverse')
+        .callsFake(async () => {
+          await TPoint.updateOne({ id: point.id }).set({ latitude: '44' });
+          return address;
+        });
+
+      await EnrichmentQueueService.processPoint(point.id);
+
+      should(await TPoint.findOne({ id: point.id })).match({
+        country: null,
+        city: null,
+      });
+    });
+
+    it('does not geocode a point without coordinates or deleted', async () => {
+      const reverseStub = sinon.stub(
+        sails.services.geocodingservice,
+        'reverse'
+      );
+      await TPoint.updateOne({ id: point.id }).set({
+        underground: true,
+        latitude: null,
+        longitude: null,
+      });
+      await EnrichmentQueueService.processPoint(point.id);
+      await TPoint.updateOne({ id: point.id }).set({
+        latitude: '45',
+        longitude: '6',
+        isDeleted: true,
+      });
+      await EnrichmentQueueService.processPoint(point.id);
+      should(reverseStub.called).be.false();
+    });
+
+    it('is dispatched by processJob()', async () => {
+      const processStub = sinon
+        .stub(EnrichmentQueueService, 'processPoint')
+        .resolves();
+      await EnrichmentQueueService.processJob({
+        id: 'job-point',
+        data: { entityId: point.id, entityType: 'point' },
+      });
+      should(processStub.calledOnceWith(point.id)).be.true();
+    });
+  });
+
   describe('processJob()', () => {
     it('should rethrow error with statusCode 429', async () => {
       const err = new Error('Too Many Requests');

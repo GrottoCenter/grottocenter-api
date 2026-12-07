@@ -2,7 +2,8 @@
  * EnrichmentQueueService.js
  *
  * @description :: Manages the pg-boss backed job queue for asynchronous
- *   Nominatim reverse-geocoding enrichment of entrances and organizations.
+ *   Nominatim reverse-geocoding enrichment of entrances, organizations and
+ *   points.
  *
  * NOTE: The pg-boss instance is stored on `sails.enrichmentBoss` rather than
  * a module-level variable because Sails' include-all clears the Node require
@@ -133,8 +134,8 @@ module.exports = {
   /**
    * Enqueue an enrichment job.
    *
-   * @param {number} entityId - The ID of the entrance or organization
-   * @param {'entrance'|'organization'} entityType
+   * @param {number} entityId - The ID of the entrance, organization or point
+   * @param {'entrance'|'organization'|'point'} entityType
    * @param {string} [traceId] - Optional trace ID from the originating request
    */
   async enqueue(entityId, entityType, traceId) {
@@ -177,6 +178,8 @@ module.exports = {
             await module.exports.processEntrance(entityId);
           } else if (entityType === 'organization') {
             await module.exports.processOrganization(entityId);
+          } else if (entityType === 'point') {
+            await module.exports.processPoint(entityId);
           } else {
             sails.log.warn(
               `EnrichmentQueueService: unknown entityType "${entityType}" for job ${job.id}`
@@ -286,6 +289,68 @@ module.exports = {
     });
     sails.log.info(
       `Enrichment job completed: organization ${organizationId} (iso_3166_2=${address.iso_3166_2})`
+    );
+  },
+
+  /**
+   * Process a point enrichment job: resolve the administrative area of the
+   * point from its own coordinates (#1961).
+   *
+   * The area is written only if the coordinates are still the ones that were
+   * geocoded: a point moved while Nominatim answered keeps the area cleared by
+   * its update, and the job its update enqueued resolves the new one.
+   * A country code unknown to t_country is stored as null.
+   *
+   * @param {number} pointId
+   */
+  async processPoint(pointId) {
+    sails.log.info(`Enrichment job started: point ${pointId}`);
+    const point = await TPoint.findOne({ id: pointId });
+    if (!point || point.isDeleted) {
+      sails.log.info(
+        `Enrichment job skipped: point ${pointId} (not found or deleted)`
+      );
+      return;
+    }
+    if (point.latitude === null || point.longitude === null) {
+      sails.log.info(
+        `Enrichment job skipped: point ${pointId} (no coordinates)`
+      );
+      return;
+    }
+
+    const address = await sails.services.geocodingservice.reverse(
+      point.latitude,
+      point.longitude
+    );
+    if (!address) {
+      sails.log.info(
+        `Enrichment job completed: point ${pointId} (no address from Nominatim)`
+      );
+      return;
+    }
+
+    const country =
+      address.id_country && (await TCountry.findOne({ id: address.id_country }))
+        ? address.id_country
+        : null;
+    const updated = await TPoint.update({
+      id: pointId,
+      latitude: point.latitude,
+      longitude: point.longitude,
+    })
+      .set({
+        country,
+        region: address.region,
+        county: address.county,
+        city: address.city,
+        iso_3166_2: address.iso_3166_2,
+      })
+      .fetch();
+    sails.log.info(
+      updated.length === 0
+        ? `Enrichment job completed: point ${pointId} (moved meanwhile, not written)`
+        : `Enrichment job completed: point ${pointId} (country=${country}, iso_3166_2=${address.iso_3166_2})`
     );
   },
 };
