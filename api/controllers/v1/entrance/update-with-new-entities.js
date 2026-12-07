@@ -98,29 +98,32 @@ module.exports = async (req, res) => {
     cleanedData.comments = [].concat(cleanedData.comments, createdCommentIds);
   }
 
-  await sails.getDatastore().transaction(async (db) => {
-    const updatedEntrance = await TEntrance.updateOne({
+  const updatedEntrance = await sails.getDatastore().transaction(async (db) => {
+    const updated = await TEntrance.updateOne({
       id: entranceId,
     })
       .set(cleanedData)
       .usingConnection(db);
 
-    await NameService.setNames([updatedEntrance], 'entrance');
+    await NameService.setNames([updated], 'entrance');
 
     await NotificationService.notifySubscribers(
-      updatedEntrance,
+      updated,
       req.token.id,
       NotificationService.NOTIFICATION_TYPES.UPDATE,
       NotificationService.NOTIFICATION_ENTITIES.ENTRANCE
     );
-
-    return ControllerService.treatAndConvert(
-      req,
-      null,
-      updatedEntrance,
-      { controllerMethod: 'EntranceController.update' },
-      res,
-      toEntranceDuplicate
-    );
+    return updated;
   });
+
+  // After the commit: a client reading the entrance once it has the response
+  // must find the update.
+  return ControllerService.treatAndConvert(
+    req,
+    null,
+    updatedEntrance,
+    { controllerMethod: 'EntranceController.update' },
+    res,
+    toEntranceDuplicate
+  );
 };
