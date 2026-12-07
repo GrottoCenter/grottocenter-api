@@ -1,5 +1,9 @@
 const should = require('should');
 const supertest = require('supertest');
+// eslint-disable-next-line import/no-extraneous-dependencies
+const { Client } = require('pg');
+const { PgBoss } = require('pg-boss');
+const { DEFAULT_TEST_URL } = require('../../../test-config');
 const AuthTokenService = require('../../AuthTokenService');
 
 const json = (req) =>
@@ -366,30 +370,51 @@ describe('Point search', () => {
     const sinon = require('sinon');
     let PointService;
     let EnrichmentQueueService;
-    let jobs;
     let boss;
 
-    before(() => {
+    const PG_BOSS_SCHEMA = 'pgboss_point_backfill_test';
+    const QUEUE = 'geocoding-enrichment';
+    const testUrl = process.env.POSTGRE_TEST_URL || DEFAULT_TEST_URL;
+    // The jobs waiting in the queue, as the worker would take them
+    const waitingJobs = async () =>
+      (await boss.findJobs(QUEUE)).filter((job) =>
+        ['created', 'retry'].includes(job.state)
+      );
+
+    before(async function startPgBoss() {
+      this.timeout(60000);
       // eslint-disable-next-line global-require
       PointService = require('../../../../api/services/PointService');
       EnrichmentQueueService = sails.services.enrichmentqueueservice;
+      // A real pg-boss, in a schema of its own, with the queue created as
+      // EnrichmentQueueService.start() creates it (standard policy)
+      boss = new PgBoss({
+        connectionString: testUrl,
+        schema: PG_BOSS_SCHEMA,
+        supervise: false,
+        schedule: false,
+      });
+      boss.on('error', () => {});
+      await boss.start();
+      await boss.createQueue(QUEUE);
     });
 
-    beforeEach(() => {
-      // A pg-boss stand-in with its singletonKey behaviour: a key already
-      // queued is not queued again.
-      jobs = [];
-      boss = {
-        send: sinon.stub().callsFake(async (queue, data, options) => {
-          if (jobs.some((j) => j.options.singletonKey === options.singletonKey))
-            return null;
-          jobs.push({ id: `job-${jobs.length}`, data, options });
-          return `job-${jobs.length}`;
-        }),
-      };
+    afterEach(async () => {
+      sinon.restore();
+      await boss.deleteAllJobs(QUEUE);
     });
 
-    afterEach(() => sinon.restore());
+    after(async function stopPgBoss() {
+      this.timeout(60000);
+      await boss.stop({ graceful: false, timeout: 5000 });
+      const client = new Client({ connectionString: testUrl });
+      await client.connect();
+      try {
+        await client.query(`DROP SCHEMA IF EXISTS ${PG_BOSS_SCHEMA} CASCADE`);
+      } finally {
+        await client.end();
+      }
+    });
 
     it('makes a point created before the area existed searchable, without moving it', async () => {
       const preMigration = await createPoint({
@@ -427,16 +452,24 @@ describe('Point search', () => {
         should(first.pointIds).not.containEql(id)
       );
       should(first.enqueued).equal(first.pointIds.length);
-      const job = jobs.find((j) => j.data.entityId === preMigration.id);
+      const queued = await waitingJobs();
+      should(queued.length).equal(first.pointIds.length);
+      const job = queued.find((j) => j.data.entityId === preMigration.id);
       should(job.data.entityType).equal('point');
       // After the jobs of user edits
-      should(job.options.priority).equal(-1);
+      should(job.priority).equal(-1);
 
-      // Idempotent while the jobs are queued: nothing is queued twice.
+      // Idempotent while the jobs are queued: a second run queues nothing
+      // more, and reports it.
       const again = await PointService.requestMissingAdministrativeAreas({
         boss,
       });
+      should(again.pointIds).deepEqual(first.pointIds);
       should(again.enqueued).equal(0);
+      const stillQueued = await waitingJobs();
+      should(stillQueued.map((j) => j.id).sort()).deepEqual(
+        queued.map((j) => j.id).sort()
+      );
 
       const reverse = sinon
         .stub(sails.services.geocodingservice, 'reverse')
@@ -479,14 +512,17 @@ describe('Point search', () => {
       });
       should(all.pointIds.length).be.greaterThan(0);
       should(all.enqueued).equal(0);
-      should(boss.send.called).be.false();
+      should(await waitingJobs()).be.empty();
 
       const limited = await PointService.requestMissingAdministrativeAreas({
         boss,
         limit: 1,
       });
       should(limited.pointIds).deepEqual([all.pointIds[0]]);
-      should(boss.send.callCount).equal(1);
+      should(limited.enqueued).equal(1);
+      should((await waitingJobs()).map((j) => j.data.entityId)).deepEqual([
+        all.pointIds[0],
+      ]);
     });
   });
 

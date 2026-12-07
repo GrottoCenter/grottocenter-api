@@ -137,8 +137,14 @@ module.exports = {
   },
 
   /**
-   * Enqueue an enrichment job. A job already queued for the same entity is
-   * not duplicated (singletonKey).
+   * Enqueue an enrichment job, at most one waiting per entity.
+   *
+   * The queue has the `standard` policy, under which a `singletonKey` alone
+   * does not deduplicate `send()`. `upsert()` does, atomically: when a job of
+   * the entity is still waiting (created or retry), it is updated in place
+   * (payload and priority) instead of a second one being added. A job that is
+   * already running does not count: the entity gets a new waiting job, so
+   * coordinates changed during a geocode are geocoded again afterwards.
    *
    * @param {number} entityId - The ID of the entrance, organization or point
    * @param {'entrance'|'organization'|'point'} entityType
@@ -147,11 +153,14 @@ module.exports = {
    * @param {Object} [options.boss] - the pg-boss instance to send with, for a
    *   script that does not start the worker; the API's own by default
    * @param {number} [options.priority] - pg-boss priority, higher first
-   *   (0 by default); a backfill sends below the jobs of user edits
-   * @returns {Promise<string|null|undefined>} the job id, null when a job is
-   *   already queued for the entity, undefined when there is no queue
+   *   (0 by default); a backfill sends below the jobs of user edits. It also
+   *   applies to the waiting job it updates, so a user edit moves a waiting
+   *   backfill job back to the normal priority.
+   * @returns {Promise<string|null|undefined>} the job id, null when a job was
+   *   already waiting for the entity (and was updated), undefined when there
+   *   is no queue
    */
-  async enqueue(entityId, entityType, traceId, { boss, priority } = {}) {
+  async enqueue(entityId, entityType, traceId, { boss, priority = 0 } = {}) {
     const queue = boss ?? sails.enrichmentBoss;
     if (!queue) {
       sails.log.warn(
@@ -159,16 +168,17 @@ module.exports = {
       );
       return undefined;
     }
-    const jobId = await queue.send(
+    const { jobs, inserted } = await queue.upsert(
       QUEUE_NAME,
       { entityId, entityType, traceId },
-      {
-        singletonKey: `${entityType}-${entityId}`,
-        ...(priority !== undefined && { priority }),
-      }
+      { singletonKey: `${entityType}-${entityId}`, priority }
     );
-    sails.log.info(`Enrichment job enqueued: ${entityType} ${entityId}`);
-    return jobId;
+    sails.log.info(
+      inserted
+        ? `Enrichment job enqueued: ${entityType} ${entityId}`
+        : `Enrichment job already queued, updated: ${entityType} ${entityId}`
+    );
+    return inserted ? jobs[0] : null;
   },
 
   /**

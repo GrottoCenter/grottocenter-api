@@ -155,7 +155,13 @@ values, as for entrances. `iso3166` is the most precise ISO 3166-2 code known.
   `node scripts/backfill-point-administrative-area.js` (`--dry-run` counts
   them, `--limit N` takes the first N by id). It is idempotent: a resolved
   point is not selected again, and a point with a job queued gets no second
-  one. It only fills the queue: the API's single worker takes the jobs one at
+  one. The enrichment queue has pg-boss's `standard` policy, under which a
+  `singletonKey` alone does not deduplicate a `send()`, so
+  `EnrichmentQueueService.enqueue()` uses `upsert()`: a job of the entity
+  still waiting is updated in place (payload, priority), atomically, and a
+  job already running does not count, so a point moved during its geocode
+  gets a follow-up job. A user edit thus moves a waiting backfill job to the
+  normal priority. It only fills the queue: the API's single worker takes the jobs one at
   a time, after those of user edits (lower pg-boss priority), so Nominatim's
   usage policy is respected. Run it after the migration and the deployment,
   where the production environment variables are set, like

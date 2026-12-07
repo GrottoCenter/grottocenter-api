@@ -9,8 +9,10 @@
  * every non-deleted point that has coordinates but no area yet.
  *
  * - Idempotent: a point already resolved is not selected again, and a point
- *   that already has a job queued does not get a second one. Run it again to
- *   retry the points Nominatim did not answer.
+ *   that already has a job waiting does not get a second one (the job is
+ *   upserted by singletonKey, see EnrichmentQueueService.enqueue()), even
+ *   when the script runs again before the first run's jobs are done. Run it
+ *   again to retry the points Nominatim did not answer.
  * - Rate-limited: the script sends nothing to Nominatim. A running API
  *   instance started with the same configuration takes the jobs, one at a
  *   time, after the jobs of user edits (lower priority), as for every other

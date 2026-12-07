@@ -697,7 +697,8 @@ module.exports = {
    * existed (#1961). Run by scripts/backfill-point-administrative-area.js.
    *
    * Idempotent: a point already resolved is not selected again, and a point
-   * that already has a job queued does not get a second one (singletonKey).
+   * that already has a job waiting does not get a second one
+   * (EnrichmentQueueService.enqueue() upserts by singletonKey).
    * The jobs go to the same queue as user edits, with a lower priority, and
    * its single worker takes them one at a time, which keeps Nominatim within
    * its usage policy.

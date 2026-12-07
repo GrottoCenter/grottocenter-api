@@ -1,5 +1,9 @@
 const should = require('should');
 const sinon = require('sinon');
+// eslint-disable-next-line import/no-extraneous-dependencies
+const { Client } = require('pg');
+const { PgBoss } = require('pg-boss');
+const { DEFAULT_TEST_URL } = require('../../test-config');
 const EnrichmentQueueService = require('../../../api/services/EnrichmentQueueService');
 
 describe('EnrichmentQueueService', () => {
@@ -8,49 +12,61 @@ describe('EnrichmentQueueService', () => {
   });
 
   describe('enqueue()', () => {
-    it('should call boss.send with correct queue name, payload, and singletonKey', async () => {
-      const sendStub = sinon.stub().resolves('job-id');
-      EnrichmentQueueService.setBoss({ send: sendStub });
+    it('upserts with the queue name, the payload, the singletonKey and the default priority', async () => {
+      const upsertStub = sinon
+        .stub()
+        .resolves({ jobs: ['job-id'], updated: 0, inserted: 1 });
+      EnrichmentQueueService.setBoss({ upsert: upsertStub });
 
-      await EnrichmentQueueService.enqueue(42, 'entrance', 'test-trace-id');
+      const jobId = await EnrichmentQueueService.enqueue(
+        42,
+        'entrance',
+        'test-trace-id'
+      );
 
-      should(sendStub.calledOnce).be.true();
-      should(sendStub.firstCall.args[0]).equal('geocoding-enrichment');
-      should(sendStub.firstCall.args[1]).deepEqual({
+      should(jobId).equal('job-id');
+      should(upsertStub.calledOnce).be.true();
+      should(upsertStub.firstCall.args[0]).equal('geocoding-enrichment');
+      should(upsertStub.firstCall.args[1]).deepEqual({
         entityId: 42,
         entityType: 'entrance',
         traceId: 'test-trace-id',
       });
-      should(sendStub.firstCall.args[2]).deepEqual({
+      should(upsertStub.firstCall.args[2]).deepEqual({
         singletonKey: 'entrance-42',
+        priority: 0,
       });
 
       EnrichmentQueueService.setBoss(null);
     });
 
-    it('sends with the given pg-boss instance and priority, and returns the job id', async () => {
-      const ownSend = sinon.stub().resolves('own-job');
-      EnrichmentQueueService.setBoss({ send: ownSend });
-      const sendStub = sinon.stub().resolves('job-id');
+    it('upserts with the given pg-boss instance and priority', async () => {
+      const ownUpsert = sinon.stub().resolves({ jobs: ['own-job'] });
+      EnrichmentQueueService.setBoss({ upsert: ownUpsert });
+      const upsertStub = sinon
+        .stub()
+        .resolves({ jobs: ['job-id'], updated: 0, inserted: 1 });
 
       const jobId = await EnrichmentQueueService.enqueue(7, 'point', 'trace', {
-        boss: { send: sendStub },
+        boss: { upsert: upsertStub },
         priority: -1,
       });
 
       should(jobId).equal('job-id');
-      should(ownSend.called).be.false();
-      should(sendStub.firstCall.args[2]).deepEqual({
+      should(ownUpsert.called).be.false();
+      should(upsertStub.firstCall.args[2]).deepEqual({
         singletonKey: 'point-7',
         priority: -1,
       });
       EnrichmentQueueService.setBoss(null);
     });
 
-    it('returns null when a job is already queued for the entity', async () => {
-      const sendStub = sinon.stub().resolves(null);
+    it('returns null when a waiting job of the entity was updated instead', async () => {
+      const upsertStub = sinon
+        .stub()
+        .resolves({ jobs: ['job-id'], updated: 1, inserted: 0 });
       const jobId = await EnrichmentQueueService.enqueue(7, 'point', 'trace', {
-        boss: { send: sendStub },
+        boss: { upsert: upsertStub },
       });
       should(jobId).be.null();
     });
@@ -510,6 +526,105 @@ describe('EnrichmentQueueService', () => {
       });
 
       should(errorStub.called).be.true();
+    });
+  });
+
+  // A real pg-boss on the test database, in a schema of its own, with the
+  // queue created as start() creates it in production (standard policy)
+  describe('enqueue() on a real pg-boss', function realPgBoss() {
+    this.timeout(60000);
+    const PG_BOSS_SCHEMA = 'pgboss_enrichment_test';
+    const QUEUE = 'geocoding-enrichment';
+    let boss;
+
+    const waitingJobs = async (key) =>
+      (await boss.findJobs(QUEUE, { key })).filter((job) =>
+        ['created', 'retry'].includes(job.state)
+      );
+
+    before(async () => {
+      boss = new PgBoss({
+        connectionString: process.env.POSTGRE_TEST_URL || DEFAULT_TEST_URL,
+        schema: PG_BOSS_SCHEMA,
+        supervise: false,
+        schedule: false,
+      });
+      boss.on('error', () => {});
+      await boss.start();
+      await boss.createQueue(QUEUE);
+      should((await boss.getQueue(QUEUE)).policy).equal('standard');
+    });
+
+    after(async () => {
+      await boss.stop({ graceful: false, timeout: 5000 });
+      const client = new Client({
+        connectionString: process.env.POSTGRE_TEST_URL || DEFAULT_TEST_URL,
+      });
+      await client.connect();
+      try {
+        await client.query(`DROP SCHEMA IF EXISTS ${PG_BOSS_SCHEMA} CASCADE`);
+      } finally {
+        await client.end();
+      }
+    });
+
+    it('keeps one waiting job per entity, even when enqueued concurrently', async () => {
+      const first = await EnrichmentQueueService.enqueue(1, 'point', 'a', {
+        boss,
+      });
+      should(first).be.a.String();
+      const again = await Promise.all(
+        [1, 2, 3].map(() =>
+          EnrichmentQueueService.enqueue(1, 'point', 'b', { boss })
+        )
+      );
+      should(again).deepEqual([null, null, null]);
+
+      const waiting = await waitingJobs('point-1');
+      should(waiting.map((job) => job.id)).deepEqual([first]);
+      // Updated in place: the latest request's trace
+      should(waiting[0].data).deepEqual({
+        entityId: 1,
+        entityType: 'point',
+        traceId: 'b',
+      });
+      // Another entity gets its own job
+      should(
+        await EnrichmentQueueService.enqueue(2, 'point', 'a', { boss })
+      ).be.a.String();
+    });
+
+    it('adds a follow-up job while the entity is being geocoded', async () => {
+      const queued = await EnrichmentQueueService.enqueue(3, 'point', 'a', {
+        boss,
+      });
+      const fetched = await boss.fetch(QUEUE, { batchSize: 100 });
+      should(fetched.map((job) => job.id)).containEql(queued);
+
+      // Moved during the geocode: a new job, not the active one
+      const followUp = await EnrichmentQueueService.enqueue(3, 'point', 'b', {
+        boss,
+      });
+      should(followUp).be.a.String();
+      should(followUp).not.equal(queued);
+      should((await waitingJobs('point-3')).map((job) => job.id)).deepEqual([
+        followUp,
+      ]);
+    });
+
+    it('moves a waiting backfill job to the priority of a user edit', async () => {
+      const backfill = await EnrichmentQueueService.enqueue(4, 'point', 'a', {
+        boss,
+        priority: -1,
+      });
+      should((await waitingJobs('point-4'))[0].priority).equal(-1);
+
+      should(
+        await EnrichmentQueueService.enqueue(4, 'point', 'b', { boss })
+      ).be.null();
+      const waiting = await waitingJobs('point-4');
+      should(waiting.map((job) => job.id)).deepEqual([backfill]);
+      should(waiting[0].priority).equal(0);
     });
   });
 });
