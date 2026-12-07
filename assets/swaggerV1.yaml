@@ -8535,11 +8535,16 @@ paths:
                   minItems: 3
                   maxItems: 3
                   items:
-                    type: number
-                    nullable: true
-                  description: '`underground` is `true`, `false` or `null` (not classified yet).'
+                    # Positional: longitude and latitude are numbers, then
+                    # `underground` is a boolean or null.
+                    oneOf:
+                      - type: number
+                      - type: boolean
+                        nullable: true
+                  description: '`[longitude, latitude, underground]`: two numbers, then `underground`, `true`, `false` or `null` (not classified yet).'
                 example:
                   - [6.12, 45.9, false]
+                  - [6.15, 46.2, true]
                   - [6.13, 45.95, null]
         '400':
           description: Missing, non-numeric or out-of-range bounds, or an invalid `underground`.

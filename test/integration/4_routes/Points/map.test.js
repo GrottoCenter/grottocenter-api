@@ -80,6 +80,39 @@ describe('Point map', () => {
       should(res.headers['cache-control']).equal('public, max-age=60');
     });
 
+    it('matches the response schema documented in Swagger', async () => {
+      // eslint-disable-next-line global-require
+      const fs = require('fs');
+      // eslint-disable-next-line global-require
+      const path = require('path');
+      // eslint-disable-next-line global-require
+      const yaml = require('js-yaml');
+      // eslint-disable-next-line global-require
+      const Ajv = require('ajv');
+      const spec = yaml.load(
+        fs.readFileSync(
+          path.join(__dirname, '../../../../assets/swaggerV1.yaml'),
+          'utf8'
+        )
+      );
+      const { schema } =
+        spec.paths['/geoloc/pointsCoordinates'].get.responses['200'].content[
+          'application/json'
+        ];
+      const { example, ...tupleSchema } = schema;
+      const validate = new Ajv({ strict: false }).compile(tupleSchema);
+
+      const res = await get(box).expect(200);
+      // true, false and null classifications, as in the documented example
+      should(res.body.map((tuple) => tuple[2])).deepEqual([false, true, null]);
+      should(validate(res.body)).be.true(JSON.stringify(validate.errors));
+      should(validate(example)).be.true(JSON.stringify(validate.errors));
+      // OpenAPI 3.0 has no positional item schema: each element is a number
+      // or a nullable boolean, and anything else is refused.
+      should(validate([[6.12, 45.9, 'false']])).be.false();
+      should(validate([[6.12, 45.9]])).be.false();
+    });
+
     [
       ['true', [[-140.1, -60.1, true]]],
       ['false', [[-140, -60, false]]],
