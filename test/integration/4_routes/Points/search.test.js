@@ -348,4 +348,61 @@ describe('Point search', () => {
       should(enqueueStub.firstCall.args).deepEqual([res.body.id, 'point']);
     });
   });
+
+  describe('a point changed between its selection and the response', () => {
+    // eslint-disable-next-line global-require
+    const sinon = require('sinon');
+    let PointService;
+
+    before(() => {
+      // eslint-disable-next-line global-require
+      PointService = require('../../../../api/services/PointService');
+    });
+
+    afterEach(() => sinon.restore());
+
+    it('returns the values the filtering query selected, never read again afterwards', async () => {
+      const point = await createPoint({
+        label: `${tag} Race`,
+        underground: false,
+        latitude: '45.9',
+        longitude: '6.12',
+        country: 'FR',
+        city: 'Annecy',
+      });
+      // A moderator deletes and edits the point as soon as the page is
+      // selected: a second read by id would return its new values.
+      const sendNativeQuery = sails.sendNativeQuery.bind(sails);
+      const stub = sinon
+        .stub(sails, 'sendNativeQuery')
+        .callsFake((sql, values) => {
+          const query = sendNativeQuery(sql, values);
+          if (!/ORDER BY p\.id ASC/.test(sql)) return query;
+          return query.then(async (result) => {
+            await TPoint.updateOne({ id: point.id }).set({
+              isDeleted: true,
+              label: `${tag} Renamed after deletion`,
+              city: 'Elsewhere',
+            });
+            return result;
+          });
+        });
+
+      const { points } = await PointService.searchPoints(
+        { query: `${tag} Race`, city: 'Annecy' },
+        { skip: 0, limit: 10 }
+      );
+      should(stub.called).be.true();
+      should(points).have.length(1);
+      should(points[0]).match({
+        id: point.id,
+        label: `${tag} Race`,
+        city: 'Annecy',
+      });
+
+      sinon.restore();
+      const res = await search('%20Race').expect(200);
+      should(res.body.total).equal(0);
+    });
+  });
 });

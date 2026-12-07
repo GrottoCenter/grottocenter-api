@@ -49,6 +49,14 @@ const ADMINISTRATIVE_NAME_MAX_LENGTH = 100;
 const QUERY_MAX_LENGTH = 200;
 const BOUND_PARAMS = ['sw_lat', 'sw_lng', 'ne_lat', 'ne_lng'];
 
+// The columns of a search row, named as the TPoint attributes that
+// toSimplePoint() reads.
+const SEARCH_ROW_COLUMNS = `p.id, p.label, p.id_cave AS cave,
+  p.is_underground AS underground, p.latitude, p.longitude,
+  p.id_country AS country, p.region, p.county, p.city, p.iso_3166_2,
+  p.date_inscription AS "dateInscription",
+  p.date_reviewed AS "dateReviewed"`;
+
 const isFiniteNumber = (value) =>
   typeof value === 'number' && Number.isFinite(value);
 
@@ -885,7 +893,11 @@ module.exports = {
 
     const where = conditions.join(' AND ');
     const filterValues = [...values];
-    const pageSql = `SELECT p.id FROM t_point AS p WHERE ${where}
+    // The rows come from the statement that filters them: a second read by id
+    // could return a point deleted or changed in between, with values that no
+    // longer match the filters.
+    const pageSql = `SELECT ${SEARCH_ROW_COLUMNS} FROM t_point AS p
+      WHERE ${where}
       ORDER BY p.id ASC
       LIMIT ${bind(limit)} OFFSET ${bind(skip)}`;
     const [countResult, pageResult] = await Promise.all([
@@ -896,13 +908,8 @@ module.exports = {
       CommonService.query(pageSql, values),
     ]);
     const total = Number(countResult.rows[0].total);
-    const pageIds = pageResult.rows.map((row) => row.id);
-    const points =
-      pageIds.length === 0
-        ? []
-        : await TPoint.find({ id: pageIds }).sort('id ASC');
     return {
-      points: await module.exports.setCountries(points),
+      points: await module.exports.setCountries(pageResult.rows),
       total,
     };
   },
