@@ -1,5 +1,9 @@
 const should = require('should');
 const sinon = require('sinon');
+// eslint-disable-next-line import/no-extraneous-dependencies
+const { Client } = require('pg');
+const { PgBoss } = require('pg-boss');
+const { DEFAULT_TEST_URL } = require('../../test-config');
 const EnrichmentQueueService = require('../../../api/services/EnrichmentQueueService');
 
 describe('EnrichmentQueueService', () => {
@@ -8,24 +12,63 @@ describe('EnrichmentQueueService', () => {
   });
 
   describe('enqueue()', () => {
-    it('should call boss.send with correct queue name, payload, and singletonKey', async () => {
-      const sendStub = sinon.stub().resolves('job-id');
-      EnrichmentQueueService.setBoss({ send: sendStub });
+    it('upserts with the queue name, the payload, the singletonKey and the default priority', async () => {
+      const upsertStub = sinon
+        .stub()
+        .resolves({ jobs: ['job-id'], updated: 0, inserted: 1 });
+      EnrichmentQueueService.setBoss({ upsert: upsertStub });
 
-      await EnrichmentQueueService.enqueue(42, 'entrance', 'test-trace-id');
+      const jobId = await EnrichmentQueueService.enqueue(
+        42,
+        'entrance',
+        'test-trace-id'
+      );
 
-      should(sendStub.calledOnce).be.true();
-      should(sendStub.firstCall.args[0]).equal('geocoding-enrichment');
-      should(sendStub.firstCall.args[1]).deepEqual({
+      should(jobId).equal('job-id');
+      should(upsertStub.calledOnce).be.true();
+      should(upsertStub.firstCall.args[0]).equal('geocoding-enrichment');
+      should(upsertStub.firstCall.args[1]).deepEqual({
         entityId: 42,
         entityType: 'entrance',
         traceId: 'test-trace-id',
       });
-      should(sendStub.firstCall.args[2]).deepEqual({
+      should(upsertStub.firstCall.args[2]).deepEqual({
         singletonKey: 'entrance-42',
+        priority: 0,
       });
 
       EnrichmentQueueService.setBoss(null);
+    });
+
+    it('upserts with the given pg-boss instance and priority', async () => {
+      const ownUpsert = sinon.stub().resolves({ jobs: ['own-job'] });
+      EnrichmentQueueService.setBoss({ upsert: ownUpsert });
+      const upsertStub = sinon
+        .stub()
+        .resolves({ jobs: ['job-id'], updated: 0, inserted: 1 });
+
+      const jobId = await EnrichmentQueueService.enqueue(7, 'point', 'trace', {
+        boss: { upsert: upsertStub },
+        priority: -1,
+      });
+
+      should(jobId).equal('job-id');
+      should(ownUpsert.called).be.false();
+      should(upsertStub.firstCall.args[2]).deepEqual({
+        singletonKey: 'point-7',
+        priority: -1,
+      });
+      EnrichmentQueueService.setBoss(null);
+    });
+
+    it('returns null when a waiting job of the entity was updated instead', async () => {
+      const upsertStub = sinon
+        .stub()
+        .resolves({ jobs: ['job-id'], updated: 1, inserted: 0 });
+      const jobId = await EnrichmentQueueService.enqueue(7, 'point', 'trace', {
+        boss: { upsert: upsertStub },
+      });
+      should(jobId).be.null();
     });
 
     it('should log warning and return without error when boss is null', async () => {
@@ -276,6 +319,162 @@ describe('EnrichmentQueueService', () => {
     });
   });
 
+  describe('processPoint()', () => {
+    const address = {
+      region: 'Auvergne-Rhône-Alpes',
+      county: 'Haute-Savoie',
+      city: 'Annecy',
+      id_country: 'FR',
+      iso_3166_2: 'FR-74',
+    };
+    let point;
+
+    beforeEach(async () => {
+      point = await TPoint.create({
+        label: 'Enrichment point',
+        author: 1,
+        underground: false,
+        latitude: '45.9',
+        longitude: '6.12',
+      }).fetch();
+    });
+
+    afterEach(async () => {
+      await TPoint.destroy({ id: point.id });
+    });
+
+    it('stores the administrative area resolved from the coordinates', async () => {
+      const reverseStub = sinon
+        .stub(sails.services.geocodingservice, 'reverse')
+        .resolves(address);
+
+      await EnrichmentQueueService.processPoint(point.id);
+
+      should(reverseStub.callCount).equal(1);
+      should(reverseStub.firstCall.args.slice(0, 2).map(Number)).deepEqual([
+        45.9, 6.12,
+      ]);
+      // Village-level detail, not the city-level default of the entrances
+      should(reverseStub.firstCall.args[2]).deepEqual({ zoom: 13 });
+      should(await TPoint.findOne({ id: point.id })).match({
+        country: 'FR',
+        region: 'Auvergne-Rhône-Alpes',
+        county: 'Haute-Savoie',
+        city: 'Annecy',
+        iso_3166_2: 'FR-74',
+      });
+    });
+
+    it('asks Nominatim for village-level detail and stores the village', async () => {
+      // eslint-disable-next-line global-require
+      const https = require('https');
+      const getStub = sinon
+        .stub(https, 'get')
+        .callsFake((url, options, callback) => {
+          const res = {
+            headers: { 'content-type': 'application/json; charset=utf-8' },
+            on: (event, handler) => {
+              if (event === 'data') {
+                handler(
+                  Buffer.from(
+                    JSON.stringify({
+                      address: {
+                        village: 'Saint-Martin-en-Vercors',
+                        county: 'Drôme',
+                        state: 'Auvergne-Rhône-Alpes',
+                        'ISO3166-2-lvl4': 'FR-ARA',
+                        'ISO3166-2-lvl6': 'FR-26',
+                        country_code: 'fr',
+                      },
+                    })
+                  )
+                );
+              }
+              if (event === 'end') handler();
+              return res;
+            },
+          };
+          callback(res);
+          return { on: () => {} };
+        });
+
+      await EnrichmentQueueService.processPoint(point.id);
+
+      should(getStub.callCount).equal(1);
+      const url = new URL(getStub.firstCall.args[0]);
+      should(url.searchParams.get('zoom')).equal('13');
+      should(Number(url.searchParams.get('lat'))).equal(45.9);
+      should(Number(url.searchParams.get('lon'))).equal(6.12);
+      should(await TPoint.findOne({ id: point.id })).match({
+        country: 'FR',
+        region: 'Auvergne-Rhône-Alpes',
+        county: 'Drôme',
+        city: 'Saint-Martin-en-Vercors',
+        iso_3166_2: 'FR-26',
+      });
+    });
+
+    it('stores a country unknown to t_country as null', async () => {
+      sinon
+        .stub(sails.services.geocodingservice, 'reverse')
+        .resolves({ ...address, id_country: 'ZZ' });
+
+      await EnrichmentQueueService.processPoint(point.id);
+
+      should(await TPoint.findOne({ id: point.id })).match({
+        country: null,
+        city: 'Annecy',
+      });
+    });
+
+    it('writes nothing when the point moved while it was geocoded', async () => {
+      sinon
+        .stub(sails.services.geocodingservice, 'reverse')
+        .callsFake(async () => {
+          await TPoint.updateOne({ id: point.id }).set({ latitude: '44' });
+          return address;
+        });
+
+      await EnrichmentQueueService.processPoint(point.id);
+
+      should(await TPoint.findOne({ id: point.id })).match({
+        country: null,
+        city: null,
+      });
+    });
+
+    it('does not geocode a point without coordinates or deleted', async () => {
+      const reverseStub = sinon.stub(
+        sails.services.geocodingservice,
+        'reverse'
+      );
+      await TPoint.updateOne({ id: point.id }).set({
+        underground: true,
+        latitude: null,
+        longitude: null,
+      });
+      await EnrichmentQueueService.processPoint(point.id);
+      await TPoint.updateOne({ id: point.id }).set({
+        latitude: '45',
+        longitude: '6',
+        isDeleted: true,
+      });
+      await EnrichmentQueueService.processPoint(point.id);
+      should(reverseStub.called).be.false();
+    });
+
+    it('is dispatched by processJob()', async () => {
+      const processStub = sinon
+        .stub(EnrichmentQueueService, 'processPoint')
+        .resolves();
+      await EnrichmentQueueService.processJob({
+        id: 'job-point',
+        data: { entityId: point.id, entityType: 'point' },
+      });
+      should(processStub.calledOnceWith(point.id)).be.true();
+    });
+  });
+
   describe('processJob()', () => {
     it('should rethrow error with statusCode 429', async () => {
       const err = new Error('Too Many Requests');
@@ -327,6 +526,105 @@ describe('EnrichmentQueueService', () => {
       });
 
       should(errorStub.called).be.true();
+    });
+  });
+
+  // A real pg-boss on the test database, in a schema of its own, with the
+  // queue created as start() creates it in production (standard policy)
+  describe('enqueue() on a real pg-boss', function realPgBoss() {
+    this.timeout(60000);
+    const PG_BOSS_SCHEMA = 'pgboss_enrichment_test';
+    const QUEUE = 'geocoding-enrichment';
+    let boss;
+
+    const waitingJobs = async (key) =>
+      (await boss.findJobs(QUEUE, { key })).filter((job) =>
+        ['created', 'retry'].includes(job.state)
+      );
+
+    before(async () => {
+      boss = new PgBoss({
+        connectionString: process.env.POSTGRE_TEST_URL || DEFAULT_TEST_URL,
+        schema: PG_BOSS_SCHEMA,
+        supervise: false,
+        schedule: false,
+      });
+      boss.on('error', () => {});
+      await boss.start();
+      await boss.createQueue(QUEUE);
+      should((await boss.getQueue(QUEUE)).policy).equal('standard');
+    });
+
+    after(async () => {
+      await boss.stop({ graceful: false, timeout: 5000 });
+      const client = new Client({
+        connectionString: process.env.POSTGRE_TEST_URL || DEFAULT_TEST_URL,
+      });
+      await client.connect();
+      try {
+        await client.query(`DROP SCHEMA IF EXISTS ${PG_BOSS_SCHEMA} CASCADE`);
+      } finally {
+        await client.end();
+      }
+    });
+
+    it('keeps one waiting job per entity, even when enqueued concurrently', async () => {
+      const first = await EnrichmentQueueService.enqueue(1, 'point', 'a', {
+        boss,
+      });
+      should(first).be.a.String();
+      const again = await Promise.all(
+        [1, 2, 3].map(() =>
+          EnrichmentQueueService.enqueue(1, 'point', 'b', { boss })
+        )
+      );
+      should(again).deepEqual([null, null, null]);
+
+      const waiting = await waitingJobs('point-1');
+      should(waiting.map((job) => job.id)).deepEqual([first]);
+      // Updated in place: the latest request's trace
+      should(waiting[0].data).deepEqual({
+        entityId: 1,
+        entityType: 'point',
+        traceId: 'b',
+      });
+      // Another entity gets its own job
+      should(
+        await EnrichmentQueueService.enqueue(2, 'point', 'a', { boss })
+      ).be.a.String();
+    });
+
+    it('adds a follow-up job while the entity is being geocoded', async () => {
+      const queued = await EnrichmentQueueService.enqueue(3, 'point', 'a', {
+        boss,
+      });
+      const fetched = await boss.fetch(QUEUE, { batchSize: 100 });
+      should(fetched.map((job) => job.id)).containEql(queued);
+
+      // Moved during the geocode: a new job, not the active one
+      const followUp = await EnrichmentQueueService.enqueue(3, 'point', 'b', {
+        boss,
+      });
+      should(followUp).be.a.String();
+      should(followUp).not.equal(queued);
+      should((await waitingJobs('point-3')).map((job) => job.id)).deepEqual([
+        followUp,
+      ]);
+    });
+
+    it('moves a waiting backfill job to the priority of a user edit', async () => {
+      const backfill = await EnrichmentQueueService.enqueue(4, 'point', 'a', {
+        boss,
+        priority: -1,
+      });
+      should((await waitingJobs('point-4'))[0].priority).equal(-1);
+
+      should(
+        await EnrichmentQueueService.enqueue(4, 'point', 'b', { boss })
+      ).be.null();
+      const waiting = await waitingJobs('point-4');
+      should(waiting.map((job) => job.id)).deepEqual([backfill]);
+      should(waiting[0].priority).equal(0);
     });
   });
 });

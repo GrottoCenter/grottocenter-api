@@ -14,12 +14,15 @@ module.exports = async (req, res) => {
   if (!mandatoryParams) return null;
   const [title, body, language] = mandatoryParams;
 
+  // `pointId` is the name the API documentation gives; `point` follows the
+  // other entities.
   const linkedEntity = await ParametersValidatorService.checkOneOfEntityExist(
     req,
     res,
-    ['cave', 'document', 'entrance', 'massif']
+    ['cave', 'document', 'entrance', 'massif', 'point', 'pointId']
   );
   if (!linkedEntity) return null;
+  if (linkedEntity.type === 'pointId') linkedEntity.type = 'point';
 
   const relevance = await RelevanceService.computeNextRelevance('description', {
     [linkedEntity.type]: linkedEntity.id,

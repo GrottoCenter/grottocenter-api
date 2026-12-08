@@ -66,6 +66,61 @@ describe('GeocodingService', () => {
       clock.restore();
     });
 
+    describe('level of detail and municipality', () => {
+      const answer = (address) =>
+        sinon.stub(https, 'get').callsFake((url, options, callback) => {
+          const mockRes = {
+            headers: { 'content-type': 'application/json' },
+            on: (event, handler) => {
+              if (event === 'data')
+                handler(Buffer.from(JSON.stringify({ address })));
+              if (event === 'end') handler();
+              return mockRes;
+            },
+          };
+          callback(mockRes);
+          return { on: () => {} };
+        });
+      const zoomOf = (stub) =>
+        new URL(stub.firstCall.args[0]).searchParams.get('zoom');
+
+      afterEach(() => sinon.restore());
+
+      it('requests city-level detail by default, as for entrances and organizations', async () => {
+        const stub = answer({ city: 'Grenoble', country_code: 'fr' });
+        const result = await GeocodingService.reverse(45.19, 5.72);
+        should(zoomOf(stub)).equal('10');
+        should(result.city).equal('Grenoble');
+      });
+
+      it('requests the given level of detail and maps a town', async () => {
+        const stub = answer({
+          town: 'Villard-de-Lans',
+          county: 'Isère',
+          state: 'Auvergne-Rhône-Alpes',
+          country_code: 'fr',
+        });
+        const result = await GeocodingService.reverse(45.07, 5.55, {
+          zoom: 13,
+        });
+        should(zoomOf(stub)).equal('13');
+        should(result).match({
+          city: 'Villard-de-Lans',
+          county: 'Isère',
+          region: 'Auvergne-Rhône-Alpes',
+          id_country: 'FR',
+        });
+      });
+
+      it('maps a village', async () => {
+        answer({ village: 'Corrençon-en-Vercors', country_code: 'fr' });
+        const result = await GeocodingService.reverse(45.03, 5.52, {
+          zoom: 13,
+        });
+        should(result.city).equal('Corrençon-en-Vercors');
+      });
+    });
+
     it('should return null when response has no address', async () => {
       const stub = sinon
         .stub(https, 'get')

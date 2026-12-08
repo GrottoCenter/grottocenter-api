@@ -1077,15 +1077,23 @@ const c = {
     }),
     positionCount: source.positionCount ?? 0,
     documents: toList('documents', source, c.toSimpleDocument),
+    // The most relevant descriptions; descriptionCount counts them all.
+    descriptions: toList('descriptions', source, c.toSimpleDescription),
+    descriptionCount: source.descriptionCount ?? 0,
+    names: toList('names', source, c.toName),
+    // The latest observations; observationCount counts them all.
+    observations: toList('observations', source, c.toPointObservation),
+    observationCount: source.observationCount ?? 0,
     author: convertIfObject(source.author, c.toSimpleCaver),
     reviewer: convertIfObject(source.reviewer, c.toSimpleCaver),
-    dateInscription: source.dateInscription,
-    dateReviewed: source.dateReviewed,
     isDeleted: source.isDeleted,
   }),
 
   // A point in a list, without its positions and documents. t_point stores
   // the coordinates as numeric, read as strings: they are returned as numbers.
+  // The administrative area follows the entrance fields (country code,
+  // region, county, city, iso3166), plus the country's display name when the
+  // country was loaded (PointService.setCountries()).
   toSimplePoint: (source) => ({
     id: source.id,
     label: source.label,
@@ -1099,6 +1107,22 @@ const c = {
       source.longitude === null || source.longitude === undefined
         ? null
         : Number(source.longitude),
+    country: source.country?.id ?? source.country ?? null,
+    countryName: source.country?.nativeName ?? null,
+    region: source.region ?? null,
+    county: source.county ?? null,
+    city: source.city ?? null,
+    iso3166: source.iso_3166_2 ?? null,
+    dateInscription: source.dateInscription ?? null,
+    dateReviewed: source.dateReviewed ?? null,
+  }),
+
+  // An observation in the details of its point: enough to list it
+  toPointObservation: (source) => ({
+    id: source.id,
+    observationDate: source.observationDate ?? null,
+    observationTypeCode: source.observationTypeCode ?? null,
+    dateInscription: source.dateInscription ?? null,
   }),
 
   // The position of a point on an SVG document, in the document's fixed

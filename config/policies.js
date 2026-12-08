@@ -177,6 +177,8 @@ module.exports.policies = {
   'v1/geoloc/find-massifs': true,
   'v1/geoloc/find-massifs-coordinates': true,
   'v1/geoloc/find-organizations': true,
+  'v1/geoloc/find-points': true,
+  'v1/geoloc/find-points-coordinates': true,
 
   // Languages
   'v1/language/find': true,
@@ -311,6 +313,8 @@ module.exports.policies = {
   'v1/point/create': 'tokenAuth',
   'v1/point/update': ['validateId', 'tokenAuth'],
   'v1/point/delete': ['validateId', 'tokenAuth'],
+  'v1/point/restore': ['validateId', 'tokenAuth'],
+  'v1/point/find-documents': ['validateId'],
   'v1/point/find-positions': ['validateId'],
   'v1/point/put-position': ['validateId', 'tokenAuth'],
   'v1/point/delete-position': ['validateId', 'tokenAuth'],

@@ -106,6 +106,7 @@ CREATE INDEX IF NOT EXISTS idx_t_document_is_deleted ON t_document(is_deleted);
 CREATE INDEX IF NOT EXISTS idx_t_document_point ON t_document (id_point) WHERE id_point IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_j_point_document_position_point_document ON j_point_document_position (id_point, id_document);
 CREATE INDEX IF NOT EXISTS idx_j_point_document_position_document ON j_point_document_position (id_document);
+CREATE INDEX IF NOT EXISTS idx_t_point_id_country ON t_point (id_country) WHERE id_country IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_t_file_document ON t_file(id_document);
 CREATE INDEX IF NOT EXISTS idx_t_history_cave ON t_history(id_cave) WHERE id_cave IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_t_history_entrance ON t_history(id_entrance) WHERE id_entrance IS NOT NULL;

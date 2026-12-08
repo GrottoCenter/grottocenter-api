@@ -457,16 +457,22 @@ const parseCoordinate = (value) => {
  * { code, message } object to hand straight to res.badRequest otherwise.
  * Synchronous, because the area is arithmetic rather than a PostGIS call.
  *
- * Only GET /api/v1/geoloc/entrances uses this. Do not move it into
- * checkAndGetCoordinatesParams: all eight geoloc controllers call that, and the
- * web app legitimately requests world bounds from four of the others on every
- * map page load.
+ * Only GET /api/v1/geoloc/entrances and GET /api/v1/geoloc/points use this.
+ * Do not move it into checkAndGetCoordinatesParams: every geoloc controller
+ * calls that, and the web app legitimately requests world bounds from several
+ * of the others on every map page load.
  *
  * @param {{lat: number|string, lng: number|string}} southWestBound
  * @param {{lat: number|string, lng: number|string}} northEastBound
+ * @param {{route: string, coordinatesRoute: string}} [routes] - the route
+ *   capped and the coordinates route to suggest, for the log and the message
  * @returns {{code: string, message: string}|null}
  */
-const validateBoundingBoxArea = (southWestBound, northEastBound) => {
+const validateBoundingBoxArea = (
+  southWestBound,
+  northEastBound,
+  { route = 'entrances', coordinatesRoute = 'entrancesCoordinates' } = {}
+) => {
   const areaKm2 = computeBoundingBoxAreaKm2(southWestBound, northEastBound);
 
   // Non-numeric coordinates give NaN, and NaN > limit is false, so they fall
@@ -476,7 +482,7 @@ const validateBoundingBoxArea = (southWestBound, northEastBound) => {
   if (!(areaKm2 > MAX_BBOX_AREA_KM2)) return null;
 
   sails.log.warn(
-    `Bounding box area cap exceeded on /geoloc/entrances: ` +
+    `Bounding box area cap exceeded on /geoloc/${route}: ` +
       `${areaKm2.toFixed(0)} km² > ${MAX_BBOX_AREA_KM2} km² ` +
       `(sw=${southWestBound.lat},${southWestBound.lng} ` +
       `ne=${northEastBound.lat},${northEastBound.lng})`
@@ -487,7 +493,7 @@ const validateBoundingBoxArea = (southWestBound, northEastBound) => {
     message:
       `The requested bounding box area (${areaKm2.toFixed(0)} km²) exceeds the ` +
       `maximum allowed size of ${MAX_BBOX_AREA_KM2} km². Zoom in, or use ` +
-      `GET /api/v1/geoloc/entrancesCoordinates, which accepts bounding boxes ` +
+      `GET /api/v1/geoloc/${coordinatesRoute}, which accepts bounding boxes ` +
       `of any size.`,
   };
 };
