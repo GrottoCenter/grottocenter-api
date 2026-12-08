@@ -12,6 +12,12 @@ module.exports = async (req, res) => {
     res.badRequest('You must provide a query');
     return;
   }
+  const entities = req.param('entities');
+
+  if (entities !== undefined && !Array.isArray(entities)) {
+    res.badRequest('entities must be an array of entity names');
+    return;
+  }
 
   const {
     value: includePendingDocuments,
@@ -27,7 +33,7 @@ module.exports = async (req, res) => {
   try {
     results = await SearchService.multiCollectionsSearch({
       query,
-      entities: req.param('entities'),
+      entities,
       filter: req.param('filter') ?? {},
       includePendingDocuments,
     });

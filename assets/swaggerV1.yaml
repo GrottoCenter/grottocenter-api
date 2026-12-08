@@ -7733,10 +7733,13 @@ paths:
                 $ref: '#/components/schemas/Search'
         '400':
           description: >-
-            The query is missing, `includePendingDocuments` is not a
-            `BooleanLike` value, or Typesense rejected the search with a 4xx
-            (including a failed search reported inside a successful union
-            multi-search response). The body is then `{ "error": "<Typesense message>" }`.
+            The query is missing, `entities` is provided but is not an array,
+            `includePendingDocuments` is not a `BooleanLike` value, or Typesense
+            rejected the search with a 4xx (including a failed search reported
+            inside a successful union multi-search response). Invalid `entities`
+            input returns 
+            `{ "message": "entities must be an array of entity names" }`. The body
+            for Typesense errors is `{ "error": "<Typesense message>" }`.
         '404':
           description: Resource not found
         '500':
