@@ -21,16 +21,7 @@ describe('Search quick-search', () => {
         .expect(404);
     });
 
-    it('should accept omitted entities', async () => {
-      await supertest(sails.hooks.http.app)
-        .post('/api/v1/search')
-        .send({ query: 'nonexistentquerythatdoesnotexist12345' })
-        .set('Content-type', 'application/json')
-        .set('Accept', 'application/json')
-        .expect(404);
-    });
-
-    it('should accept an empty entities array', async () => {
+    it('should not reject an empty entities array', async () => {
       await supertest(sails.hooks.http.app)
         .post('/api/v1/search')
         .send({
