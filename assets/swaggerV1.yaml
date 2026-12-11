@@ -31,8 +31,8 @@ info:
     change password, MFA enroll and verify) have a separate, stricter quota of
     10 attempts per 15 minutes per IP: signing in does not raise it and
     administrators are not exempt. `DELETE` requests have a per-hour quota (1
-    for users, 20 for leaders and moderators), and relation deletes are
-    exempt. A response counted against a quota carries `RateLimit-Policy`,
+    for users, 20 for leaders and moderators). Relation and personal marker
+    deletes count only against the general quota. A response counted against a quota carries `RateLimit-Policy`,
     `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`, and a
     `429` also carries `Retry-After`.
 
@@ -6227,6 +6227,110 @@ paths:
         '404':
           description: Caver not found
 
+  '/account/personal-markers':
+    get:
+      tags: [account]
+      summary: List the authenticated account's active personal map markers
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The active markers, or an empty array.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                enum: ['private, no-store']
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PersonalMarker'
+        '401':
+          $ref: '#/components/responses/PersonalMarkerUnauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          description: Internal server error.
+
+  '/account/personal-markers/{id}':
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Client-generated marker UUID, scoped to the authenticated account.
+        schema:
+          type: string
+          format: uuid
+    put:
+      tags: [account]
+      summary: Create a personal map marker or retry an identical creation
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PersonalMarkerCoordinates'
+      responses:
+        '200':
+          description: The active marker already has these coordinates.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonalMarker'
+        '201':
+          description: Marker created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PersonalMarker'
+        '400':
+          description: Invalid UUID or coordinates (`E_INVALID_PERSONAL_MARKER`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StructuredError'
+        '401':
+          $ref: '#/components/responses/PersonalMarkerUnauthorized'
+        '409':
+          description: >-
+            This UUID has different coordinates (`E_PERSONAL_MARKER_UUID_CONFLICT`)
+            or was already deleted (`E_PERSONAL_MARKER_DELETED`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StructuredError'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          description: Internal server error.
+    delete:
+      tags: [account]
+      summary: Delete a personal map marker
+      description: >-
+        An unknown or already deleted UUID also returns 204. Deleting an existing
+        marker clears its coordinates and prevents a retried PUT from recreating it.
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Marker deleted or absent.
+        '400':
+          description: Invalid UUID (`E_INVALID_PERSONAL_MARKER`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StructuredError'
+        '401':
+          $ref: '#/components/responses/PersonalMarkerUnauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          description: Internal server error.
+
   '/forgotPassword':
     post:
       tags:
@@ -11959,6 +12063,12 @@ components:
         type: string
       example: 50-100/137
   responses:
+    PersonalMarkerUnauthorized:
+      description: Missing or invalid authentication (`E_UNAUTHORIZED`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/StructuredError'
     TooManyRequests:
       description: >
         Rate limit exceeded for this client IP. Wait for the delay given in
@@ -14532,6 +14642,33 @@ components:
             - $ref: '#/components/schemas/Rigging'
           type: object
           nullable: true
+
+    PersonalMarkerCoordinates:
+      type: object
+      required: [latitude, longitude]
+      properties:
+        latitude:
+          type: number
+          format: double
+          description: WGS84 latitude in degrees.
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          format: double
+          description: WGS84 longitude in degrees.
+          minimum: -180
+          maximum: 180
+
+    PersonalMarker:
+      allOf:
+        - $ref: '#/components/schemas/PersonalMarkerCoordinates'
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
 
     StructuredError:
       type: object

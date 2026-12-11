@@ -353,6 +353,12 @@ module.exports = {
         return true;
       }
 
+      // Private markers are user-owned scratch data. Keep them under the
+      // general quota so a queued batch can remove more than one per hour.
+      if (/^\/api\/v1\/account\/personal-markers\/[^/]+\/?$/i.test(req.path)) {
+        return true;
+      }
+
       // Third-party origins are always limited (handled by generalRateLimit)
       if (req.token && req.headers.origin !== sails.config.custom.baseUrl) {
         sails.log.error(

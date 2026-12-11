@@ -71,6 +71,10 @@ module.exports.routes = {
   'DELETE /api/v1/account/avatar': 'v1/account/delete-avatar',
   'GET /api/v1/account/notifications': 'v1/account/get-notifications',
   'PATCH /api/v1/account/notifications': 'v1/account/update-notifications',
+  'GET /api/v1/account/personal-markers': 'v1/account/list-personal-markers',
+  'PUT /api/v1/account/personal-markers/:id': 'v1/account/put-personal-marker',
+  'DELETE /api/v1/account/personal-markers/:id':
+    'v1/account/delete-personal-marker',
   'POST /api/v1/forgotPassword': 'v1/account/forgot-password',
 
   // Auth
