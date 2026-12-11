@@ -1,4 +1,16 @@
 const ACTIVE_MARKER_LIMIT = 1000;
+const TOTAL_MARKER_LIMIT = 5000;
+
+const lockAccount = async (owner, db) => {
+  // Serialize PUT and DELETE for this account. Count markers in a separate
+  // statement after locking so the count includes earlier writes.
+  const { rows } = await CommonService.query(
+    'SELECT id FROM t_caver WHERE id = $1 FOR NO KEY UPDATE',
+    [owner],
+    db
+  );
+  return rows.length > 0;
+};
 
 module.exports = {
   async list(owner) {
@@ -14,14 +26,7 @@ module.exports = {
 
   async put(owner, id, { latitude, longitude }) {
     return sails.getDatastore().transaction(async (db) => {
-      // Serialize this account's PUT and DELETE requests. Read the markers
-      // after acquiring the lock so the count includes earlier writes.
-      const { rows: accounts } = await CommonService.query(
-        'SELECT id FROM t_caver WHERE id = $1 FOR NO KEY UPDATE',
-        [owner],
-        db
-      );
-      if (!accounts.length) return { unauthorized: true };
+      if (!(await lockAccount(owner, db))) return { unauthorized: true };
 
       const {
         rows: [existing],
@@ -51,10 +56,18 @@ module.exports = {
       } = await CommonService.query(
         `INSERT INTO t_personal_marker (id_caver, id, latitude, longitude)
          SELECT $1, $2, $3, $4
-         WHERE (SELECT count(*) FROM t_personal_marker
-                WHERE id_caver = $1 AND deleted_at IS NULL) < $5
+         WHERE (SELECT count(*) FILTER (WHERE deleted_at IS NULL) < $5
+                       AND count(*) < $6
+                FROM t_personal_marker WHERE id_caver = $1)
          RETURNING id, latitude, longitude`,
-        [owner, id, latitude, longitude, ACTIVE_MARKER_LIMIT],
+        [
+          owner,
+          id,
+          latitude,
+          longitude,
+          ACTIVE_MARKER_LIMIT,
+          TOTAL_MARKER_LIMIT,
+        ],
         db
       );
       if (!marker) return { conflict: 'E_PERSONAL_MARKER_LIMIT' };
@@ -63,13 +76,37 @@ module.exports = {
   },
 
   async remove(owner, id) {
-    await CommonService.query(
-      `INSERT INTO t_personal_marker (id_caver, id, deleted_at)
-       SELECT id, $2, now() FROM t_caver WHERE id = $1 FOR NO KEY UPDATE
-       ON CONFLICT (id_caver, id) DO UPDATE
-       SET deleted_at = EXCLUDED.deleted_at, latitude = NULL, longitude = NULL
-       WHERE t_personal_marker.deleted_at IS NULL`,
-      [owner, id]
-    );
+    return sails.getDatastore().transaction(async (db) => {
+      if (!(await lockAccount(owner, db))) return true;
+
+      const {
+        rows: [existing],
+      } = await CommonService.query(
+        'SELECT deleted_at FROM t_personal_marker WHERE id_caver = $1 AND id = $2',
+        [owner, id],
+        db
+      );
+      if (existing) {
+        if (!existing.deleted_at) {
+          await CommonService.query(
+            `UPDATE t_personal_marker
+             SET deleted_at = now(), latitude = NULL, longitude = NULL
+             WHERE id_caver = $1 AND id = $2`,
+            [owner, id],
+            db
+          );
+        }
+        return true;
+      }
+
+      const { rowCount } = await CommonService.query(
+        `INSERT INTO t_personal_marker (id_caver, id, deleted_at)
+         SELECT $1, $2, now()
+         WHERE (SELECT count(*) FROM t_personal_marker WHERE id_caver = $1) < $3`,
+        [owner, id, TOTAL_MARKER_LIMIT],
+        db
+      );
+      return rowCount > 0;
+    });
   },
 };

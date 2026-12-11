@@ -6299,8 +6299,9 @@ paths:
         '409':
           description: >-
             This UUID has different coordinates (`E_PERSONAL_MARKER_UUID_CONFLICT`)
-            or was already deleted (`E_PERSONAL_MARKER_DELETED`), or the account
-            already has 1,000 active markers (`E_PERSONAL_MARKER_LIMIT`).
+            or was already deleted (`E_PERSONAL_MARKER_DELETED`), or adding a
+            marker would exceed the account limit of 1,000 active markers or
+            5,000 active and deleted records combined (`E_PERSONAL_MARKER_LIMIT`).
           content:
             application/json:
               schema:
@@ -6313,9 +6314,10 @@ paths:
       tags: [account]
       summary: Delete a personal map marker
       description: >-
-        An unknown or already deleted UUID also returns 204. Deletion clears any
-        stored coordinates and records the UUID for at least 30 days. A PUT for
-        that UUID returns 409 until the daily cleanup removes the deletion record.
+        Deletion clears any stored coordinates and records the UUID for at least
+        30 days. A PUT for that UUID returns 409 until the daily cleanup removes
+        the deletion record. Existing and already deleted markers return 204
+        even when the account has reached its storage limit.
       security:
         - bearerAuth: []
       responses:
@@ -6329,6 +6331,15 @@ paths:
                 $ref: '#/components/schemas/StructuredError'
         '401':
           $ref: '#/components/responses/PersonalMarkerUnauthorized'
+        '409':
+          description: >-
+            The UUID is unknown and the account already has 5,000 active and
+            deleted records combined. The deletion was not recorded
+            (`E_PERSONAL_MARKER_LIMIT`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StructuredError'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '500':

@@ -244,6 +244,53 @@ describe('Account personal markers', () => {
     await put(firstSession, rejectedId).expect(201);
   });
 
+  it('caps total rows during concurrent deletes and preserves existing markers and retries', async () => {
+    const owner = await TCaver.findOne({ mail: 'user1@user1.com' });
+    await CommonService.query(
+      `INSERT INTO t_personal_marker (id_caver, id, deleted_at)
+       SELECT $1, gen_random_uuid(), now() FROM generate_series(1, 4998)`,
+      [owner.id]
+    );
+    const activeId = randomUUID();
+    await put(firstSession, activeId).expect(201);
+
+    const ids = [randomUUID(), randomUUID()];
+    const responses = await Promise.all([
+      remove(firstSession, ids[0]),
+      remove(secondSession, ids[1]),
+    ]);
+    assert.deepEqual(responses.map(({ status }) => status).sort(), [204, 409]);
+    const rejectedIndex = responses.findIndex(({ status }) => status === 409);
+    assert.equal(responses[rejectedIndex].body.code, 'E_PERSONAL_MARKER_LIMIT');
+    const rejectedId = ids[rejectedIndex];
+    const recordedId = ids.find((id) => id !== rejectedId);
+    const { rows } = await CommonService.query(
+      'SELECT id FROM t_personal_marker WHERE id_caver = $1 AND id IN ($2, $3)',
+      [owner.id, rejectedId, recordedId]
+    );
+    assert.deepEqual(rows, [{ id: recordedId }]);
+
+    await put(secondSession, activeId).expect(200, {
+      id: activeId,
+      ...coordinates,
+    });
+    const rejectedPut = await put(firstSession, rejectedId).expect(409);
+    assert.equal(rejectedPut.body.code, 'E_PERSONAL_MARKER_LIMIT');
+    await remove(firstSession, recordedId).expect(204, '');
+    await remove(firstSession, activeId).expect(204, '');
+    const deletedPut = await put(secondSession, activeId).expect(409);
+    assert.equal(deletedPut.body.code, 'E_PERSONAL_MARKER_DELETED');
+    await put(otherAccount, rejectedId).expect(201);
+
+    await CommonService.query(
+      `UPDATE t_personal_marker SET deleted_at = now() - interval '31 days'
+       WHERE id_caver = $1 AND id = $2`,
+      [owner.id, recordedId]
+    );
+    await CommonService.query('SELECT personal_marker_purge_tombstones()');
+    await put(firstSession, rejectedId).expect(201);
+  });
+
   it('keeps concurrent distinct additions and accepts one copy of concurrent identical requests', async () => {
     const id = randomUUID();
     const anotherId = randomUUID();
