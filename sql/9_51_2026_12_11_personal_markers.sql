@@ -17,3 +17,16 @@ CREATE TABLE IF NOT EXISTS t_personal_marker (
 
 ALTER TABLE t_personal_marker OWNER TO gc_owner;
 GRANT SELECT, INSERT, UPDATE ON t_personal_marker TO gc_app;
+
+CREATE INDEX IF NOT EXISTS t_personal_marker_active_idx
+  ON t_personal_marker (id_caver, created_at, id) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS t_personal_marker_deleted_idx
+  ON t_personal_marker (deleted_at) WHERE deleted_at IS NOT NULL;
+
+CREATE OR REPLACE FUNCTION personal_marker_purge_tombstones() RETURNS void
+LANGUAGE sql AS $$
+  DELETE FROM public.t_personal_marker
+  WHERE deleted_at < now() - interval '30 days';
+$$;
+ALTER FUNCTION personal_marker_purge_tombstones() OWNER TO gc_owner;
+REVOKE ALL ON FUNCTION personal_marker_purge_tombstones() FROM PUBLIC;

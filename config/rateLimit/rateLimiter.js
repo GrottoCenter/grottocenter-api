@@ -5,6 +5,7 @@ const {
   normalizeClientIp,
   rateLimitKey,
 } = require('../../api/utils/clientIp');
+const isPersonalMarkerRequest = require('../../api/utils/isPersonalMarkerRequest');
 
 /**
  * Keys every limiter on the client IP with its source port stripped.
@@ -353,9 +354,9 @@ module.exports = {
         return true;
       }
 
-      // Private markers are user-owned scratch data. Keep them under the
-      // general quota so a queued batch can remove more than one per hour.
-      if (/^\/api\/v1\/account\/personal-markers\/[^/]+\/?$/i.test(req.path)) {
+      // Private marker deletes use the general quota on both first-party and
+      // third-party origins so clients can replay batches.
+      if (isPersonalMarkerRequest(req)) {
         return true;
       }
 

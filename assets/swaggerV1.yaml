@@ -1015,7 +1015,8 @@ paths:
         With `entityId`, the caver's links (explored entrances, groups,
         organizations, documents, subscriptions), authorship, notifications and
         last changes are merged into that caver first; links the target
-        already has are skipped.
+        already has are skipped. The source caver's private personal map
+        markers are permanently deleted.
       security:
         - bearerAuth: []
       parameters:
@@ -6298,7 +6299,8 @@ paths:
         '409':
           description: >-
             This UUID has different coordinates (`E_PERSONAL_MARKER_UUID_CONFLICT`)
-            or was already deleted (`E_PERSONAL_MARKER_DELETED`).
+            or was already deleted (`E_PERSONAL_MARKER_DELETED`), or the account
+            already has 1,000 active markers (`E_PERSONAL_MARKER_LIMIT`).
           content:
             application/json:
               schema:
@@ -6311,8 +6313,9 @@ paths:
       tags: [account]
       summary: Delete a personal map marker
       description: >-
-        An unknown or already deleted UUID also returns 204. Deleting an existing
-        marker clears its coordinates and prevents a retried PUT from recreating it.
+        An unknown or already deleted UUID also returns 204. Deletion clears any
+        stored coordinates and records the UUID for at least 30 days. A PUT for
+        that UUID returns 409 until the daily cleanup removes the deletion record.
       security:
         - bearerAuth: []
       responses:

@@ -28,6 +28,19 @@ describe('Account personal markers', () => {
     request.put(`${path}/${id}`).set('Authorization', token).send(body);
   const remove = (token, id) =>
     request.delete(`${path}/${id}`).set('Authorization', token);
+  const createOwner = () =>
+    TCaver.create({
+      nickname: 'Marker owner',
+      mail: `${randomUUID()}@example.com`,
+      language: 'fra',
+      dateInscription: new Date(),
+    });
+  const issueToken = ({ id, nickname }) =>
+    `Bearer ${sails.services.tokenservice.issue(
+      { id, nickname, groups: [], iat: Math.floor(Date.now() / 1000) - 1 },
+      3600,
+      'Authentication'
+    )}`;
 
   it('requires authentication on every route', async () => {
     const id = randomUUID();
@@ -37,6 +50,32 @@ describe('Account personal markers', () => {
       request.delete(`${path}/${id}`).expect(401),
     ]);
     responses.forEach(({ body }) => assert.equal(body.code, 'E_UNAUTHORIZED'));
+  });
+
+  it('returns a structured 401 for a revoked token', async () => {
+    const owner = await createOwner().fetch();
+    const token = issueToken(owner);
+    const blacklist = sails.services.blacklistservice;
+    try {
+      await list(token).expect(200, []);
+      await blacklist.revoke(owner.id);
+      const { body } = await list(token).expect(401);
+      assert.equal(body.code, 'E_UNAUTHORIZED');
+    } finally {
+      blacklist.getCache().delete(owner.id);
+      await TTokenBlacklist.destroy({ id_caver: owner.id });
+      await TCaver.destroyOne({ id: owner.id });
+    }
+  });
+
+  it('rejects marker creation with a valid token for a deleted account', async () => {
+    const owner = await createOwner().fetch();
+    const token = issueToken(owner);
+    await TCaver.destroyOne({ id: owner.id });
+
+    const { body } = await put(token, randomUUID()).expect(401);
+    assert.equal(body.code, 'E_UNAUTHORIZED');
+    await list(token).expect(200, []);
   });
 
   it('shares changes across sessions and blocks a PUT replay after deletion', async () => {
@@ -70,14 +109,77 @@ describe('Account personal markers', () => {
 
     await put(firstSession, id).expect(201, marker);
     await list(otherAccount).expect(200, []);
-    await remove(otherAccount, id).expect(204, '');
-    await list(firstSession).expect(200, [marker]);
     await put(otherAccount, id, otherCoordinates).expect(201, {
       id,
       ...otherCoordinates,
     });
     await remove(otherAccount, id).expect(204, '');
     await list(firstSession).expect(200, [marker]);
+  });
+
+  it('blocks a late PUT when DELETE reaches the account first', async () => {
+    const id = randomUUID();
+    await remove(secondSession, id).expect(204, '');
+    await remove(firstSession, id).expect(204, '');
+    const { body } = await put(firstSession, id).expect(409);
+    assert.equal(body.code, 'E_PERSONAL_MARKER_DELETED');
+    await list(firstSession).expect(200, []);
+    await put(otherAccount, id).expect(201, { id, ...coordinates });
+  });
+
+  it('purges expired tombstones and preserves recent deletions and active markers', async () => {
+    const activeId = randomUUID();
+    const recentId = randomUUID();
+    const expiredId = randomUUID();
+    await put(firstSession, activeId).expect(201);
+    await remove(firstSession, recentId).expect(204);
+    await remove(firstSession, expiredId).expect(204);
+    await CommonService.query(
+      `UPDATE t_personal_marker SET created_at = now() - interval '31 days'
+       WHERE id IN ($1, $2)`,
+      [activeId, expiredId]
+    );
+    await CommonService.query(
+      'UPDATE t_personal_marker SET deleted_at = created_at WHERE id = $1',
+      [expiredId]
+    );
+
+    await CommonService.query('SELECT personal_marker_purge_tombstones()');
+
+    await list(firstSession).expect(200, [{ id: activeId, ...coordinates }]);
+    const { body } = await put(firstSession, recentId).expect(409);
+    assert.equal(body.code, 'E_PERSONAL_MARKER_DELETED');
+    await put(firstSession, expiredId).expect(201);
+  });
+
+  it('caps concurrent additions per account while allowing retries and deletions', async () => {
+    const owner = await TCaver.findOne({ mail: 'user1@user1.com' });
+    await CommonService.query(
+      `INSERT INTO t_personal_marker (id_caver, id, latitude, longitude)
+       SELECT $1, gen_random_uuid(), $2, $3 FROM generate_series(1, 999)`,
+      [owner.id, coordinates.latitude, coordinates.longitude]
+    );
+
+    const ids = [randomUUID(), randomUUID()];
+    const responses = await Promise.all([
+      put(firstSession, ids[0]),
+      put(secondSession, ids[1]),
+    ]);
+    assert.deepEqual(responses.map(({ status }) => status).sort(), [201, 409]);
+    const [{ body: created }, { body: rejected }] = responses.sort(
+      (a, b) => a.status - b.status
+    );
+    assert.equal(rejected.code, 'E_PERSONAL_MARKER_LIMIT');
+    const rejectedId = ids.find((id) => id !== created.id);
+    const { body: markers } = await list(firstSession).expect(200);
+    assert.equal(markers.length, 1000);
+
+    await put(secondSession, created.id).expect(200, created);
+    await put(otherAccount, rejectedId).expect(201);
+    await remove(firstSession, created.id).expect(204, '');
+    const { body } = await put(secondSession, created.id).expect(409);
+    assert.equal(body.code, 'E_PERSONAL_MARKER_DELETED');
+    await put(firstSession, rejectedId).expect(201);
   });
 
   it('keeps concurrent distinct additions and accepts one copy of concurrent identical requests', async () => {
@@ -134,14 +236,7 @@ describe('Account personal markers', () => {
 
   it('cascades permanent account removal to active and deleted marker rows', async () => {
     await sails.getDatastore().transaction(async (db) => {
-      const owner = await TCaver.create({
-        nickname: 'Marker owner',
-        mail: `${randomUUID()}@mail.no`,
-        language: 'fra',
-        dateInscription: new Date(),
-      })
-        .fetch()
-        .usingConnection(db);
+      const owner = await createOwner().fetch().usingConnection(db);
       await CommonService.query(
         `INSERT INTO t_personal_marker (id_caver, id, latitude, longitude, deleted_at)
          VALUES ($1, $2, 45, 6, NULL), ($1, $3, NULL, NULL, now())`,
@@ -156,5 +251,35 @@ describe('Account personal markers', () => {
       );
       assert.deepEqual(rows, []);
     });
+  });
+
+  it('deletes private markers belonging to the source of an administrator merge', async () => {
+    const source = await createOwner().fetch();
+    const target = await createOwner().fetch();
+    try {
+      const sourceToken = issueToken(source);
+      const targetToken = issueToken(target);
+      const targetMarker = { id: randomUUID(), ...coordinates };
+      await put(sourceToken, randomUUID()).expect(201);
+      await remove(sourceToken, randomUUID()).expect(204);
+      await put(targetToken, targetMarker.id).expect(201);
+
+      const adminToken = await AuthTokenService.getRawBearerAdminToken();
+      await request
+        .delete(`/api/v1/cavers/${source.id}`)
+        .query({ entityId: target.id })
+        .set('Authorization', adminToken)
+        .expect(200);
+
+      const { rows } = await CommonService.query(
+        'SELECT id_caver, id, deleted_at FROM t_personal_marker WHERE id_caver IN ($1, $2)',
+        [source.id, target.id]
+      );
+      assert.deepEqual(rows, [
+        { id_caver: target.id, id: targetMarker.id, deleted_at: null },
+      ]);
+    } finally {
+      await TCaver.destroy({ id: [source.id, target.id] });
+    }
   });
 });

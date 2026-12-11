@@ -879,7 +879,7 @@ describe('Rate Limiter', () => {
     });
 
     describe('deleteRateLimit', () => {
-      it('allows successive personal marker deletions and still applies the general quota', async () => {
+      it('applies the general quota to successive personal marker deletions from a third-party origin', async () => {
         const { generalRateLimit, deleteRateLimit } = freshRateLimiter();
         const app = express();
         app.use((req, res, next) => {
@@ -893,11 +893,15 @@ describe('Rate Limiter', () => {
         const agent = supertest.agent(app);
         const markerPath = (index) =>
           `/api/v1/account/personal-markers/820c5e87-b50b-4745-a042-${String(index).padStart(12, '0')}`;
+        const removeMarker = (index) =>
+          agent
+            .delete(markerPath(index))
+            .set('Origin', 'https://other.example');
 
         for (let i = 0; i < TEST_USER_LIMIT; i += 1) {
-          await agent.delete(markerPath(i)).expect(204);
+          await removeMarker(i).expect(204);
         }
-        await agent.delete(markerPath(TEST_USER_LIMIT)).expect(429);
+        await removeMarker(TEST_USER_LIMIT).expect(429);
         should(exceededLogs().at(-1).limiter).equal('general');
       });
 

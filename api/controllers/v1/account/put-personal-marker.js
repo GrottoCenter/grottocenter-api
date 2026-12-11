@@ -2,6 +2,8 @@ const { validate: isUuid } = require('uuid');
 
 const conflictMessages = {
   E_PERSONAL_MARKER_DELETED: 'This personal marker was deleted.',
+  E_PERSONAL_MARKER_LIMIT:
+    'This account has reached its personal marker limit.',
   E_PERSONAL_MARKER_UUID_CONFLICT:
     'This personal marker UUID already has different coordinates.',
 };

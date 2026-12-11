@@ -285,7 +285,8 @@ module.exports.http = {
     },
 
     // If a bearer token is present & valid, put it in req.token.
-    // If a token is present but revoked or missing iat, actively reject with 401.
+    // Reject revoked tokens and tokens missing iat. Marker routes use tokenAuth
+    // to return the structured 401.
     parseAuthToken: (req, res, next) => {
       const authHeader = req.headers.authorization;
       if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -305,7 +306,7 @@ module.exports.http = {
         }
 
         if (!responseToken.iat) {
-          sails.log.warn('Token missing iat claim, rejecting');
+          sails.log.warn('Token missing iat claim');
           if (isPersonalMarkerRequest(req)) return next();
           res.status(401);
           return res.json({ message: 'Token missing iat claim.' });
