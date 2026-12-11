@@ -93,6 +93,10 @@ describe('cronHeartbeat', () => {
         // Ran 2 days ago: fine for a 3-day job, too old for a daily one
         { jobname: 'Trim bot outbox daily', ...succeeded(48 * HOUR) },
         {
+          jobname: 'Purge personal marker tombstones daily',
+          ...succeeded(80 * 60000),
+        },
+        {
           jobname: 'Refresh massif info view every 3 days',
           ...succeeded(48 * HOUR),
         },
@@ -109,6 +113,7 @@ describe('cronHeartbeat', () => {
         'Refresh bibliographic metadata view daily': 'fail',
         'Refresh data quality view daily': 'ok',
         'Trim bot outbox daily': 'fail',
+        'Purge personal marker tombstones daily': 'ok',
         'Refresh massif info view every 3 days': 'ok',
         'Refresh country info view every 3 days': 'fail',
         // not in the history: not scheduled
