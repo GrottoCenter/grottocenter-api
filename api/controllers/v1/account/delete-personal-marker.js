@@ -1,4 +1,5 @@
 const { validate: isUuid } = require('uuid');
+const personalMarkerErrorDetails = require('../../../utils/personalMarkerErrorDetails');
 
 module.exports = async (req, res) => {
   const { id } = req.params;
@@ -15,6 +16,8 @@ module.exports = async (req, res) => {
     await PersonalMarkerService.remove(req.token.id, id);
     return res.ok();
   } catch (error) {
-    return res.serverError({ code: error.code });
+    return res.serverError(
+      personalMarkerErrorDetails(error, 'Failed to delete personal marker.')
+    );
   }
 };

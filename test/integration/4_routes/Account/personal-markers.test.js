@@ -1,5 +1,7 @@
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
+const jwt = require('jsonwebtoken');
+const sinon = require('sinon');
 const supertest = require('supertest');
 const AuthTokenService = require('../../AuthTokenService');
 
@@ -65,6 +67,66 @@ describe('Account personal markers', () => {
       blacklist.getCache().delete(owner.id);
       await TTokenBlacklist.destroy({ id_caver: owner.id });
       await TCaver.destroyOne({ id: owner.id });
+    }
+  });
+
+  it('returns a structured 401 for a signed token without iat', async () => {
+    const owner = await TCaver.findOne({ mail: 'user1@user1.com' });
+    const token = jwt.sign(
+      { id: owner.id, nickname: owner.nickname, groups: [] },
+      sails.services.tokenservice.tokenSalt,
+      { noTimestamp: true, expiresIn: 3600, subject: 'Authentication' }
+    );
+
+    const { body } = await list(`Bearer ${token}`).expect(401);
+    assert.equal(body.code, 'E_UNAUTHORIZED');
+  });
+
+  it('logs marker failures with stack frames and keeps database values private', async () => {
+    const service = sails.services.personalmarkerservice;
+    const sensitiveValue = '12.345678, -45.678912';
+    const error = new Error(`Unexpected value\n    at ${sensitiveValue}`);
+    error.code = 'E_QUERY_FAILED';
+    error.raw = {
+      error: {
+        code: '22003',
+        detail: `Failing row contains (${sensitiveValue})`,
+      },
+    };
+    const sandbox = sinon.createSandbox();
+    try {
+      sandbox.stub(service, 'list').rejects(error);
+      sandbox.stub(service, 'put').rejects(error);
+      sandbox.stub(service, 'remove').rejects(error);
+      const log = sandbox.stub(sails.log, 'error');
+      const id = randomUUID();
+      const expected = { message: 'An internal server error occurred.' };
+      await list(firstSession).expect(500, expected);
+      await put(firstSession, id).expect(500, expected);
+      await remove(firstSession, id).expect(500, expected);
+
+      const failures = log.args
+        .filter(
+          ([message]) =>
+            typeof message === 'string' && message.startsWith('Sending 500')
+        )
+        .map(([, data]) => data);
+      assert.deepEqual(
+        failures.map(({ message }) => message),
+        [
+          'Failed to list personal markers.',
+          'Failed to save personal marker.',
+          'Failed to delete personal marker.',
+        ]
+      );
+      failures.forEach((failure) => {
+        assert.equal(failure.code, 'E_QUERY_FAILED');
+        assert.deepEqual(failure.cause, { code: '22003' });
+        assert.match(failure.stack, /at .*personal-markers\.test\.js:\d+:\d+/);
+      });
+      assert.ok(!JSON.stringify(log.args).includes(sensitiveValue));
+    } finally {
+      sandbox.restore();
     }
   });
 

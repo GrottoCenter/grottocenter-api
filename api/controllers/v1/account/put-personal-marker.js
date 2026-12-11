@@ -1,4 +1,5 @@
 const { validate: isUuid } = require('uuid');
+const personalMarkerErrorDetails = require('../../../utils/personalMarkerErrorDetails');
 
 const conflictMessages = {
   E_PERSONAL_MARKER_DELETED: 'This personal marker was deleted.',
@@ -47,6 +48,8 @@ module.exports = async (req, res) => {
       return res.conflict(errorResponse(conflictMessages[conflict], conflict));
     return res.ok(marker, { statusCode: created ? 201 : 200, logData: false });
   } catch (error) {
-    return res.serverError({ code: error.code });
+    return res.serverError(
+      personalMarkerErrorDetails(error, 'Failed to save personal marker.')
+    );
   }
 };
