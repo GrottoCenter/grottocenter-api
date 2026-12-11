@@ -3,21 +3,27 @@ const personalMarkerErrorDetails = require('../../../utils/personalMarkerErrorDe
 
 module.exports = async (req, res) => {
   const { id } = req.params;
+  const errorResponse = (message, code) =>
+    sails.helpers.formatStructuredError(req, message, code);
+
   if (!isUuid(id)) {
     return res.badRequest(
-      sails.helpers.formatStructuredError(
-        req,
-        'Invalid marker UUID.',
-        'E_INVALID_PERSONAL_MARKER'
-      )
+      errorResponse('Invalid marker UUID.', 'E_INVALID_PERSONAL_MARKER')
     );
   }
   try {
-    const recorded = await PersonalMarkerService.remove(req.token.id, id);
+    const { recorded, unauthorized } = await PersonalMarkerService.remove(
+      req.token.id,
+      id
+    );
+    if (unauthorized) {
+      return res.unauthorized(
+        errorResponse('Account no longer exists.', 'E_UNAUTHORIZED')
+      );
+    }
     if (!recorded) {
       return res.conflict(
-        sails.helpers.formatStructuredError(
-          req,
+        errorResponse(
           'This account has reached its personal marker limit. The deletion was not recorded.',
           'E_PERSONAL_MARKER_LIMIT'
         )

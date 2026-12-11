@@ -130,13 +130,17 @@ describe('Account personal markers', () => {
     }
   });
 
-  it('rejects marker creation with a valid token for a deleted account', async () => {
+  it('rejects marker writes with a valid token for a deleted account', async () => {
     const owner = await createOwner().fetch();
     const token = issueToken(owner);
     await TCaver.destroyOne({ id: owner.id });
 
-    const { body } = await put(token, randomUUID()).expect(401);
-    assert.equal(body.code, 'E_UNAUTHORIZED');
+    const id = randomUUID();
+    const responses = await Promise.all([
+      put(token, id).expect(401),
+      remove(token, id).expect(401),
+    ]);
+    responses.forEach(({ body }) => assert.equal(body.code, 'E_UNAUTHORIZED'));
     await list(token).expect(200, []);
   });
 

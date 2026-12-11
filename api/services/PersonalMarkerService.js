@@ -77,7 +77,7 @@ module.exports = {
 
   async remove(owner, id) {
     return sails.getDatastore().transaction(async (db) => {
-      if (!(await lockAccount(owner, db))) return true;
+      if (!(await lockAccount(owner, db))) return { unauthorized: true };
 
       const {
         rows: [existing],
@@ -96,7 +96,7 @@ module.exports = {
             db
           );
         }
-        return true;
+        return { recorded: true };
       }
 
       const { rowCount } = await CommonService.query(
@@ -106,7 +106,7 @@ module.exports = {
         [owner, id, TOTAL_MARKER_LIMIT],
         db
       );
-      return rowCount > 0;
+      return { recorded: rowCount > 0 };
     });
   },
 };

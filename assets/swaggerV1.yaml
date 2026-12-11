@@ -6317,7 +6317,8 @@ paths:
         Deletion clears any stored coordinates and records the UUID for at least
         30 days. A PUT for that UUID returns 409 until the daily cleanup removes
         the deletion record. Existing and already deleted markers return 204
-        even when the account has reached its storage limit.
+        even when the account has reached its storage limit. Requests using a
+        token for a deleted account receive 401.
       security:
         - bearerAuth: []
       responses:
