@@ -6343,7 +6343,8 @@ paths:
           description: >-
             The UUID is unknown and the account already has 5,000 active and
             deleted records combined. The deletion was not recorded
-            (`E_PERSONAL_MARKER_RECORD_LIMIT`).
+            (`E_PERSONAL_MARKER_RECORD_LIMIT`). Retry once the daily cleanup
+            frees a slot by purging deletion records older than 30 days.
           content:
             application/json:
               schema:
