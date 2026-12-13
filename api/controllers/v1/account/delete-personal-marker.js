@@ -24,8 +24,8 @@ module.exports = async (req, res) => {
     if (!recorded) {
       return res.conflict(
         errorResponse(
-          'This account has reached its personal marker limit. The deletion was not recorded.',
-          'E_PERSONAL_MARKER_LIMIT'
+          'This account has reached its personal marker record limit. The deletion was not recorded.',
+          'E_PERSONAL_MARKER_RECORD_LIMIT'
         )
       );
     }

@@ -32,9 +32,9 @@ info:
     10 attempts per 15 minutes per IP: signing in does not raise it and
     administrators are not exempt. `DELETE` requests have a per-hour quota (1
     for users, 20 for leaders and moderators). Relation and personal marker
-    deletes count only against the general quota. A response counted against a quota carries `RateLimit-Policy`,
-    `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`, and a
-    `429` also carries `Retry-After`.
+    deletes count only against the general quota. A response counted against a
+    quota carries `RateLimit-Policy`, `RateLimit-Limit`, `RateLimit-Remaining`
+    and `RateLimit-Reset`, and a `429` also carries `Retry-After`.
 
 
     CORS: responses expose `X-Trace-Id`, `Retry-After`, `RateLimit-Policy`,
@@ -6236,7 +6236,9 @@ paths:
         - bearerAuth: []
       responses:
         '200':
-          description: The active markers, or an empty array.
+          description: >-
+            The active markers, or an empty array if there are none or a valid
+            token belongs to a deleted account.
           headers:
             Cache-Control:
               schema:
@@ -6299,9 +6301,10 @@ paths:
         '409':
           description: >-
             This UUID has different coordinates (`E_PERSONAL_MARKER_UUID_CONFLICT`)
-            or was already deleted (`E_PERSONAL_MARKER_DELETED`), or adding a
-            marker would exceed the account limit of 1,000 active markers or
-            5,000 active and deleted records combined (`E_PERSONAL_MARKER_LIMIT`).
+            or was already deleted (`E_PERSONAL_MARKER_DELETED`). Creating a new
+            marker returns `E_PERSONAL_MARKER_LIMIT` at 1,000 active markers or
+            `E_PERSONAL_MARKER_RECORD_LIMIT` at 5,000 active and deleted records
+            combined. The record limit takes precedence when both limits are reached.
           content:
             application/json:
               schema:
@@ -6336,7 +6339,7 @@ paths:
           description: >-
             The UUID is unknown and the account already has 5,000 active and
             deleted records combined. The deletion was not recorded
-            (`E_PERSONAL_MARKER_LIMIT`).
+            (`E_PERSONAL_MARKER_RECORD_LIMIT`).
           content:
             application/json:
               schema:
@@ -14687,7 +14690,7 @@ components:
 
     StructuredError:
       type: object
-      description: 'Structured error response returned by messaging and notification endpoints.'
+      description: Error response with a machine-readable code and a message.
       properties:
         code:
           type: string

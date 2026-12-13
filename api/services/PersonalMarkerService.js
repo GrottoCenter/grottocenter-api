@@ -52,25 +52,28 @@ module.exports = {
       }
 
       const {
+        rows: [limits],
+      } = await CommonService.query(
+        `SELECT count(*) >= $2 AS record_limit_reached,
+                count(*) FILTER (WHERE deleted_at IS NULL) >= $3 AS active_limit_reached
+         FROM t_personal_marker WHERE id_caver = $1`,
+        [owner, TOTAL_MARKER_LIMIT, ACTIVE_MARKER_LIMIT],
+        db
+      );
+      if (limits.record_limit_reached)
+        return { conflict: 'E_PERSONAL_MARKER_RECORD_LIMIT' };
+      if (limits.active_limit_reached)
+        return { conflict: 'E_PERSONAL_MARKER_LIMIT' };
+
+      const {
         rows: [marker],
       } = await CommonService.query(
         `INSERT INTO t_personal_marker (id_caver, id, latitude, longitude)
-         SELECT $1, $2, $3, $4
-         WHERE (SELECT count(*) FILTER (WHERE deleted_at IS NULL) < $5
-                       AND count(*) < $6
-                FROM t_personal_marker WHERE id_caver = $1)
+         VALUES ($1, $2, $3, $4)
          RETURNING id, latitude, longitude`,
-        [
-          owner,
-          id,
-          latitude,
-          longitude,
-          ACTIVE_MARKER_LIMIT,
-          TOTAL_MARKER_LIMIT,
-        ],
+        [owner, id, latitude, longitude],
         db
       );
-      if (!marker) return { conflict: 'E_PERSONAL_MARKER_LIMIT' };
       return { marker, created: true };
     });
   },

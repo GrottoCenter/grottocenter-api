@@ -251,8 +251,13 @@ describe('Account personal markers', () => {
   it('caps total rows during concurrent deletes and preserves existing markers and retries', async () => {
     const owner = await TCaver.findOne({ mail: 'user1@user1.com' });
     await CommonService.query(
+      `INSERT INTO t_personal_marker (id_caver, id, latitude, longitude)
+       SELECT $1, gen_random_uuid(), $2, $3 FROM generate_series(1, 999)`,
+      [owner.id, coordinates.latitude, coordinates.longitude]
+    );
+    await CommonService.query(
       `INSERT INTO t_personal_marker (id_caver, id, deleted_at)
-       SELECT $1, gen_random_uuid(), now() FROM generate_series(1, 4998)`,
+       SELECT $1, gen_random_uuid(), now() FROM generate_series(1, 3999)`,
       [owner.id]
     );
     const activeId = randomUUID();
@@ -265,7 +270,10 @@ describe('Account personal markers', () => {
     ]);
     assert.deepEqual(responses.map(({ status }) => status).sort(), [204, 409]);
     const rejectedIndex = responses.findIndex(({ status }) => status === 409);
-    assert.equal(responses[rejectedIndex].body.code, 'E_PERSONAL_MARKER_LIMIT');
+    assert.equal(
+      responses[rejectedIndex].body.code,
+      'E_PERSONAL_MARKER_RECORD_LIMIT'
+    );
     const rejectedId = ids[rejectedIndex];
     const recordedId = ids.find((id) => id !== rejectedId);
     const { rows } = await CommonService.query(
@@ -278,10 +286,12 @@ describe('Account personal markers', () => {
       id: activeId,
       ...coordinates,
     });
-    const rejectedPut = await put(firstSession, rejectedId).expect(409);
-    assert.equal(rejectedPut.body.code, 'E_PERSONAL_MARKER_LIMIT');
+    const bothLimits = await put(firstSession, rejectedId).expect(409);
+    assert.equal(bothLimits.body.code, 'E_PERSONAL_MARKER_RECORD_LIMIT');
     await remove(firstSession, recordedId).expect(204, '');
     await remove(firstSession, activeId).expect(204, '');
+    const recordLimit = await put(firstSession, rejectedId).expect(409);
+    assert.equal(recordLimit.body.code, 'E_PERSONAL_MARKER_RECORD_LIMIT');
     const deletedPut = await put(secondSession, activeId).expect(409);
     assert.equal(deletedPut.body.code, 'E_PERSONAL_MARKER_DELETED');
     await put(otherAccount, rejectedId).expect(201);
