@@ -10277,7 +10277,7 @@ paths:
       tags:
         - messaging
       summary: List the active conversations
-      description: 'List active conversations for the authenticated caver (paginated).'
+      description: 'List active conversations for the authenticated caver (paginated), with the other participant’s current profile summary.'
       security:
         - bearerAuth: []
       parameters:
@@ -10320,7 +10320,7 @@ paths:
       tags:
         - messaging
       summary: List the archived conversations
-      description: 'List archived conversations for the authenticated caver (paginated).'
+      description: 'List archived conversations for the authenticated caver (paginated), with the other participant’s current profile summary.'
       security:
         - bearerAuth: []
       parameters:
@@ -10363,7 +10363,7 @@ paths:
       tags:
         - messaging
       summary: Get the messages of a conversation
-      description: 'Get messages in a conversation (paginated, marks as read). Messages are returned in chronological order, but pagination starts from the most recent (e.g., skip=0 returns the latest page).'
+      description: 'Get messages in a conversation (paginated, marks as read) and the other participant’s current profile summary. Messages are returned in chronological order, but pagination starts from the most recent (e.g., skip=0 returns the latest page).'
       security:
         - bearerAuth: []
       parameters:
@@ -10393,11 +10393,21 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                  - messages
+                  - otherParticipant
                 properties:
                   messages:
                     type: array
                     items:
                       $ref: '#/components/schemas/Message'
+                  otherParticipant:
+                    description: The other member’s profile summary, available even when the message page is empty. Null when there is no other membership.
+                    oneOf:
+                      - $ref: '#/components/schemas/ConversationParticipant'
+                      - type: object
+                        nullable: true
+                        enum: [null]
         401:
           description: Unauthorized
         403:
@@ -14795,7 +14805,45 @@ components:
           nullable: true
           description: 'Present only for archived conversations; null for active ones.'
         otherParticipant:
-          $ref: '#/components/schemas/SimpleCaver'
+          $ref: '#/components/schemas/ConversationParticipant'
+
+    ConversationParticipant:
+      type: object
+      required:
+        - id
+        - nickname
+        - language
+        - groups
+        - avatarUrl
+      properties:
+        id:
+          type: integer
+        nickname:
+          type: string
+          description: The participant’s nickname. Defaults to Deleted User when unavailable.
+        language:
+          type: string
+          nullable: true
+          description: The profile language preference. The ID '000' means unspecified. Null when the profile is unavailable.
+          example: fra
+        groups:
+          type: array
+          description: The current roles. An empty array indicates that no roles are available.
+          items:
+            type: object
+            required:
+              - id
+              - name
+            properties:
+              id:
+                type: integer
+              name:
+                type: string
+        avatarUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: Public avatar URL. Null when no avatar is available.
 
     SimpleCaver:
       type: object

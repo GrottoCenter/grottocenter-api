@@ -4,6 +4,25 @@
  * @description :: Message service
  */
 
+const findParticipantProfiles = async (ids) => {
+  if (ids.length === 0) return new Map();
+  const cavers = await TCaver.find({
+    where: { id: { in: ids } },
+    select: ['id', 'nickname', 'language', 'avatarPath'],
+  }).populate('groups', { select: ['id', 'name'], sort: 'id ASC' });
+  return new Map(cavers.map((caver) => [caver.id, caver]));
+};
+
+const formatConversationParticipant = (
+  id,
+  { nickname, language = null, groups = [], avatarPath } = {}
+) => ({
+  ...module.exports.formatParticipant({ id, nickname }),
+  language,
+  groups: groups.map((group) => ({ id: group.id, name: group.name })),
+  avatarUrl: avatarPath ? FileService.avatar.getUrl(avatarPath) : null,
+});
+
 module.exports = {
   /**
    * Find an existing private conversation between two cavers.
@@ -99,13 +118,11 @@ module.exports = {
         COALESCE(u.unread_count, 0)::int as "unreadCount",
         last_m.id as "lastMessageId",
         other_p.id_caver as "otherParticipantId",
-        other_c.nickname as "otherParticipantNickname",
         tca.archived_at as "archivedAt"
       FROM t_conversation c
       JOIN j_participant my_p ON c.id = my_p.id_conversation AND my_p.id_caver = $1
       LEFT JOIN t_conversation_archive tca ON tca.id_conversation = c.id AND tca.id_caver = $1
       JOIN j_participant other_p ON c.id = other_p.id_conversation AND other_p.id_caver != $1
-      LEFT JOIN t_caver other_c ON other_p.id_caver = other_c.id
       LEFT JOIN LATERAL (
         SELECT id, date_sent, body 
         FROM t_message 
@@ -124,6 +141,10 @@ module.exports = {
       LIMIT $2 OFFSET $3
     `;
     const result = await CommonService.query(query, [caverId, limit, skip]);
+    // Load profiles for the selected page in bulk, independently of pagination.
+    const profiles = await findParticipantProfiles(
+      result.rows.map((row) => row.otherParticipantId)
+    );
     return result.rows.map((row) => ({
       id: row.id,
       dateInscription: row.dateInscription,
@@ -135,10 +156,10 @@ module.exports = {
           }
         : null,
       unreadCount: parseInt(row.unreadCount, 10),
-      otherParticipant: module.exports.formatParticipant({
-        id: row.otherParticipantId,
-        nickname: row.otherParticipantNickname,
-      }),
+      otherParticipant: formatConversationParticipant(
+        row.otherParticipantId,
+        profiles.get(row.otherParticipantId)
+      ),
       archivedAt: row.archivedAt || null,
     }));
   },
@@ -249,6 +270,16 @@ module.exports = {
       [conversationId, caverId]
     );
     return result.rows.length > 0 ? result.rows[0].id_caver : null;
+  },
+
+  getOtherParticipant: async (conversationId, caverId) => {
+    const id = await module.exports.getOtherParticipantId(
+      conversationId,
+      caverId
+    );
+    if (id === null) return null;
+    const profiles = await findParticipantProfiles([id]);
+    return formatConversationParticipant(id, profiles.get(id));
   },
 
   /**
