@@ -27,3 +27,9 @@ updates:
       # eslint-config-airbnb-base is coupled to ESLint v8; a major bump may require flat config (v9+)
       - dependency-name: 'eslint-config-airbnb-base'
         update-types: ['version-update:semver-major']
+      # etag must match the version Express and send use (1.x): the coordinates
+      # snapshot prebuilds the weak ETag Express would generate for the same
+      # bytes. etag 2 is ESM-only and changes the tag format. Lift this once
+      # Express depends on etag 2.
+      - dependency-name: 'etag'
+        update-types: ['version-update:semver-major']
