@@ -22,6 +22,7 @@ const logger = require('../api/utils/logger');
 const { cancelLeasedQueries } = require('../api/utils/guardPgPool');
 const { normalizeClientIp } = require('../api/utils/clientIp');
 const sanitize = require('../api/utils/sanitize');
+const isPersonalMarkerRequest = require('../api/utils/isPersonalMarkerRequest');
 const accessLogEntry = require('../api/utils/accessLogEntry');
 const { toScrubSafeJson } = require('../api/utils/redactLogArgs');
 const isMultipartClientError = require('../api/utils/isMultipartClientError');
@@ -284,7 +285,8 @@ module.exports.http = {
     },
 
     // If a bearer token is present & valid, put it in req.token.
-    // If a token is present but revoked or missing iat, actively reject with 401.
+    // Reject revoked tokens and tokens missing iat. Marker routes use tokenAuth
+    // to return the structured 401.
     parseAuthToken: (req, res, next) => {
       const authHeader = req.headers.authorization;
       if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -304,7 +306,8 @@ module.exports.http = {
         }
 
         if (!responseToken.iat) {
-          sails.log.warn('Token missing iat claim, rejecting');
+          sails.log.warn('Token missing iat claim');
+          if (isPersonalMarkerRequest(req)) return next();
           res.status(401);
           return res.json({ message: 'Token missing iat claim.' });
         }
@@ -316,6 +319,7 @@ module.exports.http = {
           )
         ) {
           sails.log.info('Token revoked for user', responseToken.id);
+          if (isPersonalMarkerRequest(req)) return next();
           res.status(401);
           return res.json({ message: 'Token has been revoked.' });
         }
@@ -494,7 +498,7 @@ module.exports.http = {
           );
           logAccess(res.statusCode);
 
-          if (res.statusCode >= 500) {
+          if (res.statusCode >= 500 && !isPersonalMarkerRequest(req)) {
             sails.log.error(
               'Request data:',
               JSON.stringify({

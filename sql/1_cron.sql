@@ -1,9 +1,9 @@
 \c postgres;
 CREATE EXTENSION pg_cron;
 
--- Every job below uses REFRESH MATERIALIZED VIEW CONCURRENTLY, which runs as the
--- matview's owner and builds its diff in a TEMP table. Any new job here needs
--- that owner to hold TEMPORARY on grottoce — granted to gc_owner in
+-- The view refresh jobs use REFRESH MATERIALIZED VIEW CONCURRENTLY, which runs
+-- as the matview's owner and builds its diff in a TEMP table. Each view owner
+-- needs TEMPORARY on grottoce — granted to gc_owner in
 -- sql/zz_ownership_and_grants.sql. Without it the job fails with 42501 and
 -- pg_cron only records it in cron.job_run_details. See issue #1839.
 --
@@ -71,6 +71,13 @@ SELECT cron.schedule_in_database(
     $$
         REFRESH MATERIALIZED VIEW CONCURRENTLY v_bibliographic_metadata;
     $$,
+    'grottoce'
+);
+
+SELECT cron.schedule_in_database(
+    'Purge personal marker tombstones daily',
+    '10 4 * * *', -- every day at 04:10 UTC
+    $$ SELECT public.personal_marker_purge_tombstones(); $$,
     'grottoce'
 );
 

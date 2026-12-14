@@ -33,6 +33,9 @@ module.exports = {
       case 204:
         responseType = 'OK';
         break;
+      case 201:
+        responseType = 'Created';
+        break;
       case 206:
         responseType = 'Partial Content';
         break;

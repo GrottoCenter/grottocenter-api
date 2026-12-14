@@ -41,6 +41,7 @@ async function dropNonWaterlineTables(testUrl) {
     await client.query('DROP TABLE IF EXISTS t_bot_pipeline_run');
     await client.query('DROP TABLE IF EXISTS t_bot_surface_state');
     await client.query('DROP TABLE IF EXISTS t_bibliographic_metadata');
+    await client.query('DROP TABLE IF EXISTS t_personal_marker');
     await client.query('DROP TYPE IF EXISTS e_metadata_status');
   } finally {
     await client.end();
@@ -113,6 +114,7 @@ async function seedDatabase({ testUrl }) {
                 customSQL.BOT_PIPELINE_RUN_MIGRATION,
                 customSQL.BOT_SURFACE_STATE_MIGRATION,
                 customSQL.PROFILE_PERSONALIZATION_MIGRATION,
+                customSQL.PERSONAL_MARKERS_MIGRATION,
                 customSQL.POINT_GEOM_MIGRATION,
               ].join('\n')
             )

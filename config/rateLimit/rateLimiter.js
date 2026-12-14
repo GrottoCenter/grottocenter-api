@@ -5,6 +5,7 @@ const {
   normalizeClientIp,
   rateLimitKey,
 } = require('../../api/utils/clientIp');
+const isPersonalMarkerRequest = require('../../api/utils/isPersonalMarkerRequest');
 
 /**
  * Keys every limiter on the client IP with its source port stripped.
@@ -350,6 +351,12 @@ module.exports = {
       // DELETE rate limit so users can freely manage associations.
       // The general rate limiter still applies to these routes.
       if (isRelationDelete(req.path)) {
+        return true;
+      }
+
+      // Private marker deletes use the general quota on both first-party and
+      // third-party origins so clients can replay batches.
+      if (isPersonalMarkerRequest(req)) {
         return true;
       }
 

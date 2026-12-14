@@ -1,26 +1,24 @@
 /**
- * 200 / 204 (OK) Response
- *
- * Before the request is sent back to the client, this response calls the "remove-sensitive-entrances" helper.
+ * Successful response with optional body and status override.
  *
  * Usage:
  * return res.ok();
  * return res.ok(data);
  *
  * @param  {Object | string | undefined} data
+ * @param  {{statusCode?: number, logData?: boolean}} options
  */
 
-module.exports = async function sendOK(data) {
+module.exports = async function sendOK(data, options = {}) {
   const { req } = this;
   const { res } = this;
   const sails = req._sails; // eslint-disable-line no-underscore-dangle
   const formatResponseData = sails.helpers.formatResponseData.with;
   const logResponse = sails.helpers.logResponse.with;
 
-  // Set status code
-  const httpCode = data ? 200 : 204;
+  const { statusCode: httpCode = data ? 200 : 204, logData = true } = options;
   res.status(httpCode);
 
-  logResponse.with({ httpCode, data });
+  logResponse.with({ httpCode, data: logData ? data : undefined });
   return res.json(formatResponseData.with({ data }));
 };

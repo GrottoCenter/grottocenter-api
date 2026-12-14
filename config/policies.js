@@ -35,6 +35,9 @@ module.exports.policies = {
   'v1/account/forgot-password': true,
   'v1/account/get-notifications': 'tokenAuth',
   'v1/account/update-notifications': 'tokenAuth',
+  'v1/account/list-personal-markers': 'tokenAuth',
+  'v1/account/put-personal-marker': 'tokenAuth',
+  'v1/account/delete-personal-marker': 'tokenAuth',
 
   // Auth
   'v1/auth/login': true,

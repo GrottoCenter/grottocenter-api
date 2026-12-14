@@ -38,6 +38,7 @@ module.exports = {
     JGrottoCavePartner: 'readonly',
     MessageService: 'readonly',
     NotificationService: 'readonly',
+    PersonalMarkerService: 'readonly',
     JGuidelineCountry: 'readonly',
     JGuidelineMassif: 'readonly',
     JGuidelineRegion: 'readonly',

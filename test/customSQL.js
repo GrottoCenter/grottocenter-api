@@ -1108,6 +1108,16 @@ const PROFILE_PERSONALIZATION_MIGRATION = forTestDatabase(
   .filter((line) => !/^GRANT .* TO gc_app;$/.test(line))
   .join('\n');
 
+const PERSONAL_MARKERS_MIGRATION = forTestDatabase(
+  fs.readFileSync(
+    path.join(__dirname, '../sql/9_51_2026_12_11_personal_markers.sql'),
+    'utf8'
+  )
+)
+  .split('\n')
+  .filter((line) => !/^GRANT .* TO gc_app;$/.test(line))
+  .join('\n');
+
 // t_point.point_geom kept in sync with latitude/longitude by a trigger
 const POINT_GEOM_MIGRATION = forTestDatabase(
   fs.readFileSync(
@@ -1231,6 +1241,7 @@ module.exports = {
   BOT_PIPELINE_RUN_MIGRATION,
   BOT_SURFACE_STATE_MIGRATION,
   PROFILE_PERSONALIZATION_MIGRATION,
+  PERSONAL_MARKERS_MIGRATION,
   POINT_GEOM_MIGRATION,
   ATTACH_GROTTO_HISTO_TRIGGER,
   DETACH_GROTTO_HISTO_TRIGGER,

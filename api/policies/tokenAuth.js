@@ -9,11 +9,18 @@
  * @docs        :: http://sailsjs.org/#!documentation/policies
  *
  */
+const isPersonalMarkerRequest = require('../utils/isPersonalMarkerRequest');
+
 module.exports = (req, res, next) => {
   if (req.token && req.token.sub === 'Authentication') {
     return next();
   }
-  return res.unauthorized(
-    'Bearer token not found: you need to be authenticated to perform this action.'
-  );
+  const message =
+    'Bearer token not found: you need to be authenticated to perform this action.';
+  if (isPersonalMarkerRequest(req)) {
+    return res.unauthorized(
+      sails.helpers.formatStructuredError(req, message, 'E_UNAUTHORIZED')
+    );
+  }
+  return res.unauthorized(message);
 };

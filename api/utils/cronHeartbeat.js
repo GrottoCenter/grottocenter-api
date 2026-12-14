@@ -2,7 +2,7 @@
  * Heartbeats for the pg_cron jobs of sql/1_cron.sql (docs/agents/scheduled-jobs.md).
  *
  * pg_cron cannot make HTTP calls, so a pg-boss job (CronHeartbeatQueueService)
- * reads pg_cron's run history and reports each job to its own Better Stack
+ * reads pg_cron's run history and reports to a shared Better Stack
  * monitor. pg_cron lives in the `postgres` database, not in `grottoce`: the
  * history is read over a short-lived connection to it, through a function the
  * API role may call (sql/9_44_2026_11_26_cron_read_for_api.sql).
@@ -41,6 +41,10 @@ const CRON_JOBS = [
   },
   {
     jobname: 'Trim bot outbox daily',
+    maxAgeMs: 12 * HOUR_MS,
+  },
+  {
+    jobname: 'Purge personal marker tombstones daily',
     maxAgeMs: 12 * HOUR_MS,
   },
   {
