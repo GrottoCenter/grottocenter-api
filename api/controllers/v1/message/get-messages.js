@@ -45,6 +45,10 @@ module.exports = async (req, res) => {
       );
     }
 
+    const otherParticipant = await MessageService.getOtherParticipant(
+      conversationId,
+      caverId
+    );
     const messages = await MessageService.getMessages(
       conversationId,
       skip,
@@ -69,7 +73,7 @@ module.exports = async (req, res) => {
       messages,
       params,
       res,
-      (data) => ({ messages: data })
+      (data) => ({ messages: data, otherParticipant })
     );
   } catch (err) {
     sails.log.error(err);

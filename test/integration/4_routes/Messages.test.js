@@ -10,6 +10,7 @@ describe('Messages features', () => {
   let nonUserRecipient;
   let senderToken;
   const manuallyCreatedConversationIds = [];
+  const profileTestCaverIds = [];
 
   const createEligibleUser = async (data = {}) =>
     TCaver.create({
@@ -76,7 +77,13 @@ describe('Messages features', () => {
     }
 
     await TCaver.destroy({
-      id: [sender.id, recipient.id, bannedRecipient.id, nonUserRecipient.id],
+      id: [
+        sender.id,
+        recipient.id,
+        bannedRecipient.id,
+        nonUserRecipient.id,
+        ...profileTestCaverIds,
+      ],
     });
   });
 
@@ -617,6 +624,225 @@ describe('Messages features', () => {
         caver: sender.id,
       });
       should(archiveRow).be.undefined();
+    });
+  });
+
+  describe('Conversation participant profiles', () => {
+    const conversationsUrl = '/api/v1/messages/conversations';
+    const avatarPath = 'avatars/caver/participant.webp';
+    const groups = [
+      { id: 1, name: 'Administrator' },
+      { id: 2, name: 'Moderator' },
+    ];
+    let viewer;
+    let token;
+    let profile;
+    let unspecified;
+    let recent;
+    let older;
+
+    const getConversation = (path = '') =>
+      supertest(sails.hooks.http.app)
+        .get(`${conversationsUrl}${path}`)
+        .set('Authorization', `Bearer ${token}`);
+
+    before(async () => {
+      viewer = await createEligibleUser({
+        mail: 'profile-viewer@test.com',
+        nickname: 'Profile Viewer',
+      });
+      profileTestCaverIds.push(viewer.id);
+      profile = await createEligibleUser({
+        mail: 'participant-profile@test.com',
+        nickname: 'Participant Profile',
+        language: 'fra',
+        avatarPath,
+      });
+      profileTestCaverIds.push(profile.id);
+      unspecified = await createEligibleUser({
+        mail: 'unspecified-profile@test.com',
+        nickname: 'Unspecified Profile',
+        language: '000',
+      });
+      profileTestCaverIds.push(unspecified.id);
+      token = TokenService.issue({ id: viewer.id }, 3600, 'Authentication');
+      await TCaver.addToCollection(
+        profile.id,
+        'groups',
+        groups.map((group) => group.id)
+      );
+      recent = await MessageService.createConversation(viewer.id, profile.id);
+      manuallyCreatedConversationIds.push(recent.id);
+      older = await MessageService.createConversation(
+        viewer.id,
+        unspecified.id
+      );
+      manuallyCreatedConversationIds.push(older.id);
+      await TMessage.create({
+        conversation: recent.id,
+        caverSender: viewer.id,
+        body: 'A message from the viewer',
+        dateSent: new Date('2026-01-02T00:00:00Z'),
+      });
+    });
+
+    after(async () => {
+      await TCaver.replaceCollection(profile.id, 'groups').members([]);
+    });
+
+    it('returns current profiles on active and archived pages without duplicating conversations', async () => {
+      const caver = await supertest(sails.hooks.http.app)
+        .get(`/api/v1/cavers/${profile.id}`)
+        .expect(200);
+      const { avatarUrl } = caver.body;
+      should(avatarUrl).be.a.String().and.endWith(avatarPath);
+      const expectedProfile = {
+        id: profile.id,
+        nickname: profile.nickname,
+        language: 'fra',
+        groups,
+        avatarUrl,
+      };
+      const expectedUnspecified = {
+        id: unspecified.id,
+        nickname: unspecified.nickname,
+        language: '000',
+        groups: [],
+        avatarUrl: null,
+      };
+
+      const active = await getConversation('?limit=1').expect(206);
+      should(active.headers['content-range']).eql('0-1/2');
+      should(active.body.conversations.map(({ id }) => id)).eql([recent.id]);
+      should(active.body.conversations[0].otherParticipant).eql(
+        expectedProfile
+      );
+      const secondPage = await getConversation('?limit=1&skip=1').expect(206);
+      should(secondPage.headers['content-range']).eql('1-2/2');
+      should(secondPage.body.conversations.map(({ id }) => id)).eql([older.id]);
+      should(secondPage.body.conversations[0].otherParticipant).eql(
+        expectedUnspecified
+      );
+
+      await TConversationArchive.createEach([
+        {
+          conversation: recent.id,
+          caver: viewer.id,
+          archivedAt: new Date('2026-01-02T00:00:00Z'),
+        },
+        {
+          conversation: older.id,
+          caver: viewer.id,
+          archivedAt: new Date('2026-01-01T00:00:00Z'),
+        },
+      ]);
+      const archived = await getConversation('/archived').expect(206);
+      should(archived.headers['content-range']).eql('0-2/2');
+      should(archived.body.conversations.map(({ id }) => id)).eql([
+        recent.id,
+        older.id,
+      ]);
+      should(archived.body.conversations.map((c) => c.otherParticipant)).eql([
+        expectedProfile,
+        expectedUnspecified,
+      ]);
+
+      try {
+        await TCaver.updateOne(profile.id).set({
+          language: 'eng',
+          avatarPath: null,
+        });
+        await TCaver.replaceCollection(profile.id, 'groups').members([2]);
+        const updated = await getConversation('/archived?limit=1').expect(206);
+        const updatedProfile = {
+          ...expectedProfile,
+          language: 'eng',
+          groups: [groups[1]],
+          avatarUrl: null,
+        };
+        should(updated.body.conversations[0].otherParticipant).eql(
+          updatedProfile
+        );
+        const detail = await getConversation(`/${recent.id}`).expect(206);
+        should(detail.body.otherParticipant).eql(updatedProfile);
+      } finally {
+        await TCaver.updateOne(profile.id).set({ language: 'fra', avatarPath });
+        await TCaver.replaceCollection(profile.id, 'groups').members([1, 2]);
+      }
+    });
+
+    it('identifies the other participant with only the viewer’s messages or an empty message page', async () => {
+      const detail = await getConversation(`/${recent.id}?limit=1`).expect(206);
+      should(detail.headers['content-range']).eql('0-1/1');
+      should(detail.body.messages.map((message) => message.caverSender)).eql([
+        { id: viewer.id, nickname: viewer.nickname },
+      ]);
+      should(detail.body.otherParticipant).have.properties({
+        id: profile.id,
+        nickname: profile.nickname,
+        language: 'fra',
+        groups,
+      });
+
+      const empty = await getConversation(`/${recent.id}?skip=1`).expect(206);
+      should(empty.headers['content-range']).eql('1-1/1');
+      should(empty.body.messages).eql([]);
+      should(empty.body.otherParticipant).eql(detail.body.otherParticipant);
+
+      await supertest(sails.hooks.http.app)
+        .get(`${conversationsUrl}/${recent.id}`)
+        .expect(401);
+      const forbidden = await supertest(sails.hooks.http.app)
+        .get(`${conversationsUrl}/${recent.id}`)
+        .set('Authorization', `Bearer ${senderToken}`)
+        .expect(403);
+      should(forbidden.body).not.have.property('otherParticipant');
+    });
+
+    it('uses the deleted-user fallback when the other membership still exists', async () => {
+      const deleted = await createEligibleUser({
+        mail: 'deleted-participant@test.com',
+        nickname: 'Deleted Participant',
+        avatarPath,
+      });
+      profileTestCaverIds.push(deleted.id);
+      const conversation = await MessageService.createConversation(
+        viewer.id,
+        deleted.id
+      );
+      manuallyCreatedConversationIds.push(conversation.id);
+      await TConversationArchive.create({
+        conversation: conversation.id,
+        caver: viewer.id,
+        archivedAt: new Date(),
+      });
+      // The test database retains this membership when the caver is deleted.
+      await TCaver.destroyOne(deleted.id);
+
+      const fallback = {
+        id: deleted.id,
+        nickname: 'Deleted User',
+        language: null,
+        groups: [],
+        avatarUrl: null,
+      };
+      const archived = await getConversation('/archived').expect(206);
+      const archivedConversation = archived.body.conversations.find(
+        ({ id }) => id === conversation.id
+      );
+      should(archivedConversation).have.property('otherParticipant', fallback);
+
+      const detail = await getConversation(`/${conversation.id}`).expect(206);
+      should(detail.body.otherParticipant).eql(fallback);
+    });
+
+    it('returns null when the other membership was removed', async () => {
+      await sails.sendNativeQuery(
+        'DELETE FROM j_participant WHERE id_conversation = $1 AND id_caver = $2',
+        [older.id, unspecified.id]
+      );
+      const detail = await getConversation(`/${older.id}`).expect(206);
+      should(detail.body).eql({ messages: [], otherParticipant: null });
     });
   });
 });

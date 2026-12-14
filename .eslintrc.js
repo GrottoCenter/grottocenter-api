@@ -103,6 +103,7 @@ module.exports = {
     TTimeSeriesQualityLog: 'readonly',
     TUnit: 'readonly',
     TJobBatch: 'readonly',
+    AvatarService: 'readonly',
     FileService: 'readonly',
     CSVImportQueueService: 'readonly',
     VDataQualityComputeEntrance: 'readonly',
