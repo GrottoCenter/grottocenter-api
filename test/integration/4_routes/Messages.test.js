@@ -611,21 +611,6 @@ describe('Messages features', () => {
 
       const ids = res.body.conversations.map((c) => c.id);
       should(ids).containEql(convoId);
-      const deleted = res.body.conversations.find((c) => c.id !== convoId);
-      const fallback = {
-        id: deleted.otherParticipant.id,
-        nickname: 'Deleted User',
-        language: null,
-        groups: [],
-        avatarUrl: null,
-      };
-      should(deleted.otherParticipant).eql(fallback);
-
-      const detail = await supertest(sails.hooks.http.app)
-        .get(`/api/v1/messages/conversations/${deleted.id}`)
-        .set('Authorization', `Bearer ${senderToken}`)
-        .expect(206);
-      should(detail.body.otherParticipant).eql(fallback);
     });
 
     it('should unarchive a conversation and remove the archive record', async () => {
@@ -812,6 +797,43 @@ describe('Messages features', () => {
         .set('Authorization', `Bearer ${senderToken}`)
         .expect(403);
       should(forbidden.body).not.have.property('otherParticipant');
+    });
+
+    it('uses the deleted-user fallback when the other membership still exists', async () => {
+      const deleted = await createEligibleUser({
+        mail: 'deleted-participant@test.com',
+        nickname: 'Deleted Participant',
+        avatarPath,
+      });
+      profileTestCaverIds.push(deleted.id);
+      const conversation = await MessageService.createConversation(
+        viewer.id,
+        deleted.id
+      );
+      manuallyCreatedConversationIds.push(conversation.id);
+      await TConversationArchive.create({
+        conversation: conversation.id,
+        caver: viewer.id,
+        archivedAt: new Date(),
+      });
+      // The test database retains this membership when the caver is deleted.
+      await TCaver.destroyOne(deleted.id);
+
+      const fallback = {
+        id: deleted.id,
+        nickname: 'Deleted User',
+        language: null,
+        groups: [],
+        avatarUrl: null,
+      };
+      const archived = await getConversation('/archived').expect(206);
+      const archivedConversation = archived.body.conversations.find(
+        ({ id }) => id === conversation.id
+      );
+      should(archivedConversation).have.property('otherParticipant', fallback);
+
+      const detail = await getConversation(`/${conversation.id}`).expect(206);
+      should(detail.body.otherParticipant).eql(fallback);
     });
 
     it('returns null when the other membership was removed', async () => {

@@ -10403,6 +10403,7 @@ paths:
                       $ref: '#/components/schemas/Message'
                   otherParticipant:
                     description: The other member’s profile summary, available even when the message page is empty. Null when there is no other membership.
+                    # In OpenAPI 3.0, nullable only affects a type in the same schema.
                     oneOf:
                       - $ref: '#/components/schemas/ConversationParticipant'
                       - type: object

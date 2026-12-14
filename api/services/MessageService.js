@@ -20,7 +20,7 @@ const formatConversationParticipant = (
   ...module.exports.formatParticipant({ id, nickname }),
   language,
   groups: groups.map((group) => ({ id: group.id, name: group.name })),
-  avatarUrl: avatarPath ? FileService.avatar.getUrl(avatarPath) : null,
+  avatarUrl: AvatarService.getUrl(avatarPath),
 });
 
 module.exports = {
@@ -272,6 +272,13 @@ module.exports = {
     return result.rows.length > 0 ? result.rows[0].id_caver : null;
   },
 
+  /**
+   * Get the profile summary of the other participant in a 1-on-1 conversation.
+   * @param {number} conversationId
+   * @param {number} caverId - The ID of the reader.
+   * @returns {Promise<object|null>} Null when no other membership remains.
+   * A missing caver record yields the "Deleted User" fallback.
+   */
   getOtherParticipant: async (conversationId, caverId) => {
     const id = await module.exports.getOtherParticipantId(
       conversationId,
