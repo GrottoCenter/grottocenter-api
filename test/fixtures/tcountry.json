@@ -1,5 +1,13 @@
 [
   {
+    "id": "00",
+    "iso3": "000",
+    "numeric": 0,
+    "latitude": 0,
+    "longitude": 0,
+    "nativeName": "-Undefined-"
+  },
+  {
     "id": "ES",
     "iso3": "ESP",
     "numeric": 724,
@@ -22,6 +30,14 @@
     "latitude": 55.378051,
     "longitude": -3.435973,
     "nativeName": "United Kingdom"
+  },
+  {
+    "id": "ME",
+    "iso3": "MNE",
+    "numeric": 499,
+    "latitude": 42.708678,
+    "longitude": 19.37439,
+    "nativeName": "Црна Гора"
   },
   {
     "id": "US",

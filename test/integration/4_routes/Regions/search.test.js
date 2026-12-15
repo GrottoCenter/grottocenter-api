@@ -1,107 +1,97 @@
 const supertest = require('supertest');
 const should = require('should');
-const AuthTokenService = require('../../AuthTokenService');
 
 describe('Region features', () => {
-  let userToken;
-
-  before(async () => {
-    userToken = await AuthTokenService.getRawBearerUserToken();
-  });
-
   describe('Search', () => {
-    it('should return empty results when no query provided', (done) => {
-      supertest(sails.hooks.http.app)
-        .post('/api/v1/regions/search/logical/or')
-        .send({})
-        .set('Authorization', userToken)
-        .set('Content-type', 'application/json')
-        .set('Accept', 'application/json')
-        .expect(200)
-        .end((err, res) => {
-          if (err) return done(err);
-          should(res.body.results).be.an.Array().with.length(0);
-          should(res.body.totalCount).equal(0);
-          should(res.body.totalPages).equal(0);
-          return done();
-        });
+    before(async () => {
+      const countries = await TCountry.find().select(['id']);
+      sails.services.regionsearchservice.loadCountryNames(
+        countries.map(({ id }) => id)
+      );
     });
 
-    it('should search regions by name', (done) => {
+    const search = (params) =>
       supertest(sails.hooks.http.app)
         .post('/api/v1/regions/search/logical/or')
-        .send({ query: 'FR' })
-        .set('Authorization', userToken)
-        .set('Content-type', 'application/json')
-        .set('Accept', 'application/json')
-        .expect(200)
-        .end((err, res) => {
-          if (err) return done(err);
-          should(res.body).have.property('results');
-          should(res.body).have.property('totalCount');
-          should(res.body).have.property('totalPages');
-          return done();
+        .send(params)
+        .expect(200);
+
+    const montenegro = { type: 'country', iso: 'ME', name: 'Црна Гора' };
+    const france = { type: 'country', iso: 'FR', name: 'France' };
+    const ain = { type: 'region', iso: 'FR-01', name: 'Ain' };
+
+    for (const query of [
+      'Montenegro',
+      'mOnTeNeGrO',
+      'tenegro',
+      montenegro.name,
+      'ME',
+    ]) {
+      it(`returns Montenegro by ISO or name for "${query}"`, async () => {
+        const { body } = await search({ query, limit: 1 });
+        should(body).eql({
+          results: [montenegro],
+          totalCount: 1,
+          totalPages: 1,
         });
+      });
+    }
+
+    for (const query of ['ain', 'FR-01']) {
+      it(`ranks the exact region match for "${query}" first`, async () => {
+        const { body } = await search({ query, limit: 1 });
+        should(body.results).eql([ain]);
+      });
+    }
+
+    it('returns a country only once when both names match', async () => {
+      const { body } = await search({ query: 'France' });
+      should(body).eql({ results: [france], totalCount: 1, totalPages: 1 });
     });
 
-    it('should apply limit parameter', (done) => {
-      supertest(sails.hooks.http.app)
-        .post('/api/v1/regions/search/logical/or')
-        .send({ query: 'a', limit: 5 })
-        .set('Authorization', userToken)
-        .set('Content-type', 'application/json')
-        .set('Accept', 'application/json')
-        .expect(200)
-        .end((err, res) => {
-          if (err) return done(err);
-          should(res.body.results.length).be.lessThanOrEqual(5);
-          return done();
-        });
+    it('keeps the sentinel searchable by code', async () => {
+      const { body } = await search({ query: '00' });
+      should(body.results).containEql({
+        type: 'country',
+        iso: '00',
+        name: '-Undefined-',
+      });
     });
 
-    it('should cap limit at 100', (done) => {
-      supertest(sails.hooks.http.app)
-        .post('/api/v1/regions/search/logical/or')
-        .send({ query: 'a', limit: 200 })
-        .set('Authorization', userToken)
-        .set('Content-type', 'application/json')
-        .set('Accept', 'application/json')
-        .expect(200)
-        .end((err, res) => {
-          if (err) return done(err);
-          should(res.body.results.length).be.lessThanOrEqual(100);
-          return done();
-        });
+    it('returns no matches for an unknown name', async () => {
+      const { body } = await search({ query: 'unknown-country-or-region' });
+      should(body).eql({ results: [], totalCount: 0, totalPages: 0 });
     });
 
-    it('should apply offset parameter', (done) => {
-      supertest(sails.hooks.http.app)
-        .post('/api/v1/regions/search/logical/or')
-        .send({ query: 'a', offset: 5 })
-        .set('Authorization', userToken)
-        .set('Content-type', 'application/json')
-        .set('Accept', 'application/json')
-        .expect(200)
-        .end((err, res) => {
-          if (err) return done(err);
-          should(res.body).have.property('results');
-          return done();
+    it('applies one stable limit and offset across countries and regions', async () => {
+      const pages = [[france], [ain], []];
+      const responses = await Promise.all(
+        pages.map((_, offset) => search({ query: 'fr', limit: 1, offset }))
+      );
+      responses.forEach(({ body }, offset) => {
+        should(body).eql({
+          results: pages[offset],
+          totalCount: 2,
+          totalPages: 2,
         });
+      });
     });
 
-    it('should sanitize query to prevent SQL injection', (done) => {
-      supertest(sails.hooks.http.app)
+    it('returns an empty result without a query', async () => {
+      const { body } = await search({});
+      should(body).eql({ results: [], totalCount: 0, totalPages: 0 });
+    });
+
+    it('returns no matches for a query containing only LIKE wildcards', async () => {
+      const { body } = await search({ query: '%_' });
+      should(body).eql({ results: [], totalCount: 0, totalPages: 0 });
+    });
+
+    it('rejects a non-string query', async () => {
+      await supertest(sails.hooks.http.app)
         .post('/api/v1/regions/search/logical/or')
-        .send({ query: "FR'; DROP TABLE t_country; --" })
-        .set('Authorization', userToken)
-        .set('Content-type', 'application/json')
-        .set('Accept', 'application/json')
-        .expect(200)
-        .end((err, res) => {
-          if (err) return done(err);
-          should(res.body).have.property('results');
-          return done();
-        });
+        .send({ query: ['ME'] })
+        .expect(400);
     });
   });
 });

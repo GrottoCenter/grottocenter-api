@@ -1,65 +1,29 @@
 const ControllerService = require('../../../services/ControllerService');
-const CommonService = require('../../../services/CommonService');
+const RegionSearchService = require('../../../services/RegionSearchService');
 
 module.exports = async (req, res) => {
-  const query = req.param('query', null);
-  const limit = Math.min(parseInt(req.param('limit', 10), 10), 100);
-  const offset = Math.max(parseInt(req.param('offset', 0), 10), 0);
-  let results = [];
-  let totalCount = 0;
-
-  if (query) {
-    const fmtQuery = `%${query.replace(/_|%/g, '')}%`;
-
-    const [isoRegions, countries, isoRegionsCount, countriesCount] =
-      await Promise.all([
-        CommonService.query(
-          'SELECT * FROM t_iso3166_2 WHERE name ILIKE $1 OR iso ILIKE $1 LIMIT $2 OFFSET $3',
-          [fmtQuery, limit, offset]
-        ),
-        CommonService.query(
-          'SELECT * FROM t_country WHERE native_name ILIKE $1 OR iso ILIKE $1 LIMIT $2 OFFSET $3',
-          [fmtQuery, limit, offset]
-        ),
-        CommonService.query(
-          'SELECT COUNT(*) FROM t_iso3166_2 WHERE name ILIKE $1 OR iso ILIKE $1',
-          [fmtQuery]
-        ),
-        CommonService.query(
-          'SELECT COUNT(*) FROM t_country WHERE native_name ILIKE $1 OR iso ILIKE $1',
-          [fmtQuery]
-        ),
-      ]);
-
-    totalCount =
-      parseInt(isoRegionsCount.rows[0].count, 10) +
-      parseInt(countriesCount.rows[0].count, 10);
-
-    results = [
-      ...isoRegions.rows.map((e) => ({
-        type: 'region',
-        iso: e.iso,
-        name: e.name,
-      })),
-      ...countries.rows.map((e) => ({
-        type: 'country',
-        iso: e.iso,
-        name: e.native_name,
-      })),
-    ];
+  const query = req.param('query') ?? '';
+  if (typeof query !== 'string') {
+    return res.badRequest('Search query must be a string');
   }
 
-  const totalPages = Math.ceil(totalCount / limit);
-
+  const requestedLimit = parseInt(req.param('limit', 10), 10);
+  const limit = Number.isNaN(requestedLimit)
+    ? 10
+    : Math.min(Math.max(requestedLimit, 1), 100);
+  const offset = Math.min(
+    Math.max(parseInt(req.param('offset', 0), 10) || 0, 0),
+    Number.MAX_SAFE_INTEGER
+  );
   const params = {
     controllerMethod: 'TRegionController.findByName',
-    searchedItem: `Region with name ${req.params.name}`,
+    searchedItem: `Country or region matching ${query}`,
   };
-  return ControllerService.treat(
-    req,
-    null,
-    { results, totalCount, totalPages },
-    params,
-    res
-  );
+
+  try {
+    const result = await RegionSearchService.search(query, { limit, offset });
+    return ControllerService.treat(req, null, result, params, res);
+  } catch (error) {
+    return res.serverError(error);
+  }
 };
