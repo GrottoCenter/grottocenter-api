@@ -5,7 +5,7 @@ const AuthTokenService = require('../../AuthTokenService');
 const json = (req) =>
   req.set('Content-type', 'application/json').set('Accept', 'application/json');
 
-// #1961: descriptions, names, observations and documents of a point.
+// #1961: description, names, observations and documents of a point.
 describe('Point related resources', () => {
   let userToken;
   let point;
@@ -32,9 +32,10 @@ describe('Point related resources', () => {
   });
 
   describe('POST /api/v1/descriptions', () => {
+    // A point has a single description of its own (t_point.description).
     ['pointId', 'point'].forEach((param) => {
-      it(`creates a description of a point with ${param}`, async () => {
-        const res = await json(
+      it(`refuses a point given as ${param}, and creates nothing`, async () => {
+        await json(
           supertest(sails.hooks.http.app)
             .post('/api/v1/descriptions')
             .set('Authorization', userToken)
@@ -44,36 +45,17 @@ describe('Point related resources', () => {
               language: 'fra',
               [param]: point.id,
             })
-        ).expect(200);
-        const stored = await TDescription.findOne({ id: res.body.id });
-        should(stored).have.property('point', point.id);
+        ).expect(400);
+        should(await TDescription.count({ point: point.id })).equal(0);
       });
-    });
-
-    it('returns 400 for a deleted point', async () => {
-      const deleted = await TPoint.create({
-        label: 'Deleted related point',
-        author: 1,
-        underground: true,
-        isDeleted: true,
-      }).fetch();
-      await json(
-        supertest(sails.hooks.http.app)
-          .post('/api/v1/descriptions')
-          .set('Authorization', userToken)
-          .send({
-            title: 'T',
-            body: 'B',
-            language: 'fra',
-            pointId: deleted.id,
-          })
-      ).expect(400);
-      await TPoint.destroy({ id: deleted.id });
     });
   });
 
   describe('GET /api/v1/points/:id', () => {
-    it('includes the descriptions, names and latest observations', async () => {
+    it('includes the description, names and latest observations', async () => {
+      await TPoint.updateOne({ id: point.id }).set({
+        description: 'Siphon terminal',
+      });
       await TName.create({
         author: 1,
         name: 'Other name',
@@ -107,11 +89,8 @@ describe('Point related resources', () => {
       const res = await json(
         supertest(sails.hooks.http.app).get(`/api/v1/points/${point.id}`)
       ).expect(200);
-      should(res.body.descriptionCount).equal(2);
-      should(res.body.descriptions.map((d) => d.title)).containDeep([
-        'By pointId',
-        'By point',
-      ]);
+      should(res.body.description).equal('Siphon terminal');
+      should(res.body).not.have.properties('descriptions', 'descriptionCount');
       should(res.body.names.map((n) => n.name)).deepEqual(['Other name']);
       should(res.body.observationCount).equal(3);
       should(res.body.observations.map((o) => o.id)).deepEqual([

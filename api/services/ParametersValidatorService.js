@@ -12,7 +12,6 @@ async function checkOneOfEntityExist(req, res, possibleEntities) {
     document: TDocument,
     massif: TMassif,
     point: TPoint,
-    pointId: TPoint,
     grotto: TGrotto,
   };
 

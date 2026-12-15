@@ -103,6 +103,14 @@ module.exports = {
       maxLength: 10,
     },
 
+    // The single free-text description of the point, without a title, edited
+    // with the point; null when there is none.
+    description: {
+      type: 'string',
+      allowNull: true,
+      columnName: 'description',
+    },
+
     // true underground, false at the surface, null when not classified yet:
     // points created before #1961 are not inferred from their cave or their
     // coordinates.

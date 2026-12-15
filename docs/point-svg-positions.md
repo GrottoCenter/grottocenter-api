@@ -95,9 +95,9 @@ A permanent delete never deletes scientific or historical records: while an
 observation (soft-deleted or not), a rigging or a history references the
 point, it answers 409 `E_POINT_HAS_DEPENDENCIES` with their ids and writes
 nothing. Otherwise, in one transaction: the positions are removed, the attached
-documents are detached (`id_point = NULL`), the descriptions and names are
-removed with the notifications about the descriptions, and the point is
-deleted. Their `h_` history rows are kept, as for a cave
+documents are detached (`id_point = NULL`), the names (and any `t_description`
+row that still references the point) are removed with their notifications, and
+the point is deleted. Their `h_` history rows are kept, as for a cave
 (`sql/9_51_2026_12_07_point_administrative_area.sql` drops the history foreign
 keys to `t_point` for that).
 
@@ -191,10 +191,14 @@ representative devices before adding one, or server-side aggregates.
 Association summaries (`entrance` / `network`) wait for #1978; `caveId` is not
 part of the map payloads.
 
-## Descriptions, names and observations
+## Description, names and observations
 
-`POST /api/v1/descriptions` accepts `pointId` (or `point`). `GET /points/:id`
-returns the 20 most relevant descriptions with `descriptionCount`, the names,
-and the 20 latest observations (`id`, `observationDate`, `observationTypeCode`,
+A point has one optional free-text `description`, without a title, stored in
+`t_point.description` (`sql/9_53_2026_12_15_point_description.sql`). It is
+set with `POST /points` and changed with `PATCH /points/:id`, like the label:
+it is trimmed, a blank value or `null` clears it, and it holds at most 10 000
+characters. Points do not take `t_description` rows: `POST /api/v1/descriptions`
+does not accept a point. `GET /points/:id` returns the `description`, the
+names, and the 20 latest observations (`id`, `observationDate`, `observationTypeCode`,
 `dateInscription`) with `observationCount`. `GET /points/:id/documents` pages
 the attached documents.

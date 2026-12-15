@@ -12,6 +12,7 @@ const escapeLike = require('../utils/escapeLike');
 const POSITION_DOCUMENT_TYPE_IDS = [13, 14, 19];
 
 const LABEL_MAX_LENGTH = 200;
+const DESCRIPTION_MAX_LENGTH = 10000;
 
 // Positions included in a point's details; the complete collection is served
 // by GET /api/v1/points/:id/positions.
@@ -19,6 +20,7 @@ const POSITIONS_SUMMARY_SIZE = 20;
 
 const UPDATABLE_FIELDS = [
   'label',
+  'description',
   'caveId',
   'underground',
   'latitude',
@@ -29,8 +31,7 @@ const UPDATABLE_FIELDS = [
 // rather than ignored, so that a client still sending them finds out.
 const LEGACY_POSITION_FIELDS = ['referenceDocumentId', 'x', 'y'];
 
-// Descriptions and observations included in a point's details.
-const DESCRIPTIONS_SUMMARY_SIZE = 20;
+// Observations included in a point's details.
 const OBSERVATIONS_SUMMARY_SIZE = 20;
 
 // The administrative area of a point, cleared when its coordinates change
@@ -101,6 +102,22 @@ const validateLabel = (label) => {
 };
 
 /**
+ * Validate the description of a point: null, or a string of at most
+ * DESCRIPTION_MAX_LENGTH characters once trimmed.
+ * @returns {string|null} an error message, or null when valid
+ */
+const validateDescription = (description) => {
+  if (description === null) return null;
+  if (typeof description !== 'string') {
+    return 'description must be a string or null.';
+  }
+  if (description.trim().length > DESCRIPTION_MAX_LENGTH) {
+    return `The point description must not exceed ${DESCRIPTION_MAX_LENGTH} characters.`;
+  }
+  return null;
+};
+
+/**
  * Validate the cave of a point: null, or the id of an existing cave.
  * @param {*} caveId
  * @param {Object} [db] - the transaction connection to read the cave on
@@ -155,6 +172,7 @@ const validateResultingLocation = ({ underground, latitude, longitude }) => {
 module.exports = {
   POSITION_DOCUMENT_TYPE_IDS,
   LABEL_MAX_LENGTH,
+  DESCRIPTION_MAX_LENGTH,
   POSITIONS_SUMMARY_SIZE,
 
   /**
@@ -182,8 +200,8 @@ module.exports = {
    * validated: a complete pair of coordinates or none, and coordinates for a
    * surface point.
    *
-   * @param {Object} params - { label, caveId, underground, latitude, longitude }
-   *   plus any legacy position field the client sent
+   * @param {Object} params - { label, description, caveId, underground,
+   *   latitude, longitude } plus any legacy position field the client sent
    * @param {Object} [currentPoint] - the stored point, for a partial update
    * @param {Object} [db] - the transaction connection the caller holds, if
    *   any: every lookup then runs on it rather than waiting for another
@@ -192,7 +210,8 @@ module.exports = {
    */
   validatePointInput: async (params, currentPoint = null, db = null) => {
     const isUpdate = currentPoint !== null;
-    const { label, caveId, underground, latitude, longitude } = params;
+    const { label, description, caveId, underground, latitude, longitude } =
+      params;
 
     const legacyField = LEGACY_POSITION_FIELDS.find(
       (field) => params[field] !== undefined
@@ -217,6 +236,14 @@ module.exports = {
       const labelError = validateLabel(label);
       if (labelError) return { error: labelError };
       data.label = label.trim();
+    }
+
+    // Optional on creation too. A blank description is stored as null.
+    if (description !== undefined) {
+      const descriptionError = validateDescription(description);
+      if (descriptionError) return { error: descriptionError };
+      data.description =
+        description === null || !description.trim() ? null : description.trim();
     }
 
     if (caveId !== undefined) {
@@ -541,13 +568,10 @@ module.exports = {
       .populate('reviewer');
     if (!point) return null;
 
-    const liveDescriptions = { point: pointId, isDeleted: false };
     const liveObservations = { point: pointId, isDeleted: false };
     const [
       { positions, total },
       documents,
-      descriptions,
-      descriptionCount,
       names,
       observations,
       observationCount,
@@ -560,12 +584,6 @@ module.exports = {
         .populate('type')
         .populate('descriptions')
         .populate('files', { where: { isValidated: true } }),
-      TDescription.find(liveDescriptions)
-        .sort([{ relevance: 'DESC' }, { id: 'ASC' }])
-        .limit(DESCRIPTIONS_SUMMARY_SIZE)
-        .populate('author')
-        .populate('reviewer'),
-      TDescription.count(liveDescriptions),
       TName.find({ point: pointId, isDeleted: false }).sort('id ASC'),
       TObservation.find({
         where: liveObservations,
@@ -584,8 +602,6 @@ module.exports = {
     point.positions = positions;
     point.positionCount = total;
     point.documents = await DocumentService.setValidationStatuses(documents);
-    point.descriptions = descriptions;
-    point.descriptionCount = descriptionCount;
     point.names = names;
     point.observations = observations;
     point.observationCount = observationCount;

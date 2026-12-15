@@ -327,7 +327,6 @@ describe('Point lifecycle', () => {
       ).expect(200);
       should(res.body).match({
         positionCount: 0,
-        descriptionCount: 0,
         documents: [],
       });
 

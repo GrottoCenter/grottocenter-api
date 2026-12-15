@@ -114,12 +114,30 @@ describe('Point features', () => {
         underground: true,
         latitude: null,
         longitude: null,
+        description: null,
         positions: [],
         positionCount: 0,
         documents: [],
         isDeleted: false,
       });
       should(res.body.author).have.property('nickname', 'User1');
+    });
+
+    it('creates a point with a trimmed description', async () => {
+      const res = await json(
+        supertest(sails.hooks.http.app)
+          .post('/api/v1/points')
+          .set('Authorization', userToken)
+          .send({
+            label: 'Described',
+            underground: true,
+            description: '  Vasque au pied du puits  ',
+          })
+      ).expect(200);
+      createdPointIds.push(res.body.id);
+      should(res.body.description).equal('Vasque au pied du puits');
+      const stored = await TPoint.findOne({ id: res.body.id });
+      should(stored.description).equal('Vasque au pied du puits');
     });
 
     it('creates a surface point at latitude 0 and longitude 0', async () => {
@@ -396,6 +414,55 @@ describe('Point features', () => {
           .send({ label: 'Moved label' })
       ).expect(200);
       should(res.body.positionCount).equal(1);
+    });
+
+    describe('description', () => {
+      const patch = (pointId, body) =>
+        json(
+          supertest(sails.hooks.http.app)
+            .patch(`/api/v1/points/${pointId}`)
+            .set('Authorization', userToken)
+            .send(body)
+        );
+
+      it('sets the description alone and keeps the other fields', async () => {
+        const point = await createPoint({ label: 'Keep me' });
+        const res = await patch(point.id, {
+          description: 'Laisse de crue',
+        }).expect(200);
+        should(res.body).match({
+          label: 'Keep me',
+          description: 'Laisse de crue',
+        });
+      });
+
+      it('keeps the description when it is omitted', async () => {
+        const point = await createPoint({ description: 'Kept' });
+        const res = await patch(point.id, { label: 'Other' }).expect(200);
+        should(res.body.description).equal('Kept');
+      });
+
+      [null, '   '].forEach((value) => {
+        it(`clears the description with ${JSON.stringify(value)}`, async () => {
+          const point = await createPoint({ description: 'To clear' });
+          const res = await patch(point.id, { description: value }).expect(200);
+          should(res.body.description).be.null();
+          const stored = await TPoint.findOne({ id: point.id });
+          should(stored.description).be.null();
+        });
+      });
+
+      it('returns 400 for a description over the length limit', async () => {
+        const point = await createPoint();
+        await patch(point.id, { description: 'x'.repeat(10001) }).expect(400);
+        const stored = await TPoint.findOne({ id: point.id });
+        should(stored.description).be.null();
+      });
+
+      it('returns 400 for a description that is not a string', async () => {
+        const point = await createPoint();
+        await patch(point.id, { description: 42 }).expect(400);
+      });
     });
 
     it('is not routed as PUT any more', async () => {

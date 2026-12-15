@@ -1072,14 +1072,13 @@ const c = {
   // PointService.getPopulatedPoint()
   toPoint: (source) => ({
     ...c.toSimplePoint(source),
+    // The single description of the point, edited with the point.
+    description: source.description ?? null,
     positions: toList('positions', source, c.toPointPosition, {
       filterDeleted: false,
     }),
     positionCount: source.positionCount ?? 0,
     documents: toList('documents', source, c.toSimpleDocument),
-    // The most relevant descriptions; descriptionCount counts them all.
-    descriptions: toList('descriptions', source, c.toSimpleDescription),
-    descriptionCount: source.descriptionCount ?? 0,
     names: toList('names', source, c.toName),
     // The latest observations; observationCount counts them all.
     observations: toList('observations', source, c.toPointObservation),

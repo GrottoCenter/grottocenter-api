@@ -46,15 +46,13 @@ module.exports = async (req, res) => {
         )
       );
     }
-    // What the response describes is what the delete left: positions,
-    // descriptions and names removed, documents detached.
+    // What the response describes is what the delete left: positions and
+    // names removed, documents detached.
     Object.assign(deletedPoint, {
       isDeleted: true,
       positions: [],
       positionCount: 0,
       documents: [],
-      descriptions: [],
-      descriptionCount: 0,
       names: [],
     });
   } else {

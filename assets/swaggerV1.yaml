@@ -1988,13 +1988,6 @@ paths:
           in: query
           schema:
             type: string
-        - name: pointId
-          in: query
-          description: >-
-            Id of the non-deleted point the description is about (also
-            accepted as `point`).
-          schema:
-            type: string
       responses:
         '200':
           description: Successful operation
@@ -15424,6 +15417,13 @@ components:
             label:
               type: string
               maxLength: 200
+            description:
+              type: string
+              nullable: true
+              maxLength: 10000
+              description: >-
+                The single free-text description of the point, without a
+                title. Trimmed; blank or `null` clears it.
             caveId:
               type: integer
               nullable: true
@@ -15438,6 +15438,13 @@ components:
             label:
               type: string
               maxLength: 200
+            description:
+              type: string
+              nullable: true
+              maxLength: 10000
+              description: >-
+                The single free-text description of the point, without a
+                title. Trimmed; blank or `null` clears it.
             caveId:
               type: integer
               nullable: true
@@ -15664,6 +15671,12 @@ components:
         - $ref: '#/components/schemas/SimplePoint'
         - type: object
           properties:
+            description:
+              type: string
+              nullable: true
+              description: >-
+                The single description of the point, or `null`. Set with
+                `POST /points` or `PATCH /points/{id}`.
             positions:
               type: array
               maxItems: 20
@@ -15682,17 +15695,6 @@ components:
                 `GET /points/{id}/documents` pages them.
               items:
                 $ref: '#/components/schemas/PointReferencedDocument'
-            descriptions:
-              type: array
-              maxItems: 20
-              description: >-
-                The 20 most relevant non-deleted descriptions. Create one with
-                `POST /descriptions` and `pointId`.
-              items:
-                $ref: '#/components/schemas/Description'
-            descriptionCount:
-              type: integer
-              description: Number of non-deleted descriptions.
             names:
               type: array
               description: The non-deleted names of the point.
