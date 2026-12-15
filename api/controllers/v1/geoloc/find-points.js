@@ -4,8 +4,9 @@ const PointService = require('../../../services/PointService');
 
 const CACHE_CONTROL = 'public, max-age=60';
 
-// The markers of the non-deleted points of a viewport. The viewport area is
-// capped as for GET /geoloc/entrances, so that the response is complete
+// The markers of the non-deleted points of a viewport, as a JSON array like
+// the other map layers (the front tile cache iterates it). The viewport area
+// is capped as for GET /geoloc/entrances, so that the response is complete
 // rather than truncated: a larger one is refused.
 module.exports = async (req, res) => {
   const { southWestBound, northEastBound, errorMessage } =
@@ -30,7 +31,7 @@ module.exports = async (req, res) => {
       underground.value
     );
     res.set('Cache-Control', CACHE_CONTROL);
-    return res.ok({ points: markers });
+    return res.ok(markers);
   } catch (e) {
     return ErrorService.getDefaultErrorHandler(res)(e);
   }

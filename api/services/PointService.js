@@ -1096,14 +1096,18 @@ module.exports = {
   },
 
   /**
-   * Lightweight markers of the points of a viewport, by point id.
+   * Lightweight markers of the points of a viewport, by point id. Each
+   * marker carries the stored locality of the point (city, region, country
+   * code), as the entrance markers do, so that its popup shows it at once.
    *
-   * @returns {Promise<Object[]>} { id, label, latitude, longitude, underground }
+   * @returns {Promise<Object[]>}
+   *   { id, label, latitude, longitude, underground, city, region, country }
    */
   getPointsMarkers: async (bounds, underground) => {
     const { sql, values } = module.exports.mapConditions(bounds, underground);
     const result = await CommonService.query(
-      `SELECT p.id, p.label, p.latitude, p.longitude, p.is_underground
+      `SELECT p.id, p.label, p.latitude, p.longitude, p.is_underground,
+         p.city, p.region, p.id_country
        FROM t_point AS p WHERE ${sql} ORDER BY p.id ASC`,
       values
     );
@@ -1113,6 +1117,9 @@ module.exports = {
       latitude: Number(row.latitude),
       longitude: Number(row.longitude),
       underground: row.is_underground,
+      city: row.city,
+      region: row.region,
+      country: row.id_country,
     }));
   },
 };

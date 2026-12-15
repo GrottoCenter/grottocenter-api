@@ -174,10 +174,10 @@ values, as for entrances. `iso3166` is the most precise ISO 3166-2 code known.
 
 ## Map
 
-| Route                                  | Returns                                                         |
-| -------------------------------------- | --------------------------------------------------------------- |
-| `GET /api/v1/geoloc/pointsCoordinates` | `[longitude, latitude, underground]` per point, for clustering  |
-| `GET /api/v1/geoloc/points`            | `{ points: [{ id, label, latitude, longitude, underground }] }` |
+| Route                                  | Returns                                                                    |
+| -------------------------------------- | -------------------------------------------------------------------------- |
+| `GET /api/v1/geoloc/pointsCoordinates` | `[longitude, latitude, underground]` per point, for clustering             |
+| `GET /api/v1/geoloc/points`            | `[{ id, label, latitude, longitude, underground, city, region, country }]` |
 
 Both take the four bounds and the optional `underground` filter, and share
 the same SQL predicate (`PointService.mapConditions`): non-deleted points with

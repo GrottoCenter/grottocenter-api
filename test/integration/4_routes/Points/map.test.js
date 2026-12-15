@@ -26,6 +26,11 @@ describe('Point map', () => {
       underground: false,
       latitude: '-60',
       longitude: '-140',
+      // A stored locality, as the enrichment queue leaves it.
+      country: 'FR',
+      region: 'Map region',
+      county: 'Map county',
+      city: 'Map city',
     });
     underground = await createPoint({
       label: 'Map underground',
@@ -139,15 +144,21 @@ describe('Point map', () => {
         supertest(sails.hooks.http.app).get(`/api/v1/geoloc/points?${params}`)
       );
 
-    it('returns the markers of the eligible points, without the point resources', async () => {
+    it('returns the markers of the eligible points as a bare array, with their locality', async () => {
       const res = await get(box).expect(200);
-      should(res.body.points).deepEqual([
+      // A bare array, like the other map layers: the front tile cache
+      // iterates the response itself.
+      should(res.body).be.an.Array();
+      should(res.body).deepEqual([
         {
           id: surface.id,
           label: 'Map surface',
           latitude: -60,
           longitude: -140,
           underground: false,
+          city: 'Map city',
+          region: 'Map region',
+          country: 'FR',
         },
         {
           id: underground.id,
@@ -155,6 +166,9 @@ describe('Point map', () => {
           latitude: -60.1,
           longitude: -140.1,
           underground: true,
+          city: null,
+          region: null,
+          country: null,
         },
         {
           id: legacy.id,
@@ -162,14 +176,55 @@ describe('Point map', () => {
           latitude: -60.2,
           longitude: -140.2,
           underground: null,
+          city: null,
+          region: null,
+          country: null,
         },
       ]);
       should(res.headers['cache-control']).equal('public, max-age=60');
     });
 
+    it('returns [] for a viewport without points', async () => {
+      const res = await get(
+        'sw_lat=-70.5&sw_lng=-140.5&ne_lat=-69.5&ne_lng=-139.5'
+      ).expect(200);
+      should(res.body).deepEqual([]);
+    });
+
+    it('matches the response schema documented in Swagger', async () => {
+      // eslint-disable-next-line global-require
+      const fs = require('fs');
+      // eslint-disable-next-line global-require
+      const path = require('path');
+      // eslint-disable-next-line global-require
+      const yaml = require('js-yaml');
+      // eslint-disable-next-line global-require
+      const Ajv = require('ajv');
+      const spec = yaml.load(
+        fs.readFileSync(
+          path.join(__dirname, '../../../../assets/swaggerV1.yaml'),
+          'utf8'
+        )
+      );
+      const { schema } =
+        spec.paths['/geoloc/points'].get.responses['200'].content[
+          'application/json'
+        ];
+      const markerSchema = spec.components.schemas.PointMapMarker;
+      const validate = new Ajv({ strict: false }).compile({
+        ...schema,
+        items: markerSchema,
+      });
+
+      const res = await get(box).expect(200);
+      should(validate(res.body)).be.true(JSON.stringify(validate.errors));
+      // The former { points: [...] } envelope is refused.
+      should(validate({ points: res.body })).be.false();
+    });
+
     it('applies the same classification filter as the coordinates', async () => {
       const res = await get(`${box}&underground=1`).expect(200);
-      should(res.body.points.map((p) => p.id)).deepEqual([underground.id]);
+      should(res.body.map((p) => p.id)).deepEqual([underground.id]);
     });
 
     it('refuses a viewport over the area cap rather than truncating it', async () => {

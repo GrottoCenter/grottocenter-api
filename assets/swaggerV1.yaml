@@ -8559,7 +8559,10 @@ paths:
         Lightweight markers of the non-deleted points with complete
         coordinates inside the viewport, sorted by point id, with the same
         eligibility and classification filter as `/geoloc/pointsCoordinates`.
-        Descriptions, documents and observations are not included: open
+        Each marker carries the stored locality of the point (`city`,
+        `region`, `country`), `null` when unknown. The response is a bare
+        array, like the other map layers. Descriptions, documents and
+        observations are not included: open
         `GET /points/{id}` from a marker. The viewport is limited to 35 000 km²
         of surface area; a larger one is refused with 400
         `BBOX_AREA_EXCEEDED` rather than truncated. Cacheable for 60 seconds.
@@ -8580,12 +8583,12 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  points:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/PointMapMarker'
+                type: array
+                description: >-
+                  The markers, as a bare array like the other map layers;
+                  `[]` for an empty viewport.
+                items:
+                  $ref: '#/components/schemas/PointMapMarker'
         '400':
           description: >-
             Missing, non-numeric or out-of-range bounds, an invalid
@@ -15541,6 +15544,31 @@ components:
           type: boolean
           nullable: true
           description: '`null` for a point not classified yet.'
+        city:
+          type: string
+          nullable: true
+          description: >-
+            The stored municipality of the point; `null` until the point's
+            coordinates are geocoded.
+        region:
+          type: string
+          nullable: true
+          description: The stored region of the point, or `null`.
+        country:
+          type: string
+          nullable: true
+          description: >-
+            The ISO 3166-1 alpha-2 code of the stored country of the point,
+            or `null`.
+      required:
+        - id
+        - label
+        - latitude
+        - longitude
+        - underground
+        - city
+        - region
+        - country
 
     PointPosition:
       type: object
