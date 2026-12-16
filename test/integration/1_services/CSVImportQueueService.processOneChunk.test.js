@@ -49,6 +49,8 @@ describe('CSVImportQueueService - processOneChunk (DB integration)', () => {
           'w3geo:longitude': '3.2',
           'rdfs:label/dc:language': 'eng',
           'rdfs:label': 'Chunk Test Entrance',
+          'karstlink:length': '35',
+          'karstlink:verticalExtend': '25',
         },
       ]);
       result = await CSVImportQueueService.processOneChunk(job);
@@ -91,9 +93,9 @@ describe('CSVImportQueueService - processOneChunk (DB integration)', () => {
       should(Number(entrance.longitude)).equal(3.2);
     });
 
-    it('should have created a cave in the database', async () => {
+    it('should persist the cave length and depth', async () => {
       const cave = await TCave.findOne({ id: createdCaveId });
-      should(cave).not.be.null();
+      should(cave).have.properties({ caveLength: 35, depth: 25 });
     });
 
     it('should call CoordinatesSnapshotService.invalidate()', () => {
