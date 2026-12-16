@@ -51,6 +51,19 @@ describe('EntranceCSVImportService', () => {
       should(result.depth).equal(50);
     });
 
+    [
+      { description: 'missing', rawData: {} },
+      { description: 'empty', rawData: { 'karstlink:length': '' } },
+    ].forEach(({ description, rawData }) => {
+      it(`should leave cave length undefined when karstlink:length is ${description}`, () => {
+        const result = EntranceCSVImportService.getConvertedCaveFromCsv(
+          rawData,
+          1
+        );
+        should(result.caveLength).be.undefined();
+      });
+    });
+
     it('should calculate depth from above and below entrance', () => {
       const rawData = {
         'w3geo:latitude': 45.5,
