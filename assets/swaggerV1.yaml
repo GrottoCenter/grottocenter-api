@@ -4256,13 +4256,21 @@ paths:
     post:
       tags:
         - regions
-      summary: Search the regions
+      summary: Search countries and regions
       security: []
-      description: Get a region according to the parameters given, applying a logical OR. The search is case insensitive and autocompleted (i.e. it search for the parameters being contained in the actual field).
+      description: >-
+        Find countries by ISO code, native name, or English display name, and regions
+        by ISO code or name. Matching is case-insensitive and accepts substrings.
+        Exact matches come first, with ties ordered by type and ISO code.
+        Pagination applies to the combined results. Country results display their native names.
+        Historical codes that resolve to a different region in CLDR are searchable by
+        their stored name and code.
+        Send search fields as query parameters or in a JSON body. When a field is
+        present in both, the body value takes precedence.
       parameters:
         - name: query
           in: query
-          description: Search query for region name or ISO code (case insensitive)
+          description: Search text for country or region names and ISO codes
           required: false
           schema:
             type: string
@@ -4283,6 +4291,23 @@ paths:
             type: integer
             minimum: 0
             default: 0
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                query:
+                  type: string
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 100
+                  default: 10
+                offset:
+                  type: integer
+                  minimum: 0
+                  default: 0
       responses:
         '200':
           description: Successful operation
@@ -4303,12 +4328,18 @@ paths:
                           type: string
                         name:
                           type: string
+                          description: Native country name or region name
+                          nullable: true
                   totalCount:
                     type: integer
                     description: Total number of matching results
                   totalPages:
                     type: integer
                     description: Total number of pages based on limit
+        '400':
+          description: Search text must be a string
+        '500':
+          description: Internal server error
 
   '/countries/{countryId}/regions/{regionId}':
     get:

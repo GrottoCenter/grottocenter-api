@@ -1,5 +1,29 @@
 [
   {
+    "id": "00",
+    "iso3": "000",
+    "numeric": 0,
+    "latitude": 0,
+    "longitude": 0,
+    "nativeName": "-Undefined-"
+  },
+  {
+    "id": "AN",
+    "iso3": "ANT",
+    "numeric": 530,
+    "latitude": 12.25,
+    "longitude": -68.75,
+    "nativeName": "Netherlands Antilles"
+  },
+  {
+    "id": "CW",
+    "iso3": "CUW",
+    "numeric": 531,
+    "latitude": 12.16957,
+    "longitude": -68.99002,
+    "nativeName": "Curaçao"
+  },
+  {
     "id": "ES",
     "iso3": "ESP",
     "numeric": 724,
@@ -22,6 +46,14 @@
     "latitude": 55.378051,
     "longitude": -3.435973,
     "nativeName": "United Kingdom"
+  },
+  {
+    "id": "ME",
+    "iso3": "MNE",
+    "numeric": 499,
+    "latitude": 42.708678,
+    "longitude": 19.37439,
+    "nativeName": "Црна Гора"
   },
   {
     "id": "US",

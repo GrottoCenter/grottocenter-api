@@ -78,8 +78,11 @@ module.exports.bootstrap = async function (done) {
   // Blocking: load token blacklist cache before accepting requests
   await sails.services.blacklistservice.loadCache();
 
-  // Blocking: load country resolver cache before accepting requests
-  await sails.services.countryresolverservice.loadCache();
+  // Load the country reference codes once for geographic resolution and search.
+  const countries = await TCountry.find().select(['id']);
+  const countryCodes = countries.map(({ id }) => id);
+  await sails.services.countryresolverservice.loadCache(countryCodes);
+  sails.services.regionsearchservice.loadCountryNames(countryCodes);
 
   // Blocking: start enrichment queue before accepting requests
   try {

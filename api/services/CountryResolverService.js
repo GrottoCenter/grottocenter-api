@@ -16,9 +16,11 @@ module.exports = {
    * Load all ISO codes from t_country into an in-memory Set.
    * Called once at application startup from bootstrap.js.
    */
-  async loadCache() {
-    const countries = await TCountry.find().select(['id']);
-    this.countryCache = new Set(countries.map((c) => c.id));
+  async loadCache(countryCodes) {
+    const codes =
+      countryCodes ??
+      (await TCountry.find().select(['id'])).map(({ id }) => id);
+    this.countryCache = new Set(codes);
     sails.log.info(
       `CountryResolverService: loaded ${this.countryCache.size} country codes into cache`
     );
