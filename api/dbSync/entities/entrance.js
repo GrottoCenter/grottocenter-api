@@ -66,7 +66,7 @@ async function* processRows(source) {
           'lc.temperature',
           'lc.is_diving AS "isDiving"',
           'lc.id AS "liveId"',
-          '(SELECT COUNT(e.id)::int FROM t_entrance e WHERE e.id_cave = lc.id AND e.is_deleted = false) AS "nbEntrances"',
+          `${exportUtils.caveEntranceCount('lc')} AS "nbEntrances"`,
         ],
         join: [
           exportUtils.liveRowJoin('t_cave', 'c', 'lc'),

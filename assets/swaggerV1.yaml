@@ -7864,7 +7864,8 @@ paths:
         Quick search for multiple resources (persons, documents, caves, entrances,
         massifs, organizations). Case insensitive. Search over a many of resource
         properties (not only name). Entrance results include `cave.nbEntrances`,
-        the number of non-deleted entrances of the resolved cave, including
+        the number of non-deleted entrances of the resolved cave and caves
+        soft-merged into it (up to 10 redirect hops), including
         sensitive entrances. A cave is a network when this count is greater than
         one. The count is updated asynchronously by the search outbox.
       requestBody:
@@ -7921,7 +7922,8 @@ paths:
         Search in a entity (persons, documents, caves, entrances, massifs,
         organizations) in the criterias mentionned in the request. It's case
         insensitive. Entrance results include `cave.nbEntrances`, the number of
-        non-deleted entrances of the resolved cave, including sensitive
+        non-deleted entrances of the resolved cave and caves soft-merged into
+        it (up to 10 redirect hops), including sensitive
         entrances. A cave is a network when this count is greater than one.
         The count is updated asynchronously by the search outbox.
       requestBody:
@@ -13031,7 +13033,8 @@ components:
           minimum: 0
           description: >-
             In entrance search results, the number of non-deleted entrances
-            belonging to the resolved live cave, including sensitive entrances.
+            belonging to the resolved live cave or caves soft-merged into it
+            (up to 10 redirect hops), including sensitive entrances.
             A count greater than one identifies a network.
         massifs:
           type: array

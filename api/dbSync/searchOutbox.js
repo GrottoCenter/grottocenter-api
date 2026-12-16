@@ -76,7 +76,10 @@ async function expand(rows) {
   // have changed: their dependents follow when they have no name row
   const caveNames = new Set();
   const entrancesForCave = new Set(); // entrances whose current cave is touched
+  // Count-changing subset of entrancesForCave: a mere rename does not
+  // require refreshing the count embedded by the cave's other entrances.
   const entrancesForCount = new Set();
+  const caveCounts = new Set();
   const oldCaves = new Set();
   const entrancesForMassifs = new Set(); // entrances whose current point counts
   const oldPoints = []; // GeoJSON
@@ -99,6 +102,7 @@ async function expand(rows) {
           if (oldValues?.id_cave) {
             oldCaves.add(oldValues.id_cave);
             caveEntrances.add(oldValues.id_cave);
+            caveCounts.add(oldValues.id_cave);
           }
         }
         if (touched(row, 'point_geom', 'is_deleted')) {
@@ -119,7 +123,11 @@ async function expand(rows) {
       case 'cave':
         targets.caves.add(id);
         caveEntrances.add(id);
-        if (touched(row, 'is_deleted', 'redirect_to')) caveDocuments.add(id);
+        if (touched(row, 'is_deleted', 'redirect_to')) {
+          caveDocuments.add(id);
+          caveCounts.add(id);
+          if (oldValues?.redirect_to) caveCounts.add(oldValues.redirect_to);
+        }
         break;
       case 'cave_name':
         targets.caves.add(id);
@@ -172,7 +180,10 @@ async function expand(rows) {
       [ids(entrancesForCave)]
     );
     for (const { id: caveId, entranceId } of currentCaves) {
-      if (entrancesForCount.has(entranceId)) caveEntrances.add(caveId);
+      if (entrancesForCount.has(entranceId)) {
+        caveEntrances.add(caveId);
+        caveCounts.add(caveId);
+      }
     }
     for (const caveId of [...currentCaves.map((c) => c.id), ...oldCaves]) {
       targets.caves.add(caveId);
@@ -188,6 +199,21 @@ async function expand(rows) {
     for (const caveId of unnamed) {
       caveEntrances.add(caveId);
       caveDocuments.add(caveId);
+    }
+  }
+
+  // Resolve count changes upward before expanding downward to all siblings.
+  // The old redirect target also matters when a source is restored or retargeted.
+  if (caveCounts.size > 0) {
+    const liveCaves = await queryIds(
+      `SELECT DISTINCT lc.id FROM t_cave c
+       ${syncUtils.liveRowJoin('t_cave', 'c', 'lc')}
+       WHERE c.id = ANY($1::int[])`,
+      [ids(caveCounts)]
+    );
+    for (const caveId of [...caveCounts, ...liveCaves]) {
+      targets.caves.add(caveId);
+      caveEntrances.add(caveId);
     }
   }
 

@@ -547,14 +547,62 @@ describe('searchDocuments', () => {
       }).fetch();
       try {
         const [doc] = await buildDocuments('entrances', [liveEntrance.id]);
-        should(doc.cave.nbEntrances).equal(1);
+        should(doc.cave.nbEntrances).equal(2);
+        const [caveDoc] = await buildDocuments('caves', [rows.cave.live]);
+        should(caveDoc.nbEntrances).equal(2);
       } finally {
         await TEntrance.destroyOne(sibling.id);
       }
       const [doc] = await buildDocuments('entrances', [liveEntrance.id]);
       should(doc.cave.name).equal('Live cave');
       should(doc.cave.id).equal(rows.cave.live);
-      should(doc.cave.nbEntrances).equal(0);
+      should(doc.cave.nbEntrances).equal(1);
+    });
+
+    it('counts entrances through multiple soft-merge hops', async () => {
+      const merged = await TCave.create({
+        author: 1,
+        isDeleted: true,
+        redirectTo: rows.cave.merged,
+      }).fetch();
+      try {
+        await TEntrance.updateOne(liveEntrance.id).set({ cave: merged.id });
+        const [doc] = await buildDocuments('entrances', [liveEntrance.id]);
+        should(doc.cave.id).equal(rows.cave.live);
+        should(doc.cave.nbEntrances).equal(1);
+        const [caveDoc] = await buildDocuments('caves', [rows.cave.live]);
+        should(caveDoc.nbEntrances).equal(1);
+        await TEntrance.updateOne(liveEntrance.id).set({ isDeleted: true });
+        const [withoutEntrance] = await buildDocuments('caves', [
+          rows.cave.live,
+        ]);
+        should(withoutEntrance.nbEntrances).equal(0);
+      } finally {
+        await TEntrance.updateOne(liveEntrance.id).set({
+          cave: rows.cave.merged,
+          isDeleted: false,
+        });
+        await TCave.destroyOne(merged.id);
+      }
+    });
+
+    it('separates the counts when a soft-merged cave is restored', async () => {
+      await TCave.updateOne(rows.cave.merged).set({
+        isDeleted: false,
+        redirectTo: null,
+      });
+      try {
+        const [doc] = await buildDocuments('entrances', [liveEntrance.id]);
+        should(doc.cave.id).equal(rows.cave.merged);
+        should(doc.cave.nbEntrances).equal(1);
+        const [formerTarget] = await buildDocuments('caves', [rows.cave.live]);
+        should(formerTarget.nbEntrances).equal(0);
+      } finally {
+        await TCave.updateOne(rows.cave.merged).set({
+          isDeleted: true,
+          redirectTo: rows.cave.live,
+        });
+      }
     });
 
     describe('cave deleted for good', () => {
