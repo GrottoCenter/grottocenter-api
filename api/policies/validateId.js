@@ -8,12 +8,7 @@
  * @docs        :: http://sailsjs.org/#!documentation/policies
  *
  */
-const MAX_PG_INTEGER = 2147483647;
-
-const isValidId = (value) => {
-  const num = Number(value);
-  return Number.isInteger(num) && num > 0 && num <= MAX_PG_INTEGER;
-};
+const parseId = require('../utils/parseId');
 
 module.exports = (req, res, next) => {
   // Validate all route params that look like IDs
@@ -29,7 +24,7 @@ module.exports = (req, res, next) => {
   });
 
   for (const [, value] of idParams) {
-    if (!isValidId(value)) {
+    if (parseId(value) === null) {
       return res.notFound(`Invalid ID: ${value}`);
     }
   }
@@ -37,7 +32,7 @@ module.exports = (req, res, next) => {
   // Fallback: also check req.param('id') for query-based IDs
   if (idParams.length === 0) {
     const id = req.param('id');
-    if (id !== undefined && !isCountryOrRegionRoute && !isValidId(id)) {
+    if (id !== undefined && !isCountryOrRegionRoute && parseId(id) === null) {
       return res.notFound(`Invalid ID: ${id}`);
     }
   }

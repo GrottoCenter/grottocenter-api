@@ -2,9 +2,8 @@
  * Returns true if the value is a positive integer within PostgreSQL's
  * 32-bit signed integer range (1–2147483647).
  *
- * Unlike the policy-level `validateId` (which coerces strings from route
- * params), this function requires the value to already be a JS number —
- * suitable for validating parsed JSON bodies where type matters.
+ * Suitable for validating parsed JSON bodies where the value must be a
+ * number. Use `parseId` to also accept decimal strings from route params.
  *
  * @param {*} val
  * @returns {boolean}

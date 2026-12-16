@@ -4,6 +4,7 @@ const CaveService = require('../../../services/CaveService');
 const { toCave } = require('../../../services/mapping/converters');
 const RightService = require('../../../services/RightService');
 const RecentChangeService = require('../../../services/RecentChangeService');
+const readCaveId = require('../../../utils/readCaveId');
 
 module.exports = async (req, res) => {
   const hasModeratorRight = RightService.hasGroup(
@@ -17,7 +18,9 @@ module.exports = async (req, res) => {
   if (!hasModeratorRight && !hasAdminRight)
     return res.forbidden('You are not authorized to restore a cave.');
 
-  const caveId = req.param('id');
+  const { value: caveId, error: caveIdError } = readCaveId(req);
+  if (caveIdError) return res.badRequest(caveIdError);
+
   const cave = await CaveService.getPopulatedCave(caveId);
   if (!cave || !cave.isDeleted) {
     return res.notFound({

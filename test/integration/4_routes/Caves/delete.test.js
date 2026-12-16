@@ -22,6 +22,19 @@ describe('Cave features', () => {
     });
 
     describe('Invalid parameter', () => {
+      it('returns a structured 400 for a malformed cave ID', async () => {
+        const response = await supertest(sails.hooks.http.app)
+          .delete('/api/v1/caves/undefined')
+          .set('Authorization', moderatorToken)
+          .expect(400);
+
+        should(response.body).have.properties({
+          code: 'E_BAD_REQUEST',
+          message: 'Invalid cave ID: undefined',
+          metadata: { field: 'id', value: 'undefined' },
+        });
+      });
+
       it('should return code 404 on inexisting cave', (done) => {
         supertest(sails.hooks.http.app)
           .delete(`/api/v1/caves/${987654321}`)

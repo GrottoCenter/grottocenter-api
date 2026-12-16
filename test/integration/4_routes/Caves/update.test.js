@@ -10,11 +10,20 @@ describe('Cave features', () => {
   });
 
   describe('Update', () => {
-    describe('Invalid cave id', () => {
-      ['undefined', '0', '-1', '1.5', '1e2', '2147483648'].forEach((id) => {
-        it(`returns 400 for invalid cave ID ${id}`, async () => {
+    describe('Request validation', () => {
+      const invalidIds = [
+        'undefined',
+        '0',
+        '-1',
+        '1.5',
+        '1e2',
+        '2147483648',
+        '  ',
+      ];
+      invalidIds.forEach((id) => {
+        it(`returns 400 for invalid cave ID ${JSON.stringify(id)}`, async () => {
           const response = await supertest(sails.hooks.http.app)
-            .put(`/api/v1/caves/${id}`)
+            .put(`/api/v1/caves/${encodeURIComponent(id)}`)
             .set('Authorization', userToken)
             .send({ isDiving: false })
             .expect(400);
@@ -27,13 +36,29 @@ describe('Cave features', () => {
         });
       });
 
-      it('returns 404 for a valid ID with no matching cave', (done) => {
-        supertest(sails.hooks.http.app)
-          .put('/api/v1/caves/987654321')
+      it('accepts 2147483647 and returns 404 when that cave is absent', async () => {
+        const response = await supertest(sails.hooks.http.app)
+          .put('/api/v1/caves/2147483647')
           .set('Authorization', userToken)
-          .set('Content-type', 'application/json')
-          .set('Accept', 'application/json')
-          .expect(404, done);
+          .send({ isDiving: false })
+          .expect(404);
+
+        should(response.body.message).equal(
+          'Cave with id 2147483647 not found.'
+        );
+      });
+
+      it('identifies the field and value for an invalid isDiving parameter', async () => {
+        const response = await supertest(sails.hooks.http.app)
+          .put('/api/v1/caves/1')
+          .set('Authorization', userToken)
+          .send({ isDiving: 'maybe' })
+          .expect(400);
+
+        should(response.body).have.properties({
+          code: 'E_BAD_REQUEST',
+          metadata: { field: 'isDiving', value: 'maybe' },
+        });
       });
     });
 
@@ -81,7 +106,7 @@ describe('Cave features', () => {
         }
       });
 
-      it('should return code 200 on basic data update', (done) => {
+      it('returns 200 when updating cave ID 1, the minimum valid ID', (done) => {
         const newValues = {
           depth: 100,
           isDiving: true,
@@ -128,9 +153,9 @@ describe('Cave features', () => {
           });
       });
 
-      it('should return 200 when latitude and longitude are empty strings', async () => {
-        await supertest(sails.hooks.http.app)
-          .put(`/api/v1/caves/${caveId}`)
+      it('accepts a leading-zero ID and clears empty coordinates', async () => {
+        const response = await supertest(sails.hooks.http.app)
+          .put(`/api/v1/caves/00${caveId}`)
           .set('Authorization', userToken)
           .set('Content-type', 'application/json')
           .set('Accept', 'application/json')
@@ -140,6 +165,7 @@ describe('Cave features', () => {
           })
           .expect(200);
 
+        should(response.body.id).equal(caveId);
         // latitude/longitude are deprecated on TCave and not exposed
         // by the toCave converter, so verify at the DB level.
         const cave = await TCave.findOne(caveId);

@@ -40,6 +40,35 @@ describe('validateId policy', () => {
     should(res.notFound.called).be.false();
   });
 
+  it('accepts leading zeros in a decimal ID', () => {
+    req.params.id = '007';
+
+    validateId(req, res, next);
+
+    should(next.calledOnce).be.true();
+    should(res.notFound.called).be.false();
+  });
+
+  ['1e2', '0x10', '1.0', ' 1 '].forEach((id) => {
+    it(`returns notFound for a route ID written as ${JSON.stringify(id)}`, () => {
+      req.params.id = id;
+
+      validateId(req, res, next);
+
+      should(res.notFound.calledWith(`Invalid ID: ${id}`)).be.true();
+      should(next.called).be.false();
+    });
+  });
+
+  it('rejects exponent notation in the fallback ID', () => {
+    req.param.returns('1e2');
+
+    validateId(req, res, next);
+
+    should(res.notFound.calledWith('Invalid ID: 1e2')).be.true();
+    should(next.called).be.false();
+  });
+
   it('should return notFound for ID 0', () => {
     req.params.id = '0';
 

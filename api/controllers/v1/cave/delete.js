@@ -6,6 +6,7 @@ const RightService = require('../../../services/RightService');
 const RecentChangeService = require('../../../services/RecentChangeService');
 const { toCave } = require('../../../services/mapping/converters');
 const readBoolParam = require('../../../utils/readBoolParam');
+const readCaveId = require('../../../utils/readCaveId');
 
 module.exports = async (req, res) => {
   const hasModeratorRight = RightService.hasGroup(
@@ -37,7 +38,9 @@ module.exports = async (req, res) => {
     );
   }
 
-  const caveId = req.param('id');
+  const { value: caveId, error: caveIdError } = readCaveId(req);
+  if (caveIdError) return res.badRequest(caveIdError);
+
   const cave = await CaveService.getPopulatedCave(caveId);
   if (!cave) {
     return res.notFound({ message: `Cave of id ${caveId} not found.` });
