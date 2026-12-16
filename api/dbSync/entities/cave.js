@@ -21,7 +21,6 @@ const query = `
     LEFT JOIN t_caver a ON a.id = c.id_author
     LEFT JOIN t_caver r ON r.id = c.id_reviewer
     WHERE c.is_deleted = false AND c.id ${exportUtils.ID_FILTER_PLACEHOLDER}
-    GROUP BY c.id, n.name, n.id_language, r.nickname, a.nickname
     ORDER BY c.id ASC
     ${exportUtils.PAGGING_PLACEHOLDER}
   `;

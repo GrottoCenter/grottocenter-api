@@ -85,6 +85,8 @@ CREATE INDEX IF NOT EXISTS idx_j_caver_group_group ON j_caver_group(id_group);
 CREATE INDEX IF NOT EXISTS idx_j_grotto_caver_caver ON j_grotto_caver(id_caver);
 CREATE INDEX IF NOT EXISTS idx_j_grotto_caver_grotto ON j_grotto_caver(id_grotto);
 CREATE INDEX IF NOT EXISTS idx_t_cave_author ON t_cave(id_author);
+CREATE INDEX IF NOT EXISTS idx_t_cave_redirect_to
+  ON t_cave (redirect_to) WHERE redirect_to IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_entrance_geom_gist ON t_entrance USING gist (point_geom);
 CREATE INDEX IF NOT EXISTS idx_t_entrance_cave ON t_entrance(id_cave) WHERE id_cave IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_t_entrance_country ON t_entrance(id_country);
