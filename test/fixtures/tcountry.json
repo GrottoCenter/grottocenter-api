@@ -8,6 +8,20 @@
     "nativeName": "-Undefined-"
   },
   {
+    "id": "AN",
+    "iso3": "ANT",
+    "numeric": 530,
+    "latitude": 12.25,
+    "longitude": -68.75,
+    "nativeName": "Netherlands Antilles"
+  },
+  {
+    "id": "CW",
+    "iso3": "CUW",
+    "numeric": 531,
+    "nativeName": "Curaçao"
+  },
+  {
     "id": "ES",
     "iso3": "ESP",
     "numeric": 724,

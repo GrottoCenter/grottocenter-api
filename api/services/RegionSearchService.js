@@ -36,12 +36,19 @@ module.exports = {
     const names = new Map();
     for (const iso of countryCodes) {
       const code = iso.toUpperCase();
-      if (/^[A-Z]{2}$/.test(code)) {
+      // Avoid indexing a successor's name under a historical ISO code.
+      if (
+        /^[A-Z]{2}$/.test(code) &&
+        new Intl.Locale(`und-${code}`).region === code
+      ) {
         const name = displayNames.of(code);
         if (name) names.set(iso, name.toLowerCase());
       }
     }
     englishCountryNames = names;
+    sails.log.info(
+      `RegionSearchService: loaded ${names.size} English country search names`
+    );
   },
 
   async search(query, { limit, offset }) {

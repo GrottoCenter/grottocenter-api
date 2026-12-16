@@ -11,6 +11,7 @@ module.exports = async (req, res) => {
   const limit = Number.isNaN(requestedLimit)
     ? 10
     : Math.min(Math.max(requestedLimit, 1), 100);
+  // Keep the bound PostgreSQL OFFSET within JavaScript's safe integer range.
   const offset = Math.min(
     Math.max(parseInt(req.param('offset', 0), 10) || 0, 0),
     Number.MAX_SAFE_INTEGER

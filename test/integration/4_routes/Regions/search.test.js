@@ -49,6 +49,24 @@ describe('Region features', () => {
       should(body).eql({ results: [france], totalCount: 1, totalPages: 1 });
     });
 
+    it('finds Curaçao only under its own ISO code', async () => {
+      const { body } = await search({ query: 'Curaçao' });
+      should(body.results).eql([
+        { type: 'country', iso: 'CW', name: 'Curaçao' },
+      ]);
+    });
+
+    for (const query of ['AN', 'Netherlands Antilles']) {
+      it(`keeps the historic country searchable by "${query}"`, async () => {
+        const { body } = await search({ query });
+        should(body.results).containEql({
+          type: 'country',
+          iso: 'AN',
+          name: 'Netherlands Antilles',
+        });
+      });
+    }
+
     it('keeps the sentinel searchable by code', async () => {
       const { body } = await search({ query: '00' });
       should(body.results).containEql({
@@ -75,6 +93,31 @@ describe('Region features', () => {
           totalPages: 2,
         });
       });
+    });
+
+    it('accepts a query string without a JSON body', async () => {
+      const { body } = await supertest(sails.hooks.http.app)
+        .post('/api/v1/regions/search/logical/or')
+        .query({ query: 'FR-', limit: 1 })
+        .expect(200);
+      should(body.results).eql([ain]);
+    });
+
+    it('gives JSON body fields precedence over matching query parameters', async () => {
+      const { body } = await supertest(sails.hooks.http.app)
+        .post('/api/v1/regions/search/logical/or')
+        .query({ query: 'France', offset: 1 })
+        .send({ query: 'Montenegro', offset: 0 })
+        .expect(200);
+      should(body.results).eql([montenegro]);
+    });
+
+    it('returns an empty page and the total for an offset above bigint range', async () => {
+      const { body } = await supertest(sails.hooks.http.app)
+        .post('/api/v1/regions/search/logical/or')
+        .query({ query: 'fr', limit: 1, offset: '9223372036854775808' })
+        .expect(200);
+      should(body).eql({ results: [], totalCount: 2, totalPages: 2 });
     });
 
     it('returns an empty result without a query', async () => {

@@ -4263,6 +4263,10 @@ paths:
         by ISO code or name. Matching is case-insensitive and accepts substrings.
         Exact matches come first, with ties ordered by type and ISO code.
         Pagination applies to the combined results. Country results display their native names.
+        Historical codes that resolve to a different region in CLDR are searchable by
+        their stored name and code.
+        Send search fields as query parameters or in a JSON body. When a field is
+        present in both, the body value takes precedence.
       parameters:
         - name: query
           in: query
