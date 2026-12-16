@@ -11,7 +11,23 @@ describe('Cave features', () => {
 
   describe('Update', () => {
     describe('Invalid cave id', () => {
-      it('should return code 404 on inexisting cave', (done) => {
+      ['undefined', '0', '-1', '1.5', '1e2', '2147483648'].forEach((id) => {
+        it(`returns 400 for invalid cave ID ${id}`, async () => {
+          const response = await supertest(sails.hooks.http.app)
+            .put(`/api/v1/caves/${id}`)
+            .set('Authorization', userToken)
+            .send({ isDiving: false })
+            .expect(400);
+
+          should(response.body).have.properties({
+            code: 'E_BAD_REQUEST',
+            message: `Invalid cave ID: ${id}`,
+            metadata: { field: 'id', value: id },
+          });
+        });
+      });
+
+      it('returns 404 for a valid ID with no matching cave', (done) => {
         supertest(sails.hooks.http.app)
           .put('/api/v1/caves/987654321')
           .set('Authorization', userToken)

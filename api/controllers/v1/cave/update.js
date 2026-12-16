@@ -5,20 +5,33 @@ const CaveService = require('../../../services/CaveService');
 const NotificationService = require('../../../services/NotificationService');
 const { toCave } = require('../../../services/mapping/converters');
 const { validateNameLength } = require('../../../utils/nameValidation');
+const isValidId = require('../../../utils/isValidId');
 const readBoolParam = require('../../../utils/readBoolParam');
 
 module.exports = async (req, res) => {
+  const { id } = req.params;
+  const caveId = Number(id);
+  if (!/^\d+$/.test(id) || !isValidId(caveId)) {
+    return res.badRequest(
+      sails.helpers.formatStructuredError(
+        req,
+        `Invalid cave ID: ${id}`,
+        'E_BAD_REQUEST',
+        { field: 'id', value: id }
+      )
+    );
+  }
+
   const { value: newIsDiving, error: isDivingError } = readBoolParam(
     req,
     'isDiving'
   );
   if (isDivingError) return res.badRequest(isDivingError);
 
-  const caveId = req.param('id');
   const rawCave = await TCave.findOne(caveId);
   if (!rawCave || rawCave.isDeleted) {
     return res.notFound({
-      message: `Cave with id ${caveId} not found.`,
+      message: `Cave with id ${id} not found.`,
     });
   }
 

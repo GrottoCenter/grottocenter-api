@@ -563,17 +563,27 @@ paths:
       tags:
         - caves
       summary: Update a cave
-      description: Update a cave. See the POST /caves route explaination about the parameters you can use to update a cave.
+      description: Update an existing cave. See POST /caves for the cave fields.
       parameters:
         - name: id
           in: path
-          description: id of the cave to be updated.
+          description: Cave ID written as decimal digits.
           required: true
           schema:
-            type: string
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 2147483647
       responses:
         '400':
-          $ref: '#/components/responses/InvalidBoolean'
+          description: >-
+            Invalid cave ID, `isDiving` value, name or language. For an invalid
+            ID or boolean, `metadata.field` names the field and `metadata.value`
+            contains the rejected value.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StructuredError'
         200:
           description: Successful operation
           content:
@@ -582,8 +592,10 @@ paths:
                 $ref: '#/components/schemas/Cave'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        403:
-          description: You are not authorized to update a cave.
+        '404':
+          description: The cave does not exist or is deleted.
+        '500':
+          description: An internal server error occurred.
 
   '/caves/{id}/restore':
     post:
