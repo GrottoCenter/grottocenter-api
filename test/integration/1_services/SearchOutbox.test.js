@@ -316,8 +316,24 @@ describe('searchOutbox', () => {
   describe('expand()', () => {
     it('re-indexes the old and the new cave of an entrance that moved', async () => {
       const targets = await expand([row('entrance', 2, { id_cave: 2 })]);
-      // Both caves have a name of their own: their dependents are unchanged
-      should(lists(targets)).eql({ caves: [1, 2], entrances: [2] });
+      should(lists(targets)).eql({ caves: [1, 2], entrances: [1, 2, 3] });
+    });
+
+    it('re-indexes siblings when an entrance is created', async () => {
+      const targets = await expand([row('entrance', 2, null, 'I')]);
+      should([...targets.caves]).eql([1]);
+      should([...targets.entrances].sort()).eql([1, 2]);
+    });
+
+    it('re-indexes siblings when an entrance is deleted or restored', async () => {
+      for (const isDeleted of [true, false]) {
+        // eslint-disable-next-line no-await-in-loop
+        const targets = await expand([
+          row('entrance', 2, { is_deleted: isDeleted }),
+        ]);
+        should([...targets.caves]).eql([1]);
+        should([...targets.entrances].sort()).eql([1, 2]);
+      }
     });
 
     it('re-indexes the massifs an entrance left and entered', async () => {
@@ -347,7 +363,7 @@ describe('searchOutbox', () => {
       should(lists(targets)).eql({
         caves: [3],
         massifs: [1],
-        entrances: [424242],
+        entrances: [4, 5, 424242],
       });
     });
 
@@ -431,6 +447,23 @@ describe('searchOutbox', () => {
       it('re-indexes the documents of the caves merged into a renamed one, however indirectly', async () => {
         const targets = await expand([row('cave_name', 1)]);
         should(lists(targets).documents).eql([4, 5, 6]);
+      });
+
+      it('re-indexes entrances embedding the live cave when its count changes', async () => {
+        const entrance = await TEntrance.create({
+          author: 1,
+          cave: mergedTwice.id,
+          latitude: 45,
+          longitude: 6,
+        }).fetch();
+        try {
+          const targets = await expand([
+            row('entrance', 2, { is_deleted: false }),
+          ]);
+          should(lists(targets).entrances).eql([1, 2, entrance.id]);
+        } finally {
+          await TEntrance.destroyOne(entrance.id);
+        }
       });
     });
 

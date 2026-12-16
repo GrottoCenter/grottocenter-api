@@ -128,6 +128,49 @@ describe('searchDocuments', () => {
   });
 
   describe('built fields', () => {
+    describe('entrance cave count', () => {
+      it('counts all live siblings even when only one entrance is requested', async () => {
+        const [network] = await buildDocuments('entrances', [1]);
+        const [single] = await buildDocuments('entrances', [3]);
+        should(network.cave.nbEntrances).equal(2);
+        should(single.cave.nbEntrances).equal(1);
+      });
+
+      it('excludes deleted entrances and counts them again after restoration', async () => {
+        await TEntrance.updateOne(2).set({ isDeleted: true });
+        try {
+          const [doc] = await buildDocuments('entrances', [1]);
+          should(doc.cave.nbEntrances).equal(1);
+        } finally {
+          await TEntrance.updateOne(2).set({ isDeleted: false });
+        }
+        const [restored] = await buildDocuments('entrances', [1]);
+        should(restored.cave.nbEntrances).equal(2);
+      });
+
+      it('counts the old and new cave after an entrance moves', async () => {
+        await TEntrance.updateOne(2).set({ cave: 2 });
+        try {
+          const documents = await buildDocuments('entrances', [1, 2, 3]);
+          should(documents.map((d) => d.cave.nbEntrances)).eql([1, 2, 2]);
+        } finally {
+          await TEntrance.updateOne(2).set({ cave: 1 });
+        }
+      });
+
+      it('counts sensitive siblings without exposing their coordinates', async () => {
+        await TEntrance.updateOne(2).set({ isSensitive: true });
+        try {
+          const documents = await buildDocuments('entrances', [1, 2]);
+          should(documents.map((d) => d.cave.nbEntrances)).eql([2, 2]);
+          should(documents[1].latitude).be.null();
+          should(documents[1].longitude).be.null();
+        } finally {
+          await TEntrance.updateOne(2).set({ isSensitive: false });
+        }
+      });
+    });
+
     it('names an entrance after its main name, not its first name', async () => {
       // Entrance 2 also has a non-main French name that sorts first
       const [doc] = await buildDocuments('entrances', [2]);
@@ -496,9 +539,22 @@ describe('searchDocuments', () => {
     });
 
     it('embeds the cave the entrance cave was merged into', async () => {
+      const sibling = await TEntrance.create({
+        author: 1,
+        cave: rows.cave.live,
+        latitude: 45,
+        longitude: 6,
+      }).fetch();
+      try {
+        const [doc] = await buildDocuments('entrances', [liveEntrance.id]);
+        should(doc.cave.nbEntrances).equal(1);
+      } finally {
+        await TEntrance.destroyOne(sibling.id);
+      }
       const [doc] = await buildDocuments('entrances', [liveEntrance.id]);
       should(doc.cave.name).equal('Live cave');
       should(doc.cave.id).equal(rows.cave.live);
+      should(doc.cave.nbEntrances).equal(0);
     });
 
     describe('cave deleted for good', () => {

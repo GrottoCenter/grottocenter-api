@@ -76,6 +76,7 @@ async function expand(rows) {
   // have changed: their dependents follow when they have no name row
   const caveNames = new Set();
   const entrancesForCave = new Set(); // entrances whose current cave is touched
+  const entrancesForCount = new Set();
   const oldCaves = new Set();
   const entrancesForMassifs = new Set(); // entrances whose current point counts
   const oldPoints = []; // GeoJSON
@@ -94,7 +95,11 @@ async function expand(rows) {
         targets.entrances.add(id);
         if (touched(row, 'id_cave', 'is_deleted')) {
           entrancesForCave.add(id);
-          if (oldValues?.id_cave) oldCaves.add(oldValues.id_cave);
+          entrancesForCount.add(id);
+          if (oldValues?.id_cave) {
+            oldCaves.add(oldValues.id_cave);
+            caveEntrances.add(oldValues.id_cave);
+          }
         }
         if (touched(row, 'point_geom', 'is_deleted')) {
           entrancesForMassifs.add(id);
@@ -162,11 +167,14 @@ async function expand(rows) {
   // The caves of the touched entrances: their document counts the entrance,
   // and one named after its entrances may change name
   if (entrancesForCave.size > 0) {
-    const currentCaves = await queryIds(
-      'SELECT DISTINCT id_cave AS id FROM t_entrance WHERE id = ANY($1::int[]) AND id_cave IS NOT NULL',
+    const { rows: currentCaves } = await CommonService.query(
+      'SELECT id_cave AS id, id AS "entranceId" FROM t_entrance WHERE id = ANY($1::int[]) AND id_cave IS NOT NULL',
       [ids(entrancesForCave)]
     );
-    for (const caveId of [...currentCaves, ...oldCaves]) {
+    for (const { id: caveId, entranceId } of currentCaves) {
+      if (entrancesForCount.has(entranceId)) caveEntrances.add(caveId);
+    }
+    for (const caveId of [...currentCaves.map((c) => c.id), ...oldCaves]) {
       targets.caves.add(caveId);
       caveNames.add(caveId);
     }

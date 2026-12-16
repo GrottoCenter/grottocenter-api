@@ -66,6 +66,7 @@ async function* processRows(source) {
           'lc.temperature',
           'lc.is_diving AS "isDiving"',
           'lc.id AS "liveId"',
+          '(SELECT COUNT(e.id)::int FROM t_entrance e WHERE e.id_cave = lc.id AND e.is_deleted = false) AS "nbEntrances"',
         ],
         join: [
           exportUtils.liveRowJoin('t_cave', 'c', 'lc'),
@@ -303,6 +304,7 @@ module.exports = {
         { name: 'cave.length', type: 'int32', optional: true, sort: true },
         { name: 'cave.temperature', type: 'float', optional: true, sort: true },
         { name: 'cave.isDiving', type: 'bool', optional: true, sort: true },
+        { name: 'cave.nbEntrances', type: 'int32', optional: true },
         {
           name: 'commentsRating.aestheticism',
           type: 'float',

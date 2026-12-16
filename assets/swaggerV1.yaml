@@ -7860,7 +7860,13 @@ paths:
         - search
       summary: Quick search
       security: []
-      description: Quick search for multiple resources (persons, documents, caves, entrances, massifs, organizations). Case insensitive. Search over a many of resource properties (not only name).
+      description: >-
+        Quick search for multiple resources (persons, documents, caves, entrances,
+        massifs, organizations). Case insensitive. Search over a many of resource
+        properties (not only name). Entrance results include `cave.nbEntrances`,
+        the number of non-deleted entrances of the resolved cave, including
+        sensitive entrances. A cave is a network when this count is greater than
+        one. The count is updated asynchronously by the search outbox.
       requestBody:
         content:
           application/json:
@@ -7911,7 +7917,13 @@ paths:
         - search
       summary: Advanced search
       security: []
-      description: Search in a entity (persons, documents, caves, entrances, massifs, organizations) in the criterias mentionned in the request. It's case insensitive.
+      description: >-
+        Search in a entity (persons, documents, caves, entrances, massifs,
+        organizations) in the criterias mentionned in the request. It's case
+        insensitive. Entrance results include `cave.nbEntrances`, the number of
+        non-deleted entrances of the resolved cave, including sensitive
+        entrances. A cave is a network when this count is greater than one.
+        The count is updated asynchronously by the search outbox.
       requestBody:
         content:
           application/json:
@@ -13014,6 +13026,13 @@ components:
           type: boolean
         length:
           type: integer
+        nbEntrances:
+          type: integer
+          minimum: 0
+          description: >-
+            In entrance search results, the number of non-deleted entrances
+            belonging to the resolved live cave, including sensitive entrances.
+            A count greater than one identifies a network.
         massifs:
           type: array
           items:
