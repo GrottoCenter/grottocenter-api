@@ -21,14 +21,11 @@ module.exports = async (req, res) => {
     return res.forbidden('You are not authorized to delete a cave.');
   }
 
-  // Check if cave exists and if it's not already deleted
-  // Read before any write: an invalid value must not leave a half-done delete.
   const { value: deletePermanently, error: isPermanentError } = readBoolParam(
     req,
     'isPermanent',
     false
   );
-  if (isPermanentError) return res.badRequest(isPermanentError);
 
   // Permanent (irreversible) deletion is gated to administrators; moderators
   // may only soft-delete (matches device/delete.js, guideline/delete.js).
@@ -38,8 +35,12 @@ module.exports = async (req, res) => {
     );
   }
 
-  const { value: caveId, error: caveIdError } = readCaveId(req);
+  const { value: caveId, error: caveIdError } = readCaveId(
+    req,
+    sails.helpers.formatStructuredError
+  );
   if (caveIdError) return res.badRequest(caveIdError);
+  if (isPermanentError) return res.badRequest(isPermanentError);
 
   const cave = await CaveService.getPopulatedCave(caveId);
   if (!cave) {

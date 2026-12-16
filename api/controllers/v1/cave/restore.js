@@ -18,7 +18,10 @@ module.exports = async (req, res) => {
   if (!hasModeratorRight && !hasAdminRight)
     return res.forbidden('You are not authorized to restore a cave.');
 
-  const { value: caveId, error: caveIdError } = readCaveId(req);
+  const { value: caveId, error: caveIdError } = readCaveId(
+    req,
+    sails.helpers.formatStructuredError
+  );
   if (caveIdError) return res.badRequest(caveIdError);
 
   const cave = await CaveService.getPopulatedCave(caveId);

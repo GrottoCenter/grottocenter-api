@@ -10,7 +10,10 @@ const readCaveId = require('../../../utils/readCaveId');
 
 module.exports = async (req, res) => {
   const { id } = req.params;
-  const { value: caveId, error: caveIdError } = readCaveId(req);
+  const { value: caveId, error: caveIdError } = readCaveId(
+    req,
+    sails.helpers.formatStructuredError
+  );
   if (caveIdError) return res.badRequest(caveIdError);
 
   const { value: newIsDiving, error: isDivingError } = readBoolParam(
