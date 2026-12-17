@@ -1,6 +1,7 @@
 const supertest = require('supertest');
 const should = require('should');
 const AuthTokenService = require('../../AuthTokenService');
+const sharedAttributions = require('../../../fixtures/documentSharedAttribution.json');
 
 /**
  * Pins the citation payload on every route that embeds documents through
@@ -66,6 +67,9 @@ describe('Document citation payload on embedded document lists', () => {
       surname: 'Martin',
       mail: 'citation_coauthor@mail.no',
     }).fetch();
+    await TCaver.createEach(
+      sharedAttributions.map((person) => ({ ...person }))
+    );
 
     // A document title lives in its descriptions, not on the document row, so
     // every level of the chain needs one for its `title` to resolve.
@@ -123,6 +127,9 @@ describe('Document citation payload on embedded document lists', () => {
         document: citedDoc.id,
         caver: creditOnlyAuthor.id,
       }),
+      ...sharedAttributions.map(({ id }) =>
+        JDocumentCaverAuthor.create({ document: citedDoc.id, caver: id })
+      ),
       JDocumentGrottoAuthor.create({
         document: citedDoc.id,
         grotto: authorOrg.id,
@@ -173,12 +180,18 @@ describe('Document citation payload on embedded document lists', () => {
     });
     await Promise.all([
       TGrotto.destroy({ id: [editorOrg.id, libraryOrg.id, authorOrg.id] }),
-      TCaver.destroy({ id: [author.id, creditOnlyAuthor.id] }),
+      TCaver.destroy({
+        id: [
+          author.id,
+          creditOnlyAuthor.id,
+          ...sharedAttributions.map(({ id }) => id),
+        ],
+      }),
     ]);
   });
 
   const shouldExposePersonAuthors = (authors) => {
-    should(authors).have.length(2);
+    should(authors).have.length(2 + sharedAttributions.length);
     should(authors.find((entry) => entry.id === author.id)).eql({
       id: author.id,
       nickname: 'citation_author',
@@ -192,6 +205,30 @@ describe('Document citation payload on embedded document lists', () => {
       type: 'AUTHOR',
       name: null,
       surname: 'Martin',
+    });
+    sharedAttributions.forEach(({ id, nickname }) => {
+      should(authors.find((entry) => entry.id === id)).eql({
+        id,
+        nickname,
+        type: 'AUTHOR',
+        name: null,
+        surname: null,
+      });
+    });
+  };
+
+  const shouldExposeDocumentPeople = (document) => {
+    shouldExposePersonAuthors(document.authors);
+    should(document.creator).eql({
+      id: author.id,
+      nickname: 'citation_author',
+      type: 'CAVER',
+    });
+    should(document.reviewer).eql(document.creator);
+    should(document.validator).eql({
+      id: creditOnlyAuthor.id,
+      nickname: 'citation_coauthor',
+      type: 'AUTHOR',
     });
   };
 
@@ -281,17 +318,24 @@ describe('Document citation payload on embedded document lists', () => {
       .set('Accept', 'application/json')
       .expect(200);
 
-    shouldExposePersonAuthors(body.authors);
-    should(body.creator).eql({
-      id: author.id,
-      nickname: 'citation_author',
-      type: 'CAVER',
-    });
-    should(body.reviewer).eql(body.creator);
-    should(body.validator).eql({
-      id: creditOnlyAuthor.id,
-      nickname: 'citation_coauthor',
-      type: 'AUTHOR',
+    shouldExposeDocumentPeople(body);
+  });
+
+  it('should expose public person fields on both document listings', async () => {
+    const responses = await Promise.all(
+      ['/api/v1/documents', `/api/v1/cavers/${author.id}/documents`].map(
+        (url) =>
+          supertest(sails.hooks.http.app)
+            .get(url)
+            .query({ limit: 100, sortBy: 'id', orderBy: 'DESC' })
+            .set('Authorization', userToken)
+            .set('Accept', 'application/json')
+      )
+    );
+
+    responses.forEach(({ status, body }) => {
+      should([200, 206]).containEql(status);
+      shouldExposeDocumentPeople(findCitedDocument(body.documents));
     });
   });
 

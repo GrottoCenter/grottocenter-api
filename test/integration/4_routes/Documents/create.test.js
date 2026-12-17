@@ -99,7 +99,7 @@ describe('Document create', () => {
     });
 
     describe('Complete Collection data', () => {
-      it('should return code 200', async () => {
+      it('should return the document with public person fields', async () => {
         const res = await supertest(sails.hooks.http.app)
           .post('/api/v1/documents')
           .send({
@@ -129,6 +129,16 @@ describe('Document create', () => {
           .set('Accept', 'application/json')
           .expect(200);
         createdDocIds.push(res.body.document.id);
+        should(res.body.document.creator).have.property('type', 'CAVER');
+        should(res.body.document.authors).containDeep([
+          {
+            id: 1,
+            nickname: 'Admin1',
+            type: 'CAVER',
+            name: 'Adrien',
+            surname: 'Admo',
+          },
+        ]);
       });
     });
 

@@ -49,8 +49,10 @@ const avatarUrlOf = (source) => {
     : null;
 };
 
-// Shared attribution records (Unknown and Multiple authors) use their
-// nickname as the bibliographic credit.
+// Unknown and Multiple authors are existing catalogue records. Keep these
+// IDs in sync with PROTECTED_AUTHOR_LABEL_IDS in the document form
+// (https://github.com/GrottoCenter/grottocenter-front/issues/1599).
+// Their nickname supplies the bibliographic credit.
 const SHARED_ATTRIBUTION_IDS = new Set([33, 41378]);
 
 const c = {

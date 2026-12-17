@@ -1,5 +1,6 @@
 const should = require('should');
 const converters = require('../../../api/services/mapping/converters');
+const sharedAttributions = require('../../fixtures/documentSharedAttribution.json');
 
 // A full t_caver row, as .populate('author') returns it.
 const fullCaver = (id, nickname) => ({
@@ -37,42 +38,43 @@ describe('Converters Service', () => {
       should(result.creator).equal('Search creator');
     });
 
-    it('should keep the citation label of shared attribution records', () => {
-      const result = converters.toCitationDocument({
-        authors: [
-          {
-            id: 33,
-            nickname: 'Unknown',
-            name: 'Unknown',
-            surname: 'Unknown',
-            mail: 'unknown@mail.no',
-          },
-          {
-            id: 41378,
-            nickname: 'Various authors',
-            name: 'Various',
-            surname: 'authors',
-            mail: 'various@mail.no',
-          },
-        ],
+    it('should use the profile classification when a person has no mail', () => {
+      const person = {
+        id: 1,
+        nickname: 'Legacy author',
+        mail: null,
+        name: 'Alice',
+        surname: null,
+      };
+      const result = converters.toDocument({
+        author: person,
+        authors: [person],
       });
 
+      should(result.creator).eql({
+        id: 1,
+        nickname: 'Legacy author',
+        type: 'AUTHOR',
+      });
       should(result.authors).eql([
-        {
-          id: 33,
-          nickname: 'Unknown',
-          type: 'AUTHOR',
-          name: null,
-          surname: null,
-        },
-        {
-          id: 41378,
-          nickname: 'Various authors',
-          type: 'AUTHOR',
-          name: null,
-          surname: null,
-        },
+        { ...result.creator, name: 'Alice', surname: null },
       ]);
+    });
+
+    it('should keep the citation label of shared attribution records', () => {
+      const result = converters.toCitationDocument({
+        authors: sharedAttributions,
+      });
+
+      should(result.authors).eql(
+        sharedAttributions.map(({ id, nickname }) => ({
+          id,
+          nickname,
+          type: 'AUTHOR',
+          name: null,
+          surname: null,
+        }))
+      );
     });
   });
 
