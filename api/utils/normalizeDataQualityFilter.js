@@ -2,13 +2,15 @@
  * Normalizes the `dataQuality` filter for advanced search.
  *
  * Handles the following formats:
+ * - A number or numeric string — only minimum bound
  * - [min, max] — both bounds specified
  * - [min, null] or [min] — only minimum bound
  * - [null, max] — only maximum bound
  *
  * Behavior:
  * - Clamps values to 0–100
- * - Replaces null min with 0, null max with 100
+ * - Replaces null or blank bounds with 0 (min) and 100 (max)
+ * - Omits a standalone null, blank string or empty array
  * - Removes the filter key if values are non-numeric
  *
  * @param {object} filter - The filter object from the request
@@ -20,14 +22,26 @@ const normalizeDataQualityFilter = (filter) => {
   }
 
   const raw = filter.dataQuality;
+  if (
+    raw == null ||
+    (typeof raw === 'string' && raw.trim() === '') ||
+    (Array.isArray(raw) && raw.length === 0)
+  ) {
+    const { dataQuality, ...rest } = filter;
+    return rest;
+  }
+
   const arr = Array.isArray(raw) ? raw : [raw];
 
   const rawMin = arr[0];
   const rawMax = arr.length > 1 ? arr[1] : null;
 
-  // Parse values — treat null/undefined as unbounded
-  const parsedMin = rawMin != null ? Number(rawMin) : null;
-  const parsedMax = rawMax != null ? Number(rawMax) : null;
+  const parseBound = (value) =>
+    value == null || (typeof value === 'string' && value.trim() === '')
+      ? null
+      : Number(value);
+  const parsedMin = parseBound(rawMin);
+  const parsedMax = parseBound(rawMax);
 
   // If either parsed value is NaN (non-numeric, excluding null), remove the filter
   if (

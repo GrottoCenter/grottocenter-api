@@ -5,6 +5,7 @@ const {
 } = require('../../../services/TypesenseErrorService');
 const { toSearchResult } = require('../../../services/mapping/converters');
 const readBoolParam = require('../../../utils/readBoolParam');
+const readSearchFilter = require('../../../utils/readSearchFilter');
 
 module.exports = async (req, res) => {
   const query = req.param('query');
@@ -28,13 +29,19 @@ module.exports = async (req, res) => {
     return;
   }
 
+  const { filter, error: filterError } = readSearchFilter(req);
+  if (filterError) {
+    res.badRequest(filterError);
+    return;
+  }
+
   // Search on multiple entities but with no pagging and sort
   let results;
   try {
     results = await SearchService.multiCollectionsSearch({
       query,
       entities,
-      filter: req.param('filter') ?? {},
+      filter,
       includePendingDocuments,
     });
   } catch (error) {

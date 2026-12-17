@@ -98,6 +98,22 @@ describe('Advanced Search - dataQuality filter normalization', () => {
     should(callArgs.filter.dataQuality).deepEqual([50, 100]);
   });
 
+  it('should replace two null bounds with [0, 100]', async () => {
+    const stub = stubCollectionSearch();
+
+    await supertest(sails.hooks.http.app)
+      .post('/api/v1/advanced-search')
+      .send({
+        query: 'test',
+        entity: 'entrances',
+        filter: { dataQuality: [null, null] },
+      })
+      .expect(200);
+
+    should(stub.calledOnce).be.true();
+    should(stub.firstCall.args[0].filter.dataQuality).deepEqual([0, 100]);
+  });
+
   it('should clamp values below 0 to 0', async () => {
     const stub = stubCollectionSearch();
 

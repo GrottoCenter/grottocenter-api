@@ -4,15 +4,19 @@ const {
   handleTypesenseError,
 } = require('../../../services/TypesenseErrorService');
 const { toSearchResult } = require('../../../services/mapping/converters');
+const readSearchFilter = require('../../../utils/readSearchFilter');
 
 module.exports = async (req, res) => {
+  const { filter, error: filterError } = readSearchFilter(req);
+  if (filterError) return res.badRequest(filterError);
+
   let results;
   try {
     results = await SearchService.collectionSearch({
       query: req.param('query'),
       entity: 'devices',
       sort: req.param('sort'),
-      filter: req.param('filter') ?? {},
+      filter,
       page: req.param('page') ?? 1,
       size: req.param('size') ?? 10,
     });

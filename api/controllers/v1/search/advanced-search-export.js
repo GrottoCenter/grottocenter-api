@@ -1,4 +1,5 @@
 const SearchService = require('../../../services/SearchService');
+const readSearchFilter = require('../../../utils/readSearchFilter');
 const {
   handleTypesenseError,
 } = require('../../../services/TypesenseErrorService');
@@ -8,6 +9,7 @@ const {
 } = require('../../../services/geo-serializers');
 const readBoolParam = require('../../../utils/readBoolParam');
 const normalizeBoolFilter = require('../../../utils/normalizeBoolFilter');
+const normalizeDataQualityFilter = require('../../../utils/normalizeDataQualityFilter');
 
 function escapeCSV(v) {
   // Escape double quotes
@@ -163,8 +165,16 @@ module.exports = async (req, res) => {
     res.badRequest(includePendingDocumentsError);
     return;
   }
+  const { filter: rawFilter, error: shapeError } = readSearchFilter(req, {
+    allowOpenDataQualityBounds: true,
+  });
+  if (shapeError) {
+    res.badRequest(shapeError);
+    return;
+  }
+
   const { filter, error: filterError } = normalizeBoolFilter(
-    req.param('filter') ?? {},
+    normalizeDataQualityFilter(rawFilter),
     'hasFiles'
   );
   if (filterError) {

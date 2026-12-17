@@ -7,6 +7,7 @@ const { toSearchResult } = require('../../../services/mapping/converters');
 const normalizeDataQualityFilter = require('../../../utils/normalizeDataQualityFilter');
 const readBoolParam = require('../../../utils/readBoolParam');
 const normalizeBoolFilter = require('../../../utils/normalizeBoolFilter');
+const readSearchFilter = require('../../../utils/readSearchFilter');
 
 // Sort fields that are only valid for specific entities
 const ENTITY_SPECIFIC_SORT_FIELDS = {
@@ -47,8 +48,13 @@ module.exports = async (req, res) => {
     }
   }
 
+  const { filter: rawFilter, error: shapeError } = readSearchFilter(req, {
+    allowOpenDataQualityBounds: true,
+  });
+  if (shapeError) return res.badRequest(shapeError);
+
   const { filter, error: filterError } = normalizeBoolFilter(
-    normalizeDataQualityFilter(req.param('filter') ?? {}),
+    normalizeDataQualityFilter(rawFilter),
     'hasFiles'
   );
   if (filterError) {

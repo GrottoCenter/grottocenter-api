@@ -10,6 +10,36 @@ const normalizeDataQualityFilter = require('../../../api/utils/normalizeDataQual
  */
 
 describe('normalizeDataQualityFilter - Property Tests', () => {
+  [
+    [
+      [50, ''],
+      [50, 100],
+    ],
+    [
+      [' \t ', 75],
+      [0, 75],
+    ],
+    [
+      ['', ''],
+      [0, 100],
+    ],
+  ].forEach(([dataQuality, expected]) => {
+    it(`treats blank bounds in ${JSON.stringify(dataQuality)} as open`, () => {
+      should(normalizeDataQualityFilter({ dataQuality })).deepEqual({
+        dataQuality: expected,
+      });
+    });
+  });
+
+  [null, undefined, [], '', '   ', '\t\n', '\u00a0'].forEach((dataQuality) => {
+    it(`omits ${JSON.stringify(dataQuality)} without mutating other filters`, () => {
+      const input = { dataQuality, country: 'FR' };
+
+      should(normalizeDataQualityFilter(input)).deepEqual({ country: 'FR' });
+      should(input).deepEqual({ dataQuality, country: 'FR' });
+    });
+  });
+
   /**
    * Property 1: Valid range — output bounds are always clamped to [0, 100]
    *
