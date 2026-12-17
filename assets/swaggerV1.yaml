@@ -11939,6 +11939,8 @@ paths:
         Validates the payload, groups rows by affinity, splits into chunks,
         and enqueues them for background processing. Returns immediately with
         a batch ID for progress polling.
+        When a row creates a cave, the optional `karstlink:length` column provides
+        its surveyed length in metres.
       security:
         - bearerAuth: []
       requestBody:

@@ -47,8 +47,21 @@ describe('EntranceCSVImportService', () => {
       should(result.author).equal(1);
       should(result.latitude).equal(45.5);
       should(result.longitude).equal(6.5);
-      should(result.length).equal(100);
+      should(result.caveLength).equal(100);
       should(result.depth).equal(50);
+    });
+
+    [
+      { description: 'missing', rawData: {} },
+      { description: 'empty', rawData: { 'karstlink:length': '' } },
+    ].forEach(({ description, rawData }) => {
+      it(`should leave cave length undefined when karstlink:length is ${description}`, () => {
+        const result = EntranceCSVImportService.getConvertedCaveFromCsv(
+          rawData,
+          1
+        );
+        should(result.caveLength).be.undefined();
+      });
     });
 
     it('should calculate depth from above and below entrance', () => {

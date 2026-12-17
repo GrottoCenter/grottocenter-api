@@ -65,7 +65,7 @@ module.exports = {
       longitude: doubleCheckWithData({
         key: 'w3geo:longitude',
       }),
-      length: coerceToInt(
+      caveLength: coerceToInt(
         doubleCheckWithData({
           key: 'karstlink:length',
         })
