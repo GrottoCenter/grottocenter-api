@@ -8003,23 +8003,8 @@ paths:
                         - $ref: '#/components/schemas/SearchPublicationDateFilter'
                       example: '1907'
                     dataQuality:
-                      type: array
-                      nullable: true
-                      description: |
-                        Range filter for entrance data quality score (only valid for entity=entrances).
-                        A two-element array [min, max] where each element is an integer (0–100) or null.
-                        - [min, max]: returns entrances with dataQuality between min and max inclusive.
-                        - [min, null]: returns entrances with dataQuality >= min.
-                        - [null, max]: returns entrances with dataQuality <= max.
-                        Values are clamped to the 0–100 range. Non-numeric values cause the filter to be ignored.
-                        A standalone null or an empty array omits the filter.
-                      minItems: 0
-                      maxItems: 2
-                      items:
-                        type: integer
-                        minimum: 0
-                        maximum: 100
-                        nullable: true
+                      allOf:
+                        - $ref: '#/components/schemas/SearchDataQualityFilter'
                       example: [50, 100]
                     hasFiles:
                       allOf:
@@ -8124,21 +8109,8 @@ paths:
                   description: Filters keyed by field name.
                   properties:
                     dataQuality:
-                      type: array
-                      nullable: true
-                      description: >-
-                        Entrance data quality range, normalized as on advanced-search.
-                        Null bounds default to 0 for the minimum and 100 for
-                        the maximum. Values are clamped to 0–100; non-numeric
-                        values cause the filter to be ignored.
-                        A standalone null or an empty array omits the filter.
-                      minItems: 0
-                      maxItems: 2
-                      items:
-                        type: integer
-                        minimum: 0
-                        maximum: 100
-                        nullable: true
+                      allOf:
+                        - $ref: '#/components/schemas/SearchDataQualityFilter'
                       example: [50, null]
                     hasFiles:
                       allOf:
@@ -12634,7 +12606,7 @@ components:
         On advanced-search and advanced-search/export only, the dataQuality
         range also accepts null bounds for open intervals; these are normalized
         to 0 for the minimum and 100 for the maximum.
-        A standalone null or an empty array omits the filter. A single datePublication value
+        A standalone null, blank string or empty array omits the filter. A single datePublication value
         uses a string for prefix matching.
         Invalid shapes return a structured 400 identifying the field in
         `metadata.field`.
@@ -12657,6 +12629,26 @@ components:
         - type: array
           items:
             $ref: '#/components/schemas/SearchFilterScalar'
+    SearchDataQualityFilter:
+      description: >-
+        Entrance data quality range, supported on advanced-search and
+        advanced-search/export. A number or numeric string supplies the minimum
+        bound. An array contains at most two bounds: [min, max] or [min].
+        Null or blank bounds default to 0 for the minimum and 100 for the maximum.
+        Values are clamped to 0–100; non-numeric bounds cause the filter to be
+        ignored. A standalone null, blank string or empty array omits the filter.
+        Booleans and arrays with more than two bounds return a structured 400.
+      oneOf:
+        - type: number
+        - type: string
+          nullable: true
+        - type: array
+          maxItems: 2
+          items:
+            oneOf:
+              - type: number
+              - type: string
+                nullable: true
     BooleanLike:
       description: >
         A boolean flag. Accepted values are the JSON booleans `true` and

@@ -100,12 +100,68 @@ describe('Search filter validation', () => {
     );
   });
 
+  routes.slice(0, 2).forEach(([route, body]) => {
+    [
+      [true, 'filter.dataQuality'],
+      [false, 'filter.dataQuality'],
+      [[10, 20, 90], 'filter.dataQuality'],
+      [[true, 50], 'filter.dataQuality[0]'],
+      [[50, false], 'filter.dataQuality[1]'],
+    ].forEach(([dataQuality, field]) => {
+      it(`rejects invalid dataQuality ${JSON.stringify(dataQuality)} on POST /${route}`, async () => {
+        await checkBadFilter(
+          post(route, { ...body, filter: { dataQuality } }),
+          field
+        );
+      });
+    });
+  });
+
   routes.slice(2).forEach(([route, body]) => {
     it(`rejects open dataQuality bounds on POST /${route}`, async () => {
       await checkBadFilter(
         post(route, { ...body, filter: { dataQuality: [50, null] } }),
         'filter.dataQuality[1]'
       );
+    });
+
+    ['', ' \t\n '].forEach((dataQuality) => {
+      it(`omits blank dataQuality on POST /${route}`, async () => {
+        multiSearch.resolves({
+          hits: [],
+          found: 0,
+          out_of: 0,
+          page: 1,
+        });
+
+        await post(route, {
+          ...body,
+          filter: { type: 'Article', dataQuality },
+        }).expect(200);
+
+        const params =
+          route === 'search'
+            ? multiSearch.firstCall.args[0][0]
+            : search.firstCall.args[1];
+        should(params.filter_by).equal(
+          '(type:`Article`) && validationStatus:!=pending'
+        );
+      });
+    });
+  });
+
+  ['', ' \t\n '].forEach((dataQuality) => {
+    it('omits blank dataQuality in device search query', async () => {
+      await supertest(sails.hooks.http.app)
+        .get('/api/v1/devices/search')
+        .query({
+          'filter[name]': 'Logger',
+          'filter[dataQuality]': dataQuality,
+        })
+        .expect(200);
+
+      sinon.assert.calledOnce(search);
+      should(search.firstCall.args[1].filter_by).equal('name:`Logger`');
     });
   });
 
@@ -115,6 +171,12 @@ describe('Search filter validation', () => {
     [[null, null], 'dataQuality:[0..100]'],
     [50, 'dataQuality:[50..100]'],
     [[50], 'dataQuality:[50..100]'],
+    [0, 'dataQuality:[0..100]'],
+    ['0', 'dataQuality:[0..100]'],
+    [' 50 ', 'dataQuality:[50..100]'],
+    [[50, ''], 'dataQuality:[50..100]'],
+    [[' \t ', 75], 'dataQuality:[0..75]'],
+    [['', ''], 'dataQuality:[0..100]'],
   ].forEach(([dataQuality, expectedFilter]) => {
     it(`normalizes ${JSON.stringify(dataQuality)} for export`, async () => {
       await post('advanced-search/export', {
@@ -133,6 +195,8 @@ describe('Search filter validation', () => {
   [
     [null, 'country:`FR`'],
     [[], 'country:`FR`'],
+    ['', 'country:`FR`'],
+    [' \t\n ', 'country:`FR`'],
     [[50, null], 'country:`FR` || dataQuality:[50..100]'],
     [[null, null], 'country:`FR` || dataQuality:[0..100]'],
   ].forEach(([dataQuality, expectedFilter]) => {
@@ -151,7 +215,7 @@ describe('Search filter validation', () => {
   });
 
   ['advanced-search', 'advanced-search/export'].forEach((route) => {
-    [null, []].forEach((dataQuality) => {
+    [null, [], '', ' \t\n '].forEach((dataQuality) => {
       ['entrances', 'documents'].forEach((entity) => {
         it(`omits ${JSON.stringify(dataQuality)} dataQuality on ${route} for ${entity} with OR filters`, async () => {
           const filter =

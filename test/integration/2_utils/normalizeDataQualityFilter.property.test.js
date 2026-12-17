@@ -10,7 +10,28 @@ const normalizeDataQualityFilter = require('../../../api/utils/normalizeDataQual
  */
 
 describe('normalizeDataQualityFilter - Property Tests', () => {
-  [null, undefined, []].forEach((dataQuality) => {
+  [
+    [
+      [50, ''],
+      [50, 100],
+    ],
+    [
+      [' \t ', 75],
+      [0, 75],
+    ],
+    [
+      ['', ''],
+      [0, 100],
+    ],
+  ].forEach(([dataQuality, expected]) => {
+    it(`treats blank bounds in ${JSON.stringify(dataQuality)} as open`, () => {
+      should(normalizeDataQualityFilter({ dataQuality })).deepEqual({
+        dataQuality: expected,
+      });
+    });
+  });
+
+  [null, undefined, [], '', '   ', '\t\n', '\u00a0'].forEach((dataQuality) => {
     it(`omits ${JSON.stringify(dataQuality)} without mutating other filters`, () => {
       const input = { dataQuality, country: 'FR' };
 
