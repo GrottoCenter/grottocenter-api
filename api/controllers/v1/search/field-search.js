@@ -5,6 +5,7 @@ const {
 } = require('../../../services/TypesenseErrorService');
 const readBoolParam = require('../../../utils/readBoolParam');
 const normalizeBoolFilter = require('../../../utils/normalizeBoolFilter');
+const readSearchFilter = require('../../../utils/readSearchFilter');
 
 module.exports = async (req, res) => {
   const field = req.param('field');
@@ -36,8 +37,14 @@ module.exports = async (req, res) => {
     return;
   }
 
+  const { filter: rawFilter, error: shapeError } = readSearchFilter(req);
+  if (shapeError) {
+    res.badRequest(shapeError);
+    return;
+  }
+
   const { filter, error: filterError } = normalizeBoolFilter(
-    req.param('filter') ?? {},
+    rawFilter,
     'hasFiles'
   );
   if (filterError) {

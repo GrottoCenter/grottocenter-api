@@ -1,0 +1,101 @@
+/* eslint-disable global-require */
+const supertest = require('supertest');
+const sinon = require('sinon');
+const should = require('should');
+
+describe('Search filter validation', () => {
+  let search;
+  let multiSearch;
+
+  beforeEach(() => {
+    const typesense = require('../../../../config/typesense');
+    search = sinon.stub(typesense, 'search').resolves({
+      hits: [],
+      found: 0,
+      out_of: 0,
+      page: 1,
+      request_params: { collection_name: 'documents' },
+    });
+    multiSearch = sinon.stub(typesense, 'multiSearch');
+  });
+
+  afterEach(() => {
+    sinon.restore();
+  });
+
+  const post = (route, body) =>
+    supertest(sails.hooks.http.app).post(`/api/v1/${route}`).send(body);
+
+  const checkBadFilter = async (request, field) => {
+    const { body } = await request.expect(400);
+    should(body.code).equal('E_BAD_REQUEST');
+    should(body.message).containEql(field);
+    should(body.metadata.field).equal(field);
+    sinon.assert.notCalled(search);
+    sinon.assert.notCalled(multiSearch);
+  };
+
+  const documentSearch = { query: 'Spelunca', entity: 'documents', size: 60 };
+  const dateRange = { gte: '1907-01-01', lte: '1907-12-31' };
+
+  const routes = [
+    ['advanced-search', documentSearch],
+    [
+      'advanced-search/export',
+      { ...documentSearch, columns: ['id'], columnsName: ['ID'] },
+    ],
+    ['field-search', { ...documentSearch, field: 'type' }],
+    ['search', { query: 'Spelunca', entities: ['documents'] }],
+  ];
+
+  routes.forEach(([route, body]) => {
+    it(`rejects an object-valued filter on POST /${route}`, async () => {
+      await checkBadFilter(
+        post(route, { ...body, filter: { datePublication: dateRange } }),
+        'filter.datePublication'
+      );
+    });
+  });
+
+  it('rejects an object-valued filter in the device search query', async () => {
+    await checkBadFilter(
+      supertest(sails.hooks.http.app)
+        .get('/api/v1/devices/search')
+        .query({ 'filter[name][value]': 'Logger' }),
+      'filter.name'
+    );
+  });
+
+  it('rejects an array as the filter map', async () => {
+    await checkBadFilter(
+      post('advanced-search', { ...documentSearch, filter: ['1907'] }),
+      'filter'
+    );
+  });
+
+  it('rejects an object inside a filter array', async () => {
+    await checkBadFilter(
+      post('advanced-search', {
+        ...documentSearch,
+        filter: { datePublication: ['1907', dateRange] },
+      }),
+      'filter.datePublication[1]'
+    );
+  });
+
+  it('still searches for date prefixes with list, boolean and null filters', async () => {
+    await post('advanced-search', {
+      ...documentSearch,
+      filter: {
+        datePublication: '1907',
+        type: ['Article', 'Book'],
+        hasFiles: false,
+        id: null,
+      },
+    }).expect(200);
+
+    should(search.firstCall.args[1].filter_by).equal(
+      '(datePublication:=1907* && type:=[`Article`,`Book`] && hasFiles:=false) && validationStatus:!=pending'
+    );
+  });
+});
