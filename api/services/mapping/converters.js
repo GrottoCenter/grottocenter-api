@@ -49,12 +49,6 @@ const avatarUrlOf = (source) => {
     : null;
 };
 
-// Unknown and Multiple authors are existing catalogue records. Keep these
-// IDs in sync with PROTECTED_AUTHOR_LABEL_IDS in the document form
-// (https://github.com/GrottoCenter/grottocenter-front/issues/1599).
-// Their nickname supplies the bibliographic credit.
-const SHARED_ATTRIBUTION_IDS = new Set([33, 41378]);
-
 const c = {
   toCave: (source, meta) => {
     const result = {
@@ -197,14 +191,11 @@ const c = {
         : CaverService.getCaverType(source.mail),
   }),
 
-  toDocumentAuthor: (source) => {
-    const sharedAttribution = SHARED_ATTRIBUTION_IDS.has(source.id);
-    return {
-      ...c.toDocumentPerson(source),
-      name: sharedAttribution ? null : source.name,
-      surname: sharedAttribution ? null : source.surname,
-    };
-  },
+  toDocumentAuthor: (source) => ({
+    ...c.toDocumentPerson(source),
+    name: source.name,
+    surname: source.surname,
+  }),
 
   toListCaver: (source) => ({
     id: source.id,

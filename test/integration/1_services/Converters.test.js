@@ -1,6 +1,5 @@
 const should = require('should');
 const converters = require('../../../api/services/mapping/converters');
-const sharedAttributions = require('../../fixtures/documentSharedAttribution.json');
 
 // A full t_caver row, as .populate('author') returns it.
 const fullCaver = (id, nickname) => ({
@@ -61,18 +60,34 @@ describe('Converters Service', () => {
       ]);
     });
 
-    it('should keep the citation label of shared attribution records', () => {
+    it('should preserve stored names regardless of the author id', () => {
+      const authors = [
+        {
+          id: 33,
+          nickname: 'Unknown',
+          name: 'Unknown',
+          surname: 'Unknown',
+          mail: 'unknown@mail.no',
+        },
+        {
+          id: 41378,
+          nickname: 'Auteurs multiples',
+          name: 'Auteurs',
+          surname: 'multiples',
+          mail: 'multiple@mail.no',
+        },
+      ];
       const result = converters.toCitationDocument({
-        authors: sharedAttributions,
+        authors,
       });
 
       should(result.authors).eql(
-        sharedAttributions.map(({ id, nickname }) => ({
+        authors.map(({ id, nickname, name, surname }) => ({
           id,
           nickname,
           type: 'AUTHOR',
-          name: null,
-          surname: null,
+          name,
+          surname,
         }))
       );
     });

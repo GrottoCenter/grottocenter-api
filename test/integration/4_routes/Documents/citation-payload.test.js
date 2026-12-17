@@ -1,7 +1,6 @@
 const supertest = require('supertest');
 const should = require('should');
 const AuthTokenService = require('../../AuthTokenService');
-const sharedAttributions = require('../../../fixtures/documentSharedAttribution.json');
 
 /**
  * Pins the citation payload on every route that embeds documents through
@@ -67,9 +66,6 @@ describe('Document citation payload on embedded document lists', () => {
       surname: 'Martin',
       mail: 'citation_coauthor@mail.no',
     }).fetch();
-    await TCaver.createEach(
-      sharedAttributions.map((person) => ({ ...person }))
-    );
 
     // A document title lives in its descriptions, not on the document row, so
     // every level of the chain needs one for its `title` to resolve.
@@ -127,9 +123,6 @@ describe('Document citation payload on embedded document lists', () => {
         document: citedDoc.id,
         caver: creditOnlyAuthor.id,
       }),
-      ...sharedAttributions.map(({ id }) =>
-        JDocumentCaverAuthor.create({ document: citedDoc.id, caver: id })
-      ),
       JDocumentGrottoAuthor.create({
         document: citedDoc.id,
         grotto: authorOrg.id,
@@ -181,17 +174,13 @@ describe('Document citation payload on embedded document lists', () => {
     await Promise.all([
       TGrotto.destroy({ id: [editorOrg.id, libraryOrg.id, authorOrg.id] }),
       TCaver.destroy({
-        id: [
-          author.id,
-          creditOnlyAuthor.id,
-          ...sharedAttributions.map(({ id }) => id),
-        ],
+        id: [author.id, creditOnlyAuthor.id],
       }),
     ]);
   });
 
   const shouldExposePersonAuthors = (authors) => {
-    should(authors).have.length(2 + sharedAttributions.length);
+    should(authors).have.length(2);
     should(authors.find((entry) => entry.id === author.id)).eql({
       id: author.id,
       nickname: 'citation_author',
@@ -205,15 +194,6 @@ describe('Document citation payload on embedded document lists', () => {
       type: 'AUTHOR',
       name: null,
       surname: 'Martin',
-    });
-    sharedAttributions.forEach(({ id, nickname }) => {
-      should(authors.find((entry) => entry.id === id)).eql({
-        id,
-        nickname,
-        type: 'AUTHOR',
-        name: null,
-        surname: null,
-      });
     });
   };
 

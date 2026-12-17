@@ -13649,11 +13649,11 @@ components:
         name:
           type: string
           nullable: true
-          description: Public given name. Null when absent or for a shared attribution record.
+          description: Public given name. Null when absent.
         surname:
           type: string
           nullable: true
-          description: Public family name. Null when absent or for a shared attribution record.
+          description: Public family name. Null when absent.
 
     Document-identifierType:
       type: object
