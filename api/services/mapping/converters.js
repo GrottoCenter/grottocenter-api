@@ -1,4 +1,5 @@
 /* eslint-disable no-underscore-dangle */
+const CaverService = require('../CaverService');
 const { postgreIntervalObjectToDbString } = require('../CommentService');
 const CaveModel = require('./models/CaveModel');
 const CaverModel = require('./models/CaverModel');
@@ -181,6 +182,21 @@ const c = {
     nickname: source.nickname,
   }),
 
+  toDocumentPerson: (source) => ({
+    ...c.toSimpleCaver(source),
+    // Search results and some snapshots only carry a public reference.
+    type:
+      source.mail === undefined
+        ? source.type
+        : CaverService.getCaverType(source.mail),
+  }),
+
+  toDocumentAuthor: (source) => ({
+    ...c.toDocumentPerson(source),
+    name: source.name,
+    surname: source.surname,
+  }),
+
   toListCaver: (source) => ({
     id: source.id,
     nickname: source.nickname,
@@ -331,7 +347,7 @@ const c = {
   // associations unpopulated, and must stick to toSimpleDocument.
   toCitationDocument: (source) => ({
     ...c.toSimpleDocument(source),
-    authors: toList('authors', source, c.toSimpleCaver),
+    authors: toList('authors', source, c.toDocumentAuthor),
     authorsOrganization: toList(
       'authorsOrganization',
       source,
@@ -373,16 +389,16 @@ const c = {
       ...c.toDocumentValidationStatus(source),
 
       creator:
-        convertIfObject(source.author, c.toSimpleCaver) ?? source.creator,
+        convertIfObject(source.author, c.toDocumentPerson) ?? source.creator,
       creatorComment: source.authorComment ?? source.creatorComment ?? null,
-      authors: toList('authors', source, c.toSimpleCaver),
+      authors: toList('authors', source, c.toDocumentAuthor),
       authorsOrganization: toList(
         'authorsOrganization',
         source,
         c.toSimpleOrganization
       ),
-      reviewer: convertIfObject(source.reviewer, c.toSimpleCaver),
-      validator: convertIfObject(source.validator, c.toSimpleCaver),
+      reviewer: convertIfObject(source.reviewer, c.toDocumentPerson),
+      validator: convertIfObject(source.validator, c.toDocumentPerson),
       validatorComment: source.validationComment,
       editor: convertIfObject(source.editor, c.toSimpleOrganization),
       library: convertIfObject(source.library, c.toSimpleOrganization),

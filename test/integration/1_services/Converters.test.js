@@ -24,6 +24,75 @@ const snapshotDescription = {
 };
 
 describe('Converters Service', () => {
+  describe('document authors', () => {
+    it('should preserve nickname-only search data without inferring a person type', () => {
+      const searchAuthor = { nickname: 'Search author' };
+      const result = converters.toDocument({
+        id: 1,
+        authors: [searchAuthor],
+        creator: 'Search creator',
+      });
+
+      should(JSON.parse(JSON.stringify(result.authors))).eql([searchAuthor]);
+      should(result.creator).equal('Search creator');
+    });
+
+    it('should use the profile classification when a person has no mail', () => {
+      const person = {
+        id: 1,
+        nickname: 'Legacy author',
+        mail: null,
+        name: 'Alice',
+        surname: null,
+      };
+      const result = converters.toDocument({
+        author: person,
+        authors: [person],
+      });
+
+      should(result.creator).eql({
+        id: 1,
+        nickname: 'Legacy author',
+        type: 'AUTHOR',
+      });
+      should(result.authors).eql([
+        { ...result.creator, name: 'Alice', surname: null },
+      ]);
+    });
+
+    it('should preserve stored names regardless of the author id', () => {
+      const authors = [
+        {
+          id: 33,
+          nickname: 'Unknown',
+          name: 'Unknown',
+          surname: 'Unknown',
+          mail: 'unknown@mail.no',
+        },
+        {
+          id: 41378,
+          nickname: 'Auteurs multiples',
+          name: 'Auteurs',
+          surname: 'multiples',
+          mail: 'multiple@mail.no',
+        },
+      ];
+      const result = converters.toCitationDocument({
+        authors,
+      });
+
+      should(result.authors).eql(
+        authors.map(({ id, nickname, name, surname }) => ({
+          id,
+          nickname,
+          type: 'AUTHOR',
+          name,
+          surname,
+        }))
+      );
+    });
+  });
+
   describe('toDocumentDescriptions()', () => {
     it('should return empty object when sources is null', () => {
       const result = converters.toDocumentDescriptions(null);
