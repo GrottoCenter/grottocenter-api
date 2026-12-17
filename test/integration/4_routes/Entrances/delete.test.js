@@ -166,11 +166,12 @@ describe('Entrance features', () => {
     });
 
     it('preserves the source and its practice links when the merge target is invalid', async () => {
-      const entrance = await TEntrance.create({
-        author: 1,
-        latitude: '0',
-        longitude: '0',
-      }).fetch();
+      const data = { author: 1, latitude: '0', longitude: '0' };
+      const entrance = await TEntrance.create({ ...data }).fetch();
+      const [deletedTarget, redirectedTarget] = await TEntrance.createEach([
+        { ...data, isDeleted: true },
+        { ...data, redirectTo: entrance.id },
+      ]).fetch();
       await JCaverEntrancePractice.create({
         caver: 1,
         entrance: entrance.id,
@@ -178,7 +179,15 @@ describe('Entrance features', () => {
       });
 
       try {
-        const invalidTargets = ['999999', 'bogus', '4bad', '2147483648'];
+        const invalidTargets = [
+          '999999',
+          'bogus',
+          '4bad',
+          '2147483648',
+          deletedTarget.id,
+          redirectedTarget.id,
+          entrance.id,
+        ];
         const responses = await Promise.all(
           invalidTargets.map((entityId) =>
             supertest(sails.hooks.http.app)
@@ -187,7 +196,12 @@ describe('Entrance features', () => {
               .set('Authorization', adminToken)
           )
         );
-        should(responses.map(({ status }) => status)).eql([400, 400, 400, 400]);
+        responses.forEach(({ status }, index) => {
+          should(status).equal(
+            400,
+            `Invalid merge target ${invalidTargets[index]}`
+          );
+        });
         should(await TEntrance.findOne(entrance.id)).have.property(
           'isDeleted',
           false
@@ -200,6 +214,9 @@ describe('Entrance features', () => {
         ).have.property('status', 'goal');
       } finally {
         await JCaverEntrancePractice.destroy({ entrance: entrance.id });
+        await TEntrance.destroy({
+          id: [deletedTarget.id, redirectedTarget.id],
+        });
         await TEntrance.destroy({ id: entrance.id });
       }
     });

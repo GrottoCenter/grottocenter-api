@@ -78,6 +78,15 @@ describe('Caver features', () => {
       });
     });
 
+    it('rejects a caver merge into itself', async () => {
+      await supertest(sails.hooks.http.app)
+        .delete('/api/v1/cavers/100')
+        .query({ entityId: 100 })
+        .set('Authorization', adminToken)
+        .expect(400);
+      should(await TCaver.findOne(100)).not.be.undefined();
+    });
+
     it('should keep the source and its links when the target disappears during the merge', async () => {
       const source = await CaverService.createNonUserCaver({
         name: 'VanishingMergeSource',

@@ -1,3 +1,5 @@
+const { randomUUID } = require('node:crypto');
+const jwt = require('jsonwebtoken');
 const supertest = require('supertest');
 const should = require('should');
 const CaverService = require('../../../../api/services/CaverService');
@@ -78,6 +80,77 @@ describe('Caver explored entrances features', () => {
     afterEach(async () => {
       await JCaverEntrancePractice.destroy({ entrance: testEntrance.id });
       await TEntrance.updateOne(testEntrance.id).set({ isSensitive: false });
+    });
+
+    it('disables goal writes during rollout and still allows exploration writes and removal', async () => {
+      const { custom } = sails.config;
+      const previous = custom.entranceGoalsEnabled;
+      custom.entranceGoalsEnabled = false;
+      try {
+        const { body } = await setStatus('goal').expect(503);
+        should(body).have.property('code', 'E_GOALS_UNAVAILABLE');
+        should(
+          await JCaverEntrancePractice.count({
+            entrance: testEntrance.id,
+            caver: userId,
+          })
+        ).equal(0);
+
+        await setStatus('explored').expect(204);
+        await clearStatus().expect(204);
+      } finally {
+        custom.entranceGoalsEnabled = previous;
+      }
+    });
+
+    it('returns a structured 401 for a revoked token', async () => {
+      const owner = await TCaver.create({
+        nickname: 'Practice owner',
+        mail: `${randomUUID()}@example.com`,
+        language: 'fra',
+        dateInscription: new Date(),
+      }).fetch();
+      const blacklist = sails.services.blacklistservice;
+      const token = sails.services.tokenservice.issue(
+        {
+          id: owner.id,
+          nickname: owner.nickname,
+          groups: [],
+          iat: Math.floor(Date.now() / 1000) - 1,
+        },
+        3600,
+        'Authentication'
+      );
+      const request = () =>
+        client()
+          .delete(
+            `/api/v1/entrances/${testEntrance.id}/cavers/${owner.id}/practice`
+          )
+          .set('Authorization', `Bearer ${token}`);
+
+      try {
+        await request().expect(204);
+        await blacklist.revoke(owner.id);
+        const { body } = await request().expect(401);
+        should(body).have.property('code', 'E_UNAUTHORIZED');
+      } finally {
+        blacklist.getCache().delete(owner.id);
+        await TTokenBlacklist.destroy({ id_caver: owner.id });
+        await TCaver.destroyOne({ id: owner.id });
+      }
+    });
+
+    it('returns a structured 401 for a signed token without iat', async () => {
+      const token = jwt.sign(
+        { id: userId, nickname: 'Practice owner', groups: [] },
+        sails.services.tokenservice.tokenSalt,
+        { noTimestamp: true, expiresIn: 3600, subject: 'Authentication' }
+      );
+      const { body } = await client()
+        .delete(`${path}/practice`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(401);
+      should(body).have.property('code', 'E_UNAUTHORIZED');
     });
 
     it('sets and clears both statuses, with idempotent repeats', async () => {

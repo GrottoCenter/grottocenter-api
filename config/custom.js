@@ -29,10 +29,10 @@ module.exports.custom = {
    * Ceiling on the rows POST /bibliographic-metadata/search returns (the `total` stays exact).
    * Raw value: BibliographicMetadataService.getSearchMaxRows() validates it and owns the default.
    */
+  biblioSearchMaxRows: process.env.BIBLIO_SEARCH_MAX_ROWS,
+
   // Disable while old API instances may still read the junction table.
   entranceGoalsEnabled: process.env.ENTRANCE_GOALS_ENABLED !== 'false',
-
-  biblioSearchMaxRows: process.env.BIBLIO_SEARCH_MAX_ROWS,
 
   /** *************************************************************************************
    *                                                                                      *
