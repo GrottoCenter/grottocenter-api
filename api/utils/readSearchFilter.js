@@ -1,6 +1,15 @@
 const isScalar = (value) =>
   ['string', 'number', 'boolean'].includes(typeof value);
 
+const isDataQualityBound = (value) => {
+  if (value === null) return true;
+  if (typeof value === 'number') return Number.isInteger(value);
+  if (typeof value !== 'string') return false;
+  const parsed = Number(value);
+  // Non-numeric strings are omitted by the normalizer.
+  return Number.isNaN(parsed) || Number.isInteger(parsed);
+};
+
 const invalidFilter = (req, field, expected) => ({
   error: sails.helpers.formatStructuredError(
     req,
@@ -29,7 +38,7 @@ module.exports = (req, { allowOpenDataQualityBounds = false } = {}) => {
       }
       const invalidIndex = value.findIndex(
         (item) =>
-          (isDataQualityRange && typeof item === 'boolean') ||
+          (isDataQualityRange && !isDataQualityBound(item)) ||
           (!isScalar(item) && !(isDataQualityRange && item === null))
       );
       if (invalidIndex !== -1) {
@@ -37,15 +46,15 @@ module.exports = (req, { allowOpenDataQualityBounds = false } = {}) => {
           req,
           `filter.${field}[${invalidIndex}]`,
           isDataQualityRange
-            ? 'a string, number, or null'
+            ? 'an integer, an integer string, or null'
             : 'a string, number, or boolean'
         );
       }
-    } else if (isDataQualityRange && typeof value === 'boolean') {
+    } else if (isDataQualityRange && !isDataQualityBound(value)) {
       return invalidFilter(
         req,
         'filter.dataQuality',
-        'a string, number, null, or an array of at most two bounds'
+        'an integer, an integer string, null, or an array of at most two bounds'
       );
     } else if (
       field === 'datePublication' &&

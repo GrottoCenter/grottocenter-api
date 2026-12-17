@@ -12632,21 +12632,23 @@ components:
     SearchDataQualityFilter:
       description: >-
         Entrance data quality range, supported on advanced-search and
-        advanced-search/export. A number or numeric string supplies the minimum
-        bound. An array contains at most two bounds: [min, max] or [min].
+        advanced-search/export, only valid for entity=entrances.
+        An integer or an integer string supplies the minimum bound.
+        An array contains at most two bounds: [min, max] or [min].
         Null or blank bounds default to 0 for the minimum and 100 for the maximum.
         Values are clamped to 0–100; non-numeric bounds cause the filter to be
         ignored. A standalone null, blank string or empty array omits the filter.
-        Booleans and arrays with more than two bounds return a structured 400.
+        Booleans, fractional or infinite numeric bounds, and arrays with more
+        than two bounds return a structured 400 with the offending field or index.
       oneOf:
-        - type: number
+        - type: integer
         - type: string
           nullable: true
         - type: array
           maxItems: 2
           items:
             oneOf:
-              - type: number
+              - type: integer
               - type: string
                 nullable: true
     BooleanLike:

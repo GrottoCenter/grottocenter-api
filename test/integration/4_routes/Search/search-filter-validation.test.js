@@ -107,6 +107,14 @@ describe('Search filter validation', () => {
       [[10, 20, 90], 'filter.dataQuality'],
       [[true, 50], 'filter.dataQuality[0]'],
       [[50, false], 'filter.dataQuality[1]'],
+      [50.5, 'filter.dataQuality'],
+      ['50.5', 'filter.dataQuality'],
+      [-0.5, 'filter.dataQuality'],
+      [100.5, 'filter.dataQuality'],
+      [[50.5, 75], 'filter.dataQuality[0]'],
+      [[50, '75.5'], 'filter.dataQuality[1]'],
+      [[' 5.05e1 ', null], 'filter.dataQuality[0]'],
+      ['Infinity', 'filter.dataQuality'],
     ].forEach(([dataQuality, field]) => {
       it(`rejects invalid dataQuality ${JSON.stringify(dataQuality)} on POST /${route}`, async () => {
         await checkBadFilter(
@@ -177,6 +185,9 @@ describe('Search filter validation', () => {
     [[50, ''], 'dataQuality:[50..100]'],
     [[' \t ', 75], 'dataQuality:[0..75]'],
     [['', ''], 'dataQuality:[0..100]'],
+    ['50.0', 'dataQuality:[50..100]'],
+    [['-10', '110'], 'dataQuality:[0..100]'],
+    [['5e1', '7.5e1'], 'dataQuality:[50..75]'],
   ].forEach(([dataQuality, expectedFilter]) => {
     it(`normalizes ${JSON.stringify(dataQuality)} for export`, async () => {
       await post('advanced-search/export', {
