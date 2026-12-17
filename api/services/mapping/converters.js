@@ -1,4 +1,5 @@
 /* eslint-disable no-underscore-dangle */
+const CaverService = require('../CaverService');
 const { postgreIntervalObjectToDbString } = require('../CommentService');
 const CaveModel = require('./models/CaveModel');
 const CaverModel = require('./models/CaverModel');
@@ -47,6 +48,10 @@ const avatarUrlOf = (source) => {
     ? FileService.avatar.getUrl(source.avatarPath)
     : null;
 };
+
+// Shared attribution records (Unknown and Multiple authors) use their
+// nickname as the bibliographic credit.
+const SHARED_ATTRIBUTION_IDS = new Set([33, 41378]);
 
 const c = {
   toCave: (source, meta) => {
@@ -180,6 +185,24 @@ const c = {
     id: source.id,
     nickname: source.nickname,
   }),
+
+  toDocumentPerson: (source) => ({
+    ...c.toSimpleCaver(source),
+    // Search results and some snapshots only carry a public reference.
+    type:
+      source.mail === undefined
+        ? source.type
+        : CaverService.getCaverType(source.mail),
+  }),
+
+  toDocumentAuthor: (source) => {
+    const sharedAttribution = SHARED_ATTRIBUTION_IDS.has(source.id);
+    return {
+      ...c.toDocumentPerson(source),
+      name: sharedAttribution ? null : source.name,
+      surname: sharedAttribution ? null : source.surname,
+    };
+  },
 
   toListCaver: (source) => ({
     id: source.id,
@@ -331,7 +354,7 @@ const c = {
   // associations unpopulated, and must stick to toSimpleDocument.
   toCitationDocument: (source) => ({
     ...c.toSimpleDocument(source),
-    authors: toList('authors', source, c.toSimpleCaver),
+    authors: toList('authors', source, c.toDocumentAuthor),
     authorsOrganization: toList(
       'authorsOrganization',
       source,
@@ -373,16 +396,16 @@ const c = {
       ...c.toDocumentValidationStatus(source),
 
       creator:
-        convertIfObject(source.author, c.toSimpleCaver) ?? source.creator,
+        convertIfObject(source.author, c.toDocumentPerson) ?? source.creator,
       creatorComment: source.authorComment ?? source.creatorComment ?? null,
-      authors: toList('authors', source, c.toSimpleCaver),
+      authors: toList('authors', source, c.toDocumentAuthor),
       authorsOrganization: toList(
         'authorsOrganization',
         source,
         c.toSimpleOrganization
       ),
-      reviewer: convertIfObject(source.reviewer, c.toSimpleCaver),
-      validator: convertIfObject(source.validator, c.toSimpleCaver),
+      reviewer: convertIfObject(source.reviewer, c.toDocumentPerson),
+      validator: convertIfObject(source.validator, c.toDocumentPerson),
       validatorComment: source.validationComment,
       editor: convertIfObject(source.editor, c.toSimpleOrganization),
       library: convertIfObject(source.library, c.toSimpleOrganization),

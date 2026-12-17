@@ -5,6 +5,9 @@ module.exports = {
   isARealCaver: (email) =>
     Boolean(email) && !email.toLowerCase().endsWith('@mail.no'),
 
+  getCaverType: (email) =>
+    module.exports.isARealCaver(email) ? 'CAVER' : 'AUTHOR',
+
   /**
    * Count the "real" users (@see REAL_USERS_QUERY)
    */
@@ -84,7 +87,7 @@ module.exports = {
     delete caver.activationCode;
     delete caver.password;
 
-    caver.type = module.exports.isARealCaver(caver.mail) ? 'CAVER' : 'AUTHOR';
+    caver.type = module.exports.getCaverType(caver.mail);
 
     // Required here rather than at the top of the file: DocumentService pulls in
     // utils/csvHelper, which requires this service back, so a top-level capture

@@ -24,6 +24,58 @@ const snapshotDescription = {
 };
 
 describe('Converters Service', () => {
+  describe('document authors', () => {
+    it('should preserve nickname-only search data without inferring a person type', () => {
+      const searchAuthor = { nickname: 'Search author' };
+      const result = converters.toDocument({
+        id: 1,
+        authors: [searchAuthor],
+        creator: 'Search creator',
+      });
+
+      should(JSON.parse(JSON.stringify(result.authors))).eql([searchAuthor]);
+      should(result.creator).equal('Search creator');
+    });
+
+    it('should keep the citation label of shared attribution records', () => {
+      const result = converters.toCitationDocument({
+        authors: [
+          {
+            id: 33,
+            nickname: 'Unknown',
+            name: 'Unknown',
+            surname: 'Unknown',
+            mail: 'unknown@mail.no',
+          },
+          {
+            id: 41378,
+            nickname: 'Various authors',
+            name: 'Various',
+            surname: 'authors',
+            mail: 'various@mail.no',
+          },
+        ],
+      });
+
+      should(result.authors).eql([
+        {
+          id: 33,
+          nickname: 'Unknown',
+          type: 'AUTHOR',
+          name: null,
+          surname: null,
+        },
+        {
+          id: 41378,
+          nickname: 'Various authors',
+          type: 'AUTHOR',
+          name: null,
+          surname: null,
+        },
+      ]);
+    });
+  });
+
   describe('toDocumentDescriptions()', () => {
     it('should return empty object when sources is null', () => {
       const result = converters.toDocumentDescriptions(null);

@@ -36,7 +36,7 @@ describe('Document find', () => {
       descriptions: [desc.id],
       modifiedDocJson: {
         reviewerId: 2,
-        documentData: { type: 17 },
+        documentData: { type: 17, authors: [1] },
         descriptionData: { title: 'Modified', body: 'Modified body' },
       },
     }).fetch();
@@ -84,6 +84,8 @@ describe('Document find', () => {
           if (err) return done(err);
           should(res.body).have.property('id', testDocId);
           should(res.body).have.property('type');
+          should(res.body).have.property('reviewer', null);
+          should(res.body).have.property('validator', null);
           return done();
         });
     });
@@ -99,6 +101,15 @@ describe('Document find', () => {
         .end((err, res) => {
           if (err) return done(err);
           should(res.body).have.property('id');
+          should(res.body.authors).eql([
+            {
+              id: 1,
+              nickname: 'Admin1',
+              type: 'CAVER',
+              name: 'Adrien',
+              surname: 'Admo',
+            },
+          ]);
           return done();
         });
     });

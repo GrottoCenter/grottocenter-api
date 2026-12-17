@@ -2641,7 +2641,9 @@ paths:
         Moderator role (either one) gets the full record with `isDeleted: true`;
         anyone else gets a partial record (`id`, `isDeleted`, `redirectTo`,
         `author`, `reviewer`, `dateInscription`, `dateReviewed`, `name`,
-        `language`).
+        `language`). The full document includes the public names and type of
+        people credited as authors and the type of populated creator, reviewer
+        and validator references.
       parameters:
         - name: id
           in: path
@@ -2668,6 +2670,8 @@ paths:
                 $ref: '#/components/schemas/Document'
         '404':
           description: Document not found.
+        '500':
+          description: Internal server error.
 
     put:
       tags:
@@ -13165,6 +13169,8 @@ components:
             $ref: '#/components/schemas/Organization'
         surname:
           type: string
+        type:
+          $ref: '#/components/schemas/CaverType'
         customMessage:
           type: string
           nullable: true
@@ -13448,17 +13454,22 @@ components:
             index is rebuilt with this field.
         validationStatus:
           $ref: '#/components/schemas/DocumentValidationStatus'
+        authors:
+          type: array
+          description: People credited as authors. Search results carry only their nicknames.
+          items:
+            $ref: '#/components/schemas/DocumentAuthor'
         authorsOrganization:
           type: array
           items:
-            type: object
-            properties:
-              id:
-                type: integer
-              name:
-                type: string
+            $ref: '#/components/schemas/SimpleOrganization'
         cave:
           $ref: '#/components/schemas/Cave'
+        creator:
+          oneOf:
+            - $ref: '#/components/schemas/DocumentPerson'
+            - type: string
+              description: Nickname in search results.
         attachedTo:
           type: object
           nullable: true
@@ -13516,7 +13527,10 @@ components:
               text:
                 type: string
         editor:
-          $ref: '#/components/schemas/Organization'
+          type: object
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/SimpleOrganization'
         entrances:
           type: array
           items:
@@ -13544,7 +13558,10 @@ components:
           items:
             $ref: '#/components/schemas/Language'
         library:
-          $ref: '#/components/schemas/Organization'
+          type: object
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/SimpleOrganization'
         license:
           $ref: '#/components/schemas/License'
         mainLanguage:
@@ -13582,7 +13599,7 @@ components:
           items:
             $ref: '#/components/schemas/Region'
         reviewer:
-          $ref: '#/components/schemas/Caver'
+          $ref: '#/components/schemas/DocumentPerson'
         subjects:
           type: array
           items:
@@ -13611,7 +13628,32 @@ components:
         validationComment:
           type: string
         validator:
-          $ref: '#/components/schemas/Caver'
+          $ref: '#/components/schemas/DocumentPerson'
+
+    DocumentPerson:
+      type: object
+      nullable: true
+      properties:
+        id:
+          type: integer
+        nickname:
+          type: string
+        type:
+          $ref: '#/components/schemas/CaverType'
+
+    DocumentAuthor:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/DocumentPerson'
+      properties:
+        name:
+          type: string
+          nullable: true
+          description: Public given name. Null when absent or for a shared attribution record.
+        surname:
+          type: string
+          nullable: true
+          description: Public family name. Null when absent or for a shared attribution record.
 
     Document-identifierType:
       type: object
@@ -13733,14 +13775,13 @@ components:
     CitationDocument:
       type: object
       description: >
-        A document as returned inside an entrance or a massif: the fields
-        needed to list it and to build its bibliographic citation. Lighter
-        than Document, which is only returned by the /documents endpoints.
+        A document embedded in another entity, with the fields needed to list
+        it and build its bibliographic citation.
       properties:
         authors:
           type: array
           items:
-            $ref: '#/components/schemas/SimpleCaver'
+            $ref: '#/components/schemas/DocumentAuthor'
         authorsOrganization:
           type: array
           items:
@@ -15086,6 +15127,11 @@ components:
           format: uri
           nullable: true
           description: Public avatar URL. Null when no avatar is available.
+
+    CaverType:
+      type: string
+      description: CAVER identifies a user account. AUTHOR identifies a person credited without an account.
+      enum: [CAVER, AUTHOR]
 
     SimpleCaver:
       type: object

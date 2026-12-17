@@ -20,6 +20,7 @@ describe('Document citation payload on embedded document lists', () => {
   let libraryOrg;
   let authorOrg;
   let author;
+  let creditOnlyAuthor;
   let collectionDoc;
   let parentDoc;
   let citedDoc;
@@ -56,7 +57,14 @@ describe('Document citation payload on embedded document lists', () => {
 
     author = await TCaver.create({
       nickname: 'citation_author',
+      name: 'Jean',
+      surname: 'Dupont',
       mail: 'citation_author@test.com',
+    }).fetch();
+    creditOnlyAuthor = await TCaver.create({
+      nickname: 'citation_coauthor',
+      surname: 'Martin',
+      mail: 'citation_coauthor@mail.no',
     }).fetch();
 
     // A document title lives in its descriptions, not on the document row, so
@@ -93,6 +101,9 @@ describe('Document citation payload on embedded document lists', () => {
 
     citedDoc = await createDoc(CITED_TITLE, {
       type: 18, // Article
+      author: author.id,
+      reviewer: author.id,
+      validator: creditOnlyAuthor.id,
       parent: parentDoc.id,
       editor: editorOrg.id,
       library: libraryOrg.id,
@@ -108,6 +119,10 @@ describe('Document citation payload on embedded document lists', () => {
 
     await Promise.all([
       JDocumentCaverAuthor.create({ document: citedDoc.id, caver: author.id }),
+      JDocumentCaverAuthor.create({
+        document: citedDoc.id,
+        caver: creditOnlyAuthor.id,
+      }),
       JDocumentGrottoAuthor.create({
         document: citedDoc.id,
         grotto: authorOrg.id,
@@ -158,9 +173,27 @@ describe('Document citation payload on embedded document lists', () => {
     });
     await Promise.all([
       TGrotto.destroy({ id: [editorOrg.id, libraryOrg.id, authorOrg.id] }),
-      TCaver.destroy({ id: author.id }),
+      TCaver.destroy({ id: [author.id, creditOnlyAuthor.id] }),
     ]);
   });
+
+  const shouldExposePersonAuthors = (authors) => {
+    should(authors).have.length(2);
+    should(authors.find((entry) => entry.id === author.id)).eql({
+      id: author.id,
+      nickname: 'citation_author',
+      type: 'CAVER',
+      name: 'Jean',
+      surname: 'Dupont',
+    });
+    should(authors.find((entry) => entry.id === creditOnlyAuthor.id)).eql({
+      id: creditOnlyAuthor.id,
+      nickname: 'citation_coauthor',
+      type: 'AUTHOR',
+      name: null,
+      surname: 'Martin',
+    });
+  };
 
   /**
    * Asserts the full citation shape, including the fields that only
@@ -186,7 +219,7 @@ describe('Document citation payload on embedded document lists', () => {
     should(document.library).have.property('type', 'LIBRARY');
     should(document.authorsOrganization[0]).have.property('type', 'RESEARCH');
 
-    should(document.authors.map((a) => a.id)).containDeep([author.id]);
+    shouldExposePersonAuthors(document.authors);
 
     // The Issue: supplies the number and the publication date of the reference.
     // An Article cannot carry `issue` itself, so without this level the number
@@ -240,6 +273,26 @@ describe('Document citation payload on embedded document lists', () => {
     should(res.body.editor).have.property('type', 'EDITION');
     should(res.body.library).have.property('type', 'LIBRARY');
     should(res.body.authorsOrganization[0]).have.property('type', 'RESEARCH');
+  });
+
+  it('should expose public person fields on GET /documents/:id', async () => {
+    const { body } = await supertest(sails.hooks.http.app)
+      .get(`/api/v1/documents/${citedDoc.id}`)
+      .set('Accept', 'application/json')
+      .expect(200);
+
+    shouldExposePersonAuthors(body.authors);
+    should(body.creator).eql({
+      id: author.id,
+      nickname: 'citation_author',
+      type: 'CAVER',
+    });
+    should(body.reviewer).eql(body.creator);
+    should(body.validator).eql({
+      id: creditOnlyAuthor.id,
+      nickname: 'citation_coauthor',
+      type: 'AUTHOR',
+    });
   });
 
   it('should expose the citation fields on GET /caves/:id', async () => {
