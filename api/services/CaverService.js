@@ -1,4 +1,5 @@
 const CommonService = require('./CommonService');
+const EntrancePracticeService = require('./EntrancePracticeService');
 const NameService = require('./NameService');
 
 module.exports = {
@@ -74,7 +75,6 @@ module.exports = {
         limit: 10,
         sort: [{ dateInscription: 'DESC' }],
       })
-      .populate('exploredEntrances')
       .populate('grottos')
       .populate('groups')
       .populate('subscribedToCountries')
@@ -95,9 +95,9 @@ module.exports = {
     // eslint-disable-next-line global-require
     const DocumentService = require('./DocumentService');
 
-    const [authoredCount] = await Promise.all([
+    const [authoredCount, practice] = await Promise.all([
       DocumentService.countAuthoredByCaver(caverId),
-      NameService.setNames(caver.exploredEntrances, 'entrance'),
+      EntrancePracticeService.listForCaver(caverId),
       NameService.setNames(caver.grottos, 'grotto'),
       NameService.setNames(caver.subscribedToMassifs, 'massif'),
     ]);
@@ -114,7 +114,7 @@ module.exports = {
       avatarPath: caver.avatarPath,
       groups: caver.groups,
       grottos: caver.grottos,
-      exploredEntrances: caver.exploredEntrances,
+      ...practice,
       documents: caver.documents,
       authoredCount,
       subscribedToMassifs: caver.subscribedToMassifs,

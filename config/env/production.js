@@ -243,6 +243,9 @@ module.exports = {
    *                                                                         *
    ************************************************************************** */
   custom: {
+    // Opt in once all deployed API instances understand practice statuses.
+    entranceGoalsEnabled: process.env.ENTRANCE_GOALS_ENABLED === 'true',
+
     baseUrl: 'https://grottocenter.org',
   },
 };

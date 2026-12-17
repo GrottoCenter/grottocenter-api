@@ -99,6 +99,11 @@ CREATE INDEX IF NOT EXISTS j_caver_cave_explorer_id_caver_idx ON j_caver_cave_ex
 CREATE INDEX IF NOT EXISTS j_caver_cave_explorer_id_cave_idx ON j_caver_cave_explorer (id_cave);
 CREATE INDEX IF NOT EXISTS j_caver_entrance_explorer_id_caver_idx ON j_caver_entrance_explorer (id_caver);
 CREATE INDEX IF NOT EXISTS j_caver_entrance_explorer_id_entrance_idx ON j_caver_entrance_explorer (id_entrance);
+ALTER TABLE j_caver_entrance_explorer
+  ALTER COLUMN status SET DEFAULT 'explored',
+  ALTER COLUMN status SET NOT NULL,
+  DROP CONSTRAINT IF EXISTS j_caver_entrance_explorer_status_check,
+  ADD CONSTRAINT j_caver_entrance_explorer_status_check CHECK (status IN ('goal', 'explored'));
 CREATE UNIQUE INDEX IF NOT EXISTS j_caver_entrance_explorer_unique ON j_caver_entrance_explorer (id_entrance, id_caver);
 CREATE INDEX IF NOT EXISTS idx_document_id_parent ON t_document(id_parent) WHERE id_parent IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_document_hierarchy ON t_document(id, id_parent);

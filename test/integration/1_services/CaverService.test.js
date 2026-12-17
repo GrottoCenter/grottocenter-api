@@ -231,39 +231,39 @@ describe('CaverService', () => {
     let target;
     let addStub;
 
-    const linkedEntranceIds = async () =>
+    const linkedMassifIds = async () =>
       (
-        await TCaver.findOne(target.id).populate('exploredEntrances')
-      ).exploredEntrances
+        await TCaver.findOne(target.id).populate('subscribedToMassifs')
+      ).subscribedToMassifs
         .map((e) => e.id)
         .sort((a, b) => a - b);
 
     beforeEach(async () => {
       target = await CaverService.createNonUserCaver({ name: 'MergeTarget' });
-      await TCaver.addToCollection(target.id, 'exploredEntrances', [4]);
+      await TCaver.addToCollection(target.id, 'subscribedToMassifs', [1]);
     });
 
     afterEach(async () => {
       if (addStub) addStub.restore();
       addStub = null;
-      await TCaver.replaceCollection(target.id, 'exploredEntrances', []);
+      await TCaver.replaceCollection(target.id, 'subscribedToMassifs', []);
       await TCaver.destroyOne({ id: target.id });
     });
 
     it('should link only the records the target does not have yet', async () => {
       await CaverService.mergeCollection(
         target.id,
-        'exploredEntrances',
-        [4, 5, 6]
+        'subscribedToMassifs',
+        [1, 2, 100]
       );
-      should(await linkedEntranceIds()).eql([4, 5, 6]);
+      should(await linkedMassifIds()).eql([1, 2, 100]);
     });
 
     it('should do nothing when every record is already linked', async () => {
       addStub = sinon.spy(TCaver, 'addToCollection');
-      await CaverService.mergeCollection(target.id, 'exploredEntrances', [4]);
+      await CaverService.mergeCollection(target.id, 'subscribedToMassifs', [1]);
       should(addStub.callCount).equal(0);
-      should(await linkedEntranceIds()).eql([4]);
+      should(await linkedMassifIds()).eql([1]);
     });
 
     it('should still link the missing records when a concurrent request linked one first (#1922)', async () => {
@@ -273,15 +273,15 @@ describe('CaverService', () => {
         .stub(TCaver, 'addToCollection')
         .callsFake(async (id, key, ids) => {
           if (!raced) {
-            // A concurrent merge links entrance 5 between the read of the
+            // A concurrent merge links massif 2 between the read of the
             // target's links and this insert.
             raced = true;
-            await original(id, key, [5]);
+            await original(id, key, [2]);
             const error = new Error('Would violate uniqueness constraint');
             error.code = 'E_UNIQUE';
             throw error;
           }
-          if (ids.includes(5)) {
+          if (ids.includes(2)) {
             const error = new Error('Would violate uniqueness constraint');
             error.code = 'E_UNIQUE';
             throw error;
@@ -291,17 +291,17 @@ describe('CaverService', () => {
 
       await CaverService.mergeCollection(
         target.id,
-        'exploredEntrances',
-        [5, 6]
+        'subscribedToMassifs',
+        [2, 100]
       );
-      should(await linkedEntranceIds()).eql([4, 5, 6]);
+      should(await linkedMassifIds()).eql([1, 2, 100]);
     });
 
     it('should throw E_NOT_FOUND when the target no longer exists', async () => {
       const error = await CaverService.mergeCollection(
         999999,
-        'exploredEntrances',
-        [5]
+        'subscribedToMassifs',
+        [2]
       ).then(
         () => null,
         (e) => e
@@ -315,7 +315,7 @@ describe('CaverService', () => {
         .stub(TCaver, 'addToCollection')
         .rejects(Object.assign(new Error('boom'), { code: 'E_OTHER' }));
       await should(
-        CaverService.mergeCollection(target.id, 'exploredEntrances', [5])
+        CaverService.mergeCollection(target.id, 'subscribedToMassifs', [2])
       ).be.rejectedWith('boom');
     });
   });

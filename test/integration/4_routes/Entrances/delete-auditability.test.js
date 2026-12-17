@@ -51,8 +51,10 @@ describe('Entrance features', () => {
         isOfInterest: false,
       }).fetch();
 
-      // Link explorer caver to entrance (j_caver_entrance_explorer)
-      await TEntrance.addToCollection(entrance.id, 'explorerCavers', [1]);
+      await JCaverEntrancePractice.createEach([
+        { caver: 1, entrance: entrance.id, status: 'explored' },
+        { caver: 2, entrance: entrance.id, status: 'goal' },
+      ]);
 
       // Link exploring organization to cave (j_grotto_cave_explorer)
       await TCave.addToCollection(cave.id, 'exploringGrottos', [

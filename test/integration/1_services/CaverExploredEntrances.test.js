@@ -1,4 +1,5 @@
 const should = require('should');
+const EntrancePracticeService = require('../../../api/services/EntrancePracticeService');
 
 describe('Caver explored entrances relationship', () => {
   let testCaver;
@@ -29,19 +30,19 @@ describe('Caver explored entrances relationship', () => {
     }).fetch();
 
     // Link caver to entrance
-    await TCaver.addToCollection(
-      testCaver.id,
-      'exploredEntrances',
-      testEntrance.id
-    );
+    await EntrancePracticeService.mutate({
+      caverId: testCaver.id,
+      entranceId: testEntrance.id,
+      status: 'explored',
+    });
   });
 
   after(async () => {
-    await TCaver.removeFromCollection(
-      testCaver.id,
-      'exploredEntrances',
-      testEntrance.id
-    );
+    await EntrancePracticeService.mutate({
+      caverId: testCaver.id,
+      entranceId: testEntrance.id,
+      status: null,
+    });
     if (testEntrance) await TEntrance.destroyOne({ id: testEntrance.id });
     if (testCave) await TCave.destroyOne({ id: testCave.id });
     if (testCaver) await TCaver.destroyOne({ id: testCaver.id });

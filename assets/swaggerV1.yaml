@@ -1060,11 +1060,11 @@ paths:
       summary: Delete a caver
       description: >-
         Permanently delete a caver (administrator) or an author (moderator).
-        With `entityId`, the caver's links (explored entrances, groups,
+        With `entityId`, the caver's links (entrance practice, groups,
         organizations, documents, subscriptions), authorship, notifications and
-        last changes are merged into that caver first; links the target
-        already has are skipped. The source caver's private personal map
-        markers are permanently deleted.
+        last changes are merged into that caver first. An exploration takes
+        precedence over a goal for the same entrance. The source caver's
+        private personal map markers are permanently deleted.
       security:
         - bearerAuth: []
       parameters:
@@ -1079,6 +1079,9 @@ paths:
           description: Id of the caver to merge the deleted caver into.
           schema:
             type: integer
+            format: int32
+            minimum: 1
+            maximum: 2147483647
       responses:
         '200':
           description: The deleted caver, as it was before the deletion.
@@ -1087,7 +1090,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Caver'
         '400':
-          description: '`entityId` is not a number, or the merge target does not exist.'
+          description: Invalid merge target ID, self-merge, or missing merge target.
         '401':
           description: Unauthorized — valid JWT required.
         '403':
@@ -1545,7 +1548,11 @@ paths:
         - entrances
         - cavers
       summary: Add a caver as an entrance explorer
-      description: Add a caver as an entrance explorer. Users can only add entrances to their own profile. Moderators and administrators can add entrances to any user's profile.
+      description: >-
+        Adds a caver as an entrance explorer, converting an existing goal into an exploration.
+        Users can add entrances to their own profile. Moderators and administrators can add entrances to any profile.
+      security:
+        - bearerAuth: []
       parameters:
         - name: entranceId
           in: path
@@ -1576,7 +1583,11 @@ paths:
         - entrances
         - cavers
       summary: Remove a caver as an entrance explorer
-      description: Remove a caver as an entrance explorer. Users can only remove entrances from their own profile. Moderators and administrators can remove entrances from any user's profile.
+      description: >-
+        Removes a caver's exploration. If the entrance is a goal, it remains a goal and this operation returns 404.
+        Users can remove explorations from their own profile. Moderators and administrators can remove explorations from any profile.
+      security:
+        - bearerAuth: []
       parameters:
         - name: entranceId
           in: path
@@ -1599,6 +1610,126 @@ paths:
           description: You can only manage your own explored entrances (unless you are a moderator or administrator).
         '404':
           description: Entrance, caver, or explorer relationship not found.
+
+  '/entrances/{entranceId}/cavers/{caverId}/practice':
+    parameters:
+      - name: entranceId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int32
+          minimum: 1
+      - name: caverId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int32
+          minimum: 1
+    put:
+      tags: [entrances, cavers]
+      summary: Set the caller's practice status for an entrance
+      description: Sets the status atomically. Repeating the same status succeeds.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [goal, explored]
+      responses:
+        '204':
+          description: Status set.
+        '400':
+          description: Invalid path identifiers or missing or invalid status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StructuredError'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StructuredError'
+        '403':
+          description: Only the profile owner can change their practice status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StructuredError'
+        '404':
+          description: Entrance or caver missing or ineligible.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StructuredError'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message:
+                    type: string
+        '503':
+          description: Goal writes are temporarily disabled during rollout.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StructuredError'
+    delete:
+      tags: [entrances, cavers]
+      summary: Clear the caller's practice status for an entrance
+      description: Succeeds if the eligible pair already has no status.
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Status absent.
+        '400':
+          description: Invalid path identifiers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StructuredError'
+        '401':
+          description: Authentication required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StructuredError'
+        '403':
+          description: Only the profile owner can change their practice status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StructuredError'
+        '404':
+          description: Entrance or caver missing or ineligible.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StructuredError'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message:
+                    type: string
 
   '/cavers/{caverId}/organizations/{organizationId}':
     put:
@@ -7212,6 +7343,9 @@ paths:
           required: false
           schema:
             type: integer
+            format: int32
+            minimum: 1
+            maximum: 2147483647
           description: >
             Id of the entrance this one is a duplicate of. Sets `redirectTo`
             on a soft-delete, and is used as the merge target on a permanent
@@ -7226,9 +7360,10 @@ paths:
                 $ref: '#/components/schemas/Entrance'
         '400':
           description: >
-            `isPermanent` is not a `BooleanLike` value, or the cave of the
-            `entityId` entrance cannot receive the merge of this entrance's
-            cave (it does not exist or is deleted).
+            Invalid `isPermanent` value or `entityId`, or unavailable
+            merge destination. A permanent merge requires another active
+            entrance. If the source cave is also merged, the target cave
+            must exist and be active.
         '401':
           description: Authentication required.
         '403':
@@ -13197,8 +13332,14 @@ components:
             $ref: '#/components/schemas/CitationDocument'
         exploredEntrances:
           type: array
+          description: Complete list of active explored entrances on a person profile.
           items:
-            $ref: '#/components/schemas/Entrance'
+            $ref: '#/components/schemas/PracticeEntrance'
+        goalEntrances:
+          type: array
+          description: Complete public list of active goal entrances on a person profile.
+          items:
+            $ref: '#/components/schemas/PracticeEntrance'
         groups:
           type: array
           items:
@@ -13984,6 +14125,45 @@ components:
         validationStatus:
           $ref: '#/components/schemas/DocumentValidationStatus'
 
+    PracticeEntrance:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+          nullable: true
+        language:
+          type: string
+          nullable: true
+        country:
+          type: string
+          nullable: true
+        region:
+          type: string
+          nullable: true
+        county:
+          type: string
+          nullable: true
+        city:
+          type: string
+          nullable: true
+        iso3166:
+          type: string
+          nullable: true
+        latitude:
+          type: number
+          nullable: true
+          description: Null when unavailable or when the reader cannot view sensitive coordinates.
+        longitude:
+          type: number
+          nullable: true
+          description: Null when unavailable or when the reader cannot view sensitive coordinates.
+        isSensitive:
+          type: boolean
+        isDeleted:
+          type: boolean
     Entrance:
       type: object
       properties:

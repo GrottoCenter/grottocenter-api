@@ -128,6 +128,14 @@ describe('Entrance features', () => {
         isDeleted: true,
       }).fetch();
 
+      await JCaverEntrancePractice.createEach([
+        { caver: 1, entrance: entrance.id, status: 'explored' },
+        { caver: 1, entrance: targetEntrance.id, status: 'goal' },
+        { caver: 2, entrance: entrance.id, status: 'goal' },
+        { caver: 2, entrance: targetEntrance.id, status: 'explored' },
+        { caver: 3, entrance: entrance.id, status: 'goal' },
+      ]);
+
       await supertest(sails.hooks.http.app)
         .delete(
           `/api/v1/entrances/${entrance.id}?isPermanent=true&entityId=${targetEntrance.id}`
@@ -140,8 +148,60 @@ describe('Entrance features', () => {
       const deleted = await TEntrance.findOne(entrance.id);
       should(deleted).be.undefined();
 
+      should(
+        await JCaverEntrancePractice.count({ entrance: entrance.id })
+      ).equal(0);
+      const links = await JCaverEntrancePractice.find({
+        entrance: targetEntrance.id,
+      }).sort('caver ASC');
+      should(links.map(({ caver, status }) => [caver, status])).eql([
+        [1, 'explored'],
+        [2, 'explored'],
+        [3, 'goal'],
+      ]);
+      await JCaverEntrancePractice.destroy({ entrance: targetEntrance.id });
+
       // Clean up target entrance
       await TEntrance.destroy({ id: targetEntrance.id });
+    });
+
+    it('preserves the source and its practice links when the merge target is invalid', async () => {
+      const entrance = await TEntrance.create({
+        author: 1,
+        latitude: '0',
+        longitude: '0',
+      }).fetch();
+      await JCaverEntrancePractice.create({
+        caver: 1,
+        entrance: entrance.id,
+        status: 'goal',
+      });
+
+      try {
+        const invalidTargets = ['999999', 'bogus', '4bad', '2147483648'];
+        const responses = await Promise.all(
+          invalidTargets.map((entityId) =>
+            supertest(sails.hooks.http.app)
+              .delete(`/api/v1/entrances/${entrance.id}`)
+              .query({ isPermanent: true, entityId })
+              .set('Authorization', adminToken)
+          )
+        );
+        should(responses.map(({ status }) => status)).eql([400, 400, 400, 400]);
+        should(await TEntrance.findOne(entrance.id)).have.property(
+          'isDeleted',
+          false
+        );
+        should(
+          await JCaverEntrancePractice.findOne({
+            caver: 1,
+            entrance: entrance.id,
+          })
+        ).have.property('status', 'goal');
+      } finally {
+        await JCaverEntrancePractice.destroy({ entrance: entrance.id });
+        await TEntrance.destroy({ id: entrance.id });
+      }
     });
 
     it('should merge documents already linked to the target entrance (#1902)', async () => {

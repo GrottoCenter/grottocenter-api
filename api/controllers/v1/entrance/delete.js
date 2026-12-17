@@ -1,5 +1,6 @@
 const ControllerService = require('../../../services/ControllerService');
 const NotificationService = require('../../../services/NotificationService');
+const EntrancePracticeService = require('../../../services/EntrancePracticeService');
 const EntranceService = require('../../../services/EntranceService');
 const RightService = require('../../../services/RightService');
 const { toEntrance } = require('../../../services/mapping/converters');
@@ -8,11 +9,13 @@ const CaveService = require('../../../services/CaveService');
 const CaveLifecycleService = require('../../../services/CaveLifecycleService');
 const RecentChangeService = require('../../../services/RecentChangeService');
 const CommonService = require('../../../services/CommonService');
+const parseId = require('../../../utils/parseId');
 const readBoolParam = require('../../../utils/readBoolParam');
 
 // Outcomes of the permanent delete that are not a success
 const GONE = 'gone';
 const RESTORED = 'restored';
+const TARGET_UNAVAILABLE = 'targetUnavailable';
 
 /**
  * Hard-delete rows matching `criteria` from `model`.
@@ -114,7 +117,7 @@ async function loadForPermanentDelete(entranceId, db) {
  * @param {number} params.entranceId
  * @param {boolean} params.wasDeleted whether the entrance was soft-deleted
  *   when the request loaded it
- * @param {number} params.mergeIntoId NaN when not merging
+ * @param {number|null} params.mergeIntoId ID of the merge target, if provided
  * @param {number} params.authorId the moderator deleting it
  * @param {Object} db the transaction
  * @returns {Promise<string|undefined>} GONE when the entrance no longer
@@ -125,10 +128,14 @@ async function permanentlyDelete(
   { entranceId, wasDeleted, mergeIntoId, authorId },
   db
 ) {
+  await EntrancePracticeService.lockLifecycle(db);
+  if (mergeIntoId === entranceId) return TARGET_UNAVAILABLE;
+  const shouldMergeInto = mergeIntoId !== null;
+
   // The merge target's cave is locked with the entrance's own, in the
   // lifecycle lock order (caves, then the entrance): the cave of a target
   // read here and changed before the locks makes the transaction start over.
-  const mergeTargetCaveId = Number.isNaN(mergeIntoId)
+  const mergeTargetCaveId = !shouldMergeInto
     ? null
     : ((
         await CommonService.query(
@@ -151,6 +158,25 @@ async function permanentlyDelete(
   const entrance = await loadForPermanentDelete(entranceId, db);
   const deletesCave = !!entrance.cave && entrance.caveEntrances.length === 1;
 
+  let mergeIntoEntity;
+  if (shouldMergeInto) {
+    const { rows } = await CommonService.query(
+      `SELECT id FROM t_entrance
+       WHERE id = $1 AND NOT is_deleted AND redirect_to IS NULL FOR SHARE`,
+      [mergeIntoId],
+      db
+    );
+    if (!rows.length) return TARGET_UNAVAILABLE;
+    mergeIntoEntity = await TEntrance.findOne(mergeIntoId)
+      .populate('cave')
+      .usingConnection(db);
+    if ((mergeIntoEntity.cave?.id ?? null) !== mergeTargetCaveId) {
+      throw CaveLifecycleService.staleLockError(
+        `Entrance ${mergeIntoId} changed cave while the caves of the merge of entrance ${entranceId} were being locked.`
+      );
+    }
+  }
+
   if (!isDeleted) {
     // Its redirect_to is not written: the row is about to be removed
     await TEntrance.destroyOne({ id: entranceId }).usingConnection(db); // Soft delete
@@ -161,20 +187,6 @@ async function permanentlyDelete(
       authorId,
       db
     );
-  }
-
-  let shouldMergeInto = !Number.isNaN(mergeIntoId);
-  let mergeIntoEntity;
-  if (shouldMergeInto) {
-    mergeIntoEntity = await TEntrance.findOne(mergeIntoId)
-      .populate('cave')
-      .usingConnection(db);
-    shouldMergeInto = !!mergeIntoEntity;
-    if ((mergeIntoEntity?.cave?.id ?? null) !== mergeTargetCaveId) {
-      throw CaveLifecycleService.staleLockError(
-        `Entrance ${mergeIntoId} changed cave while the caves of the merge of entrance ${entranceId} were being locked.`
-      );
-    }
   }
 
   const action = shouldMergeInto ? 'merge' : 'delete';
@@ -325,9 +337,7 @@ async function permanentlyDelete(
   }
 
   await Promise.all([
-    TEntrance.updateOne(entranceId)
-      .set({ explorerCavers: [] })
-      .usingConnection(db),
+    EntrancePracticeService.removeOrTransferEntrance(entranceId, target, db),
     TEntranceDuplicate.destroy({ id: entranceId }).usingConnection(db),
     NameService.permanentDelete({ entrance: entranceId }, db),
   ]);
@@ -365,6 +375,14 @@ module.exports = async (req, res) => {
     );
   }
 
+  const targetParam = req.param('entityId');
+  const redirectTo = parseId(targetParam);
+  if (targetParam !== undefined && redirectTo === null) {
+    return res.badRequest({
+      message: 'The merge target ID must be a positive 32-bit integer.',
+    });
+  }
+
   const entranceId = Number(req.param('id'));
   const entrance = await EntranceService.getPopulatedEntrance(entranceId);
   if (!entrance) {
@@ -383,10 +401,8 @@ module.exports = async (req, res) => {
       NotificationService.NOTIFICATION_ENTITIES.ENTRANCE
     );
 
-  const redirectTo = parseInt(req.param('entityId'), 10);
-
   if (!deletePermanently && !entrance.isDeleted) {
-    if (!Number.isNaN(redirectTo)) {
+    if (redirectTo !== null) {
       entrance.redirectTo = redirectTo;
       await TEntrance.updateOne(entranceId)
         .set({ redirectTo })
@@ -430,6 +446,11 @@ module.exports = async (req, res) => {
     if (outcome === GONE) {
       return res.notFound({
         message: `Entrance of id ${entranceId} not found.`,
+      });
+    }
+    if (outcome === TARGET_UNAVAILABLE) {
+      return res.badRequest({
+        message: 'The merge target must be another active entrance.',
       });
     }
     if (outcome === RESTORED) {

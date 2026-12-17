@@ -70,6 +70,7 @@ module.exports.policies = {
   'v1/caver/count': true,
   'v1/caver/users-count': true,
   'v1/caver/find': ['validateId'],
+  'v1/caver/practice': 'tokenAuth',
   'v1/caver/get-subscriptions': ['validateId'],
   'v1/caver/add-explored-entrance': 'tokenAuth',
   'v1/caver/create': 'tokenAuth',

@@ -286,11 +286,13 @@ module.exports = {
    * @param {number} id
    * @param {function(object): Promise} destroy - Destroys the record, using
    *   the transaction connection it is given
+   * @param {function(object): Promise} [beforeLock] Work to run before locking the owner
    * @returns {Promise<string|null>} the path of the avatar removed, if any
    */
-  async destroyOwner(owner, id, destroy) {
+  async destroyOwner(owner, id, destroy, beforeLock) {
     const { table } = OWNERS[owner];
     const released = await sails.getDatastore().transaction(async (db) => {
+      if (beforeLock) await beforeLock(db);
       const { rows } = await query(
         `SELECT avatar_path FROM ${table} WHERE id = $1 FOR UPDATE`,
         [id],

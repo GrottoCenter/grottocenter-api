@@ -160,6 +160,10 @@ module.exports.routes = {
     'v1/caver/add-explored-entrance',
   'DELETE /api/v1/entrances/:entranceId/cavers/:caverId':
     'v1/caver/remove-explored-entrance',
+  'PUT /api/v1/entrances/:entranceId/cavers/:caverId/practice':
+    'v1/caver/practice',
+  'DELETE /api/v1/entrances/:entranceId/cavers/:caverId/practice':
+    'v1/caver/practice',
 
   // Notification
   'GET /api/v1/notifications/unread/count': 'v1/notification/count-unread',

@@ -29,7 +29,7 @@ module.exports = [
   'tcave',
   'tentrance',
   'jcavercaveexplorer',
-  'jcaverentranceexplorer',
+  'jcaverentrancepractice',
   'jcaverregionsubscription',
   'tmassif',
   'thistory',

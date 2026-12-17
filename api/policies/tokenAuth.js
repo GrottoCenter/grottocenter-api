@@ -17,7 +17,10 @@ module.exports = (req, res, next) => {
   }
   const message =
     'Bearer token not found: you need to be authenticated to perform this action.';
-  if (isPersonalMarkerRequest(req)) {
+  if (
+    isPersonalMarkerRequest(req) ||
+    req.options?.action === 'v1/caver/practice'
+  ) {
     return res.unauthorized(
       sails.helpers.formatStructuredError(req, message, 'E_UNAUTHORIZED')
     );

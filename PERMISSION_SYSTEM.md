@@ -35,7 +35,7 @@ Roles are **not hierarchical**; for instance, an Administrator does not automati
     - Rollback any legislation guideline to a previous version, including other users' (guidelines are the only entity
       exposing a rollback route)
     - Associate/dissociate responsible organizations for any country, region, or massif
-    - Add/remove own explored entrances
+    - Set or clear their own entrance practice status (goal or explored)
     - Set main name for entities
   - **Scientific Data Management**:
     - Create devices and sensor configurations
@@ -307,6 +307,16 @@ Countries, regions, and massifs can be linked to the organizations in charge of 
   entity whose update path is ownership-scoped
 - **Guideline Updates**: Any authenticated user can update and roll back any guideline, their own or not — the update and
   rollback controllers perform no ownership or role check
+
+### Entrance Practice Status
+
+`PUT` and `DELETE /entrances/{entranceId}/cavers/{caverId}/practice` require authentication as the profile owner.
+The legacy exploration routes still allow moderators and administrators to add or remove explorations for other people.
+Adding an exploration converts an existing goal. Removing an exploration leaves a goal intact.
+
+Both lists are public on person profiles. Sensitive coordinates are visible only to administrators.
+A soft-deleted or redirected entrance stays linked, becomes ineligible for writes, and is hidden until restored.
+Permanent merges transfer the links, giving `explored` precedence over `goal`.
 
 ### Document Linking
 Linking and unlinking are **not** gated symmetrically for caves, entrances, and massifs:

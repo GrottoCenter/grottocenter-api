@@ -1,5 +1,7 @@
 const supertest = require('supertest');
 const should = require('should');
+const CaverService = require('../../../../api/services/CaverService');
+const EntrancePracticeService = require('../../../../api/services/EntrancePracticeService');
 const AuthTokenService = require('../../AuthTokenService');
 
 describe('Caver explored entrances features', () => {
@@ -45,6 +47,190 @@ describe('Caver explored entrances features', () => {
     if (testCave) await TCave.destroyOne({ id: testCave.id });
   });
 
+  describe('Personal practice status', () => {
+    let path;
+    let adminToken;
+    const client = () => supertest(sails.hooks.http.app);
+    const setStatus = (status) =>
+      client()
+        .put(`${path}/practice`)
+        .set('Authorization', userToken)
+        .send({ status });
+    const clearStatus = () =>
+      client().delete(`${path}/practice`).set('Authorization', userToken);
+    const profile = async (token) => {
+      const request = client().get(`/api/v1/cavers/${userId}`);
+      if (token) request.set('Authorization', token);
+      const { body } = await request.expect(200);
+      return {
+        goals: body.goalEntrances.filter(({ id }) => id === testEntrance.id),
+        explored: body.exploredEntrances.filter(
+          ({ id }) => id === testEntrance.id
+        ),
+      };
+    };
+
+    before(async () => {
+      path = `/api/v1/entrances/${testEntrance.id}/cavers/${userId}`;
+      adminToken = await AuthTokenService.getRawBearerAdminToken();
+    });
+
+    afterEach(async () => {
+      await JCaverEntrancePractice.destroy({ entrance: testEntrance.id });
+      await TEntrance.updateOne(testEntrance.id).set({ isSensitive: false });
+    });
+
+    it('sets and clears both statuses, with idempotent repeats', async () => {
+      await setStatus('goal').expect(204);
+      await setStatus('goal').expect(204);
+      let state = await profile();
+      should(state.goals).have.length(1);
+      should(state.goals[0]).have.properties('name', 'latitude', 'longitude');
+      should(state.explored).eql([]);
+
+      await setStatus('explored').expect(204);
+      await setStatus('explored').expect(204);
+      state = await profile();
+      should(state.goals).eql([]);
+      should(state.explored).have.length(1);
+
+      await setStatus('goal').expect(204);
+      await clearStatus().expect(204);
+      await clearStatus().expect(204);
+      should(await profile()).eql({ goals: [], explored: [] });
+
+      await setStatus('explored').expect(204);
+      await clearStatus().expect(204);
+      should(await profile()).eql({ goals: [], explored: [] });
+    });
+
+    it('validates authentication, ownership, path IDs, status and eligibility', async () => {
+      await client().delete(`${path}/practice`).expect(401);
+      await client()
+        .put(`${path}/practice`)
+        .set('Authorization', moderatorToken)
+        .send({ status: 'goal' })
+        .expect(403);
+      await client()
+        .delete(`${path}/practice`)
+        .set('Authorization', adminToken)
+        .expect(403);
+      await client()
+        .put(`/api/v1/entrances/9999999999/cavers/${userId}/practice`)
+        .set('Authorization', userToken)
+        .send({ status: 'goal' })
+        .expect(400);
+      await client()
+        .delete(`/api/v1/entrances/99999999/cavers/${userId}/practice`)
+        .set('Authorization', userToken)
+        .expect(404);
+      await setStatus(undefined).expect(400);
+      await setStatus(['goal']).expect(400);
+      await setStatus('GOAL').expect(400);
+    });
+
+    it('keeps the legacy DELETE away from goals and converts goals through the legacy PUT', async () => {
+      await setStatus('goal').expect(204);
+      await client()
+        .delete(path)
+        .set('Authorization', moderatorToken)
+        .expect(404);
+      should((await profile()).goals).have.length(1);
+      await client().put(path).set('Authorization', moderatorToken).expect(204);
+      await client().put(path).set('Authorization', moderatorToken).expect(409);
+      const { goals, explored } = await profile();
+      should(goals).eql([]);
+      should(explored).have.length(1);
+    });
+
+    it('retains a concurrent goal even when the legacy DELETE races with it', async () => {
+      await setStatus('explored').expect(204);
+      const [, deletion] = await Promise.all([
+        setStatus('goal').expect(204),
+        client().delete(path).set('Authorization', userToken),
+      ]);
+      should([204, 404]).containEql(deletion.status);
+      const { goals, explored } = await profile();
+      should(goals).have.length(1);
+      should(explored).eql([]);
+    });
+
+    it('writes practice status while an unrelated permanent operation holds its locks', async () => {
+      await sails.getDatastore().transaction(async (db) => {
+        await EntrancePracticeService.lockLifecycle(db);
+        await sails
+          .sendNativeQuery('SELECT id FROM t_entrance WHERE id = 4 FOR UPDATE')
+          .usingConnection(db);
+        await sails
+          .sendNativeQuery('SELECT id FROM t_caver WHERE id = 1 FOR UPDATE')
+          .usingConnection(db);
+        await setStatus('goal').timeout({ deadline: 3000 }).expect(204);
+      });
+      should((await profile()).goals).have.length(1);
+    }).timeout(7000);
+
+    it('keeps one row after competing PUTs', async () => {
+      await Promise.all([
+        setStatus('explored').expect(204),
+        setStatus('goal').expect(204),
+      ]);
+      should(
+        await JCaverEntrancePractice.count({
+          entrance: testEntrance.id,
+          caver: userId,
+        })
+      ).equal(1);
+      const { goals, explored } = await profile();
+      should(goals.length + explored.length).equal(1);
+    });
+
+    it('applies the same coordinate permissions to both lists', async () => {
+      await TEntrance.updateOne(testEntrance.id).set({ isSensitive: true });
+      const readers = [undefined, userToken, moderatorToken];
+      await setStatus('goal').expect(204);
+      const hiddenGoals = await Promise.all(readers.map(profile));
+      hiddenGoals.forEach(({ goals }) => {
+        should(goals[0]).have.properties({ latitude: null, longitude: null });
+      });
+      should((await profile(adminToken)).goals[0]).have.properties({
+        latitude: 45.5,
+        longitude: 6.5,
+      });
+
+      await setStatus('explored').expect(204);
+      const hiddenExplorations = await Promise.all(readers.map(profile));
+      hiddenExplorations.forEach(({ explored }) => {
+        should(explored[0]).have.properties({
+          latitude: null,
+          longitude: null,
+        });
+      });
+      should((await profile(adminToken)).explored[0]).have.properties({
+        latitude: 45.5,
+        longitude: 6.5,
+      });
+    });
+
+    it('hides a redirected goal, rejects writes, and shows it again after restore', async () => {
+      await setStatus('goal').expect(204);
+      // The test schema does not install the production entrance delete trigger.
+      await TEntrance.updateOne(testEntrance.id).set({
+        isDeleted: true,
+        redirectTo: 4,
+      });
+      try {
+        should((await profile()).goals).eql([]);
+        await clearStatus().expect(404);
+      } finally {
+        await client()
+          .post(`/api/v1/entrances/${testEntrance.id}/restore`)
+          .set('Authorization', moderatorToken)
+          .expect(200);
+      }
+      should((await profile()).goals).have.length(1);
+    });
+  });
+
   describe('PUT /api/v1/entrances/:entranceId/cavers/:caverId', () => {
     afterEach(async () => {
       // Clean up any relationship created during tests
@@ -87,7 +273,7 @@ describe('Caver explored entrances features', () => {
         .set('Authorization', userToken)
         .expect(204);
 
-      const caver = await TCaver.findOne(userId).populate('exploredEntrances');
+      const caver = await CaverService.getCaver(userId);
       const found = caver.exploredEntrances.some(
         (e) => e.id === testEntrance.id
       );
@@ -181,7 +367,7 @@ describe('Caver explored entrances features', () => {
         .set('Authorization', userToken)
         .expect(204);
 
-      const caver = await TCaver.findOne(userId).populate('exploredEntrances');
+      const caver = await CaverService.getCaver(userId);
       const found = caver.exploredEntrances.some(
         (e) => e.id === testEntrance.id
       );
