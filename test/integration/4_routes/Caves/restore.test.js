@@ -1,4 +1,5 @@
 const supertest = require('supertest');
+const should = require('should');
 const AuthTokenService = require('../../AuthTokenService');
 
 describe('Cave restore features', () => {
@@ -25,6 +26,19 @@ describe('Cave restore features', () => {
         .post('/api/v1/caves/987654321/restore')
         .set('Authorization', moderatorToken)
         .expect(404, done);
+    });
+
+    it('returns a structured 400 for a malformed cave ID', async () => {
+      const response = await supertest(sails.hooks.http.app)
+        .post('/api/v1/caves/undefined/restore')
+        .set('Authorization', moderatorToken)
+        .expect(400);
+
+      should(response.body).have.properties({
+        code: 'E_BAD_REQUEST',
+        message: 'Invalid cave ID: undefined',
+        metadata: { field: 'id', value: 'undefined' },
+      });
     });
 
     it('should return 404 on non-deleted cave', (done) => {

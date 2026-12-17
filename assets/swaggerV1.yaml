@@ -524,10 +524,13 @@ paths:
       parameters:
         - name: id
           in: path
-          description: Cave id
+          description: Cave ID written as decimal digits.
           required: true
           schema:
-            type: string
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 2147483647
         - name: entityId
           in: query
           description: >
@@ -539,14 +542,28 @@ paths:
             type: integer
         - $ref: '#/components/parameters/isPermanent'
       responses:
-        '204':
-          description: Successful operation
+        '200':
+          description: The deleted cave.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Cave'
         '400':
-          description: >
-            Cave(s) not found, `isPermanent` is not a `BooleanLike` value, a
-            permanent delete of a cave with entrances has no `entityId`, or
-            the `entityId` of a permanent delete is the cave itself, does not
-            exist or is deleted.
+          description: >-
+            Invalid cave ID, invalid `isPermanent` value, missing `entityId`
+            for permanent deletion of a cave with entrances, or unavailable
+            merge destination. For an invalid ID or boolean, `metadata.field`
+            names the field and `metadata.value` contains the rejected value.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/StructuredError'
+                  - type: object
+                    required: [message]
+                    properties:
+                      message:
+                        type: string
         '401':
           description: Authentication required.
         '403':
@@ -556,24 +573,40 @@ paths:
             Cave not found, or permanently deleted or merged by a concurrent
             request before this permanent delete got its lock (nothing is
             written).
-        '410':
-          description: Cave already deleted
+        '500':
+          description: An internal server error occurred.
 
     put:
       tags:
         - caves
       summary: Update a cave
-      description: Update a cave. See the POST /caves route explaination about the parameters you can use to update a cave.
+      description: Any authenticated user can update an existing cave. See POST /caves for the cave fields.
       parameters:
         - name: id
           in: path
-          description: id of the cave to be updated.
+          description: Cave ID written as decimal digits.
           required: true
           schema:
-            type: string
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 2147483647
       responses:
         '400':
-          $ref: '#/components/responses/InvalidBoolean'
+          description: >-
+            Invalid cave ID, `isDiving` value, name or language. For an invalid
+            ID or boolean, `metadata.field` names the field and `metadata.value`
+            contains the rejected value.
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/StructuredError'
+                  - type: object
+                    required: [message]
+                    properties:
+                      message:
+                        type: string
         200:
           description: Successful operation
           content:
@@ -582,8 +615,10 @@ paths:
                 $ref: '#/components/schemas/Cave'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        403:
-          description: You are not authorized to update a cave.
+        '404':
+          description: The cave does not exist or is deleted.
+        '500':
+          description: An internal server error occurred.
 
   '/caves/{id}/restore':
     post:
@@ -596,10 +631,13 @@ paths:
       parameters:
         - name: id
           in: path
-          description: Id of the soft-deleted cave.
+          description: ID of the soft-deleted cave, written as decimal digits.
           required: true
           schema:
             type: integer
+            format: int32
+            minimum: 1
+            maximum: 2147483647
       responses:
         '200':
           description: The restored cave, with `isDeleted` set to false.
@@ -607,12 +645,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Cave'
+        '400':
+          description: >-
+            Invalid cave ID. `metadata.field` is `id` and `metadata.value`
+            contains the rejected value.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StructuredError'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           description: Neither a moderator nor an administrator.
         '404':
           description: No cave has this id, or it is not deleted.
+        '500':
+          description: An internal server error occurred.
 
   '/caves/{caveId}/documents/{documentId}':
     put:

@@ -6,6 +6,7 @@ const RightService = require('../../../services/RightService');
 const RecentChangeService = require('../../../services/RecentChangeService');
 const { toCave } = require('../../../services/mapping/converters');
 const readBoolParam = require('../../../utils/readBoolParam');
+const readCaveId = require('../../../utils/readCaveId');
 
 module.exports = async (req, res) => {
   const hasModeratorRight = RightService.hasGroup(
@@ -20,14 +21,11 @@ module.exports = async (req, res) => {
     return res.forbidden('You are not authorized to delete a cave.');
   }
 
-  // Check if cave exists and if it's not already deleted
-  // Read before any write: an invalid value must not leave a half-done delete.
   const { value: deletePermanently, error: isPermanentError } = readBoolParam(
     req,
     'isPermanent',
     false
   );
-  if (isPermanentError) return res.badRequest(isPermanentError);
 
   // Permanent (irreversible) deletion is gated to administrators; moderators
   // may only soft-delete (matches device/delete.js, guideline/delete.js).
@@ -37,7 +35,13 @@ module.exports = async (req, res) => {
     );
   }
 
-  const caveId = req.param('id');
+  const { value: caveId, error: caveIdError } = readCaveId(
+    req,
+    sails.helpers.formatStructuredError
+  );
+  if (caveIdError) return res.badRequest(caveIdError);
+  if (isPermanentError) return res.badRequest(isPermanentError);
+
   const cave = await CaveService.getPopulatedCave(caveId);
   if (!cave) {
     return res.notFound({ message: `Cave of id ${caveId} not found.` });
