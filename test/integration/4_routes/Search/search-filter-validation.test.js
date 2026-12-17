@@ -113,6 +113,8 @@ describe('Search filter validation', () => {
     [[50, null], 'dataQuality:[50..100]'],
     [[null, 75], 'dataQuality:[0..75]'],
     [[null, null], 'dataQuality:[0..100]'],
+    [50, 'dataQuality:[50..100]'],
+    [[50], 'dataQuality:[50..100]'],
   ].forEach(([dataQuality, expectedFilter]) => {
     it(`normalizes ${JSON.stringify(dataQuality)} for export`, async () => {
       await post('advanced-search/export', {
@@ -125,6 +127,55 @@ describe('Search filter validation', () => {
 
       sinon.assert.calledOnce(search);
       should(search.firstCall.args[1].filter_by).equal(expectedFilter);
+    });
+  });
+
+  [
+    [null, 'country:`FR`'],
+    [[], 'country:`FR`'],
+    [[50, null], 'country:`FR` || dataQuality:[50..100]'],
+    [[null, null], 'country:`FR` || dataQuality:[0..100]'],
+  ].forEach(([dataQuality, expectedFilter]) => {
+    it(`normalizes ${JSON.stringify(dataQuality)} for geographic export`, async () => {
+      await post('advanced-search/export', {
+        query: 'test',
+        entity: 'entrances',
+        format: 'geojson',
+        filter: { country: 'FR', dataQuality },
+        matchAllFields: false,
+      }).expect(200);
+
+      sinon.assert.calledOnce(search);
+      should(search.firstCall.args[1].filter_by).equal(expectedFilter);
+    });
+  });
+
+  ['advanced-search', 'advanced-search/export'].forEach((route) => {
+    [null, []].forEach((dataQuality) => {
+      ['entrances', 'documents'].forEach((entity) => {
+        it(`omits ${JSON.stringify(dataQuality)} dataQuality on ${route} for ${entity} with OR filters`, async () => {
+          const filter =
+            entity === 'entrances'
+              ? { country: 'FR', name: 'Cave' }
+              : { type: ['Article', 'Book'], hasFiles: false };
+
+          await post(route, {
+            query: 'test',
+            entity,
+            filter: { ...filter, dataQuality },
+            matchAllFields: false,
+            columns: ['id'],
+            columnsName: ['ID'],
+          }).expect(200);
+
+          sinon.assert.calledOnce(search);
+          should(search.firstCall.args[1].filter_by).equal(
+            entity === 'entrances'
+              ? 'country:`FR` || name:`Cave`'
+              : '(type:=[`Article`,`Book`] || hasFiles:=false) && validationStatus:!=pending'
+          );
+        });
+      });
     });
   });
 

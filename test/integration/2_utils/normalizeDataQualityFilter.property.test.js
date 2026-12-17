@@ -10,6 +10,15 @@ const normalizeDataQualityFilter = require('../../../api/utils/normalizeDataQual
  */
 
 describe('normalizeDataQualityFilter - Property Tests', () => {
+  [null, undefined, []].forEach((dataQuality) => {
+    it(`omits ${JSON.stringify(dataQuality)} without mutating other filters`, () => {
+      const input = { dataQuality, country: 'FR' };
+
+      should(normalizeDataQualityFilter(input)).deepEqual({ country: 'FR' });
+      should(input).deepEqual({ dataQuality, country: 'FR' });
+    });
+  });
+
   /**
    * Property 1: Valid range — output bounds are always clamped to [0, 100]
    *

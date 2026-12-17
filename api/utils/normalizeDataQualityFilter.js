@@ -9,6 +9,7 @@
  * Behavior:
  * - Clamps values to 0–100
  * - Replaces null min with 0, null max with 100
+ * - Omits a standalone null or empty array
  * - Removes the filter key if values are non-numeric
  *
  * @param {object} filter - The filter object from the request
@@ -20,6 +21,11 @@ const normalizeDataQualityFilter = (filter) => {
   }
 
   const raw = filter.dataQuality;
+  if (raw == null || (Array.isArray(raw) && raw.length === 0)) {
+    const { dataQuality, ...rest } = filter;
+    return rest;
+  }
+
   const arr = Array.isArray(raw) ? raw : [raw];
 
   const rawMin = arr[0];
