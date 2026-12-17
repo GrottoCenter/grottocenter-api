@@ -128,6 +128,49 @@ describe('searchDocuments', () => {
   });
 
   describe('built fields', () => {
+    describe('entrance cave count', () => {
+      it('counts all live siblings even when only one entrance is requested', async () => {
+        const [network] = await buildDocuments('entrances', [1]);
+        const [single] = await buildDocuments('entrances', [3]);
+        should(network.cave.nbEntrances).equal(2);
+        should(single.cave.nbEntrances).equal(1);
+      });
+
+      it('excludes deleted entrances and counts them again after restoration', async () => {
+        await TEntrance.updateOne(2).set({ isDeleted: true });
+        try {
+          const [doc] = await buildDocuments('entrances', [1]);
+          should(doc.cave.nbEntrances).equal(1);
+        } finally {
+          await TEntrance.updateOne(2).set({ isDeleted: false });
+        }
+        const [restored] = await buildDocuments('entrances', [1]);
+        should(restored.cave.nbEntrances).equal(2);
+      });
+
+      it('counts the old and new cave after an entrance moves', async () => {
+        await TEntrance.updateOne(2).set({ cave: 2 });
+        try {
+          const documents = await buildDocuments('entrances', [1, 2, 3]);
+          should(documents.map((d) => d.cave.nbEntrances)).eql([1, 2, 2]);
+        } finally {
+          await TEntrance.updateOne(2).set({ cave: 1 });
+        }
+      });
+
+      it('counts sensitive siblings without exposing their coordinates', async () => {
+        await TEntrance.updateOne(2).set({ isSensitive: true });
+        try {
+          const documents = await buildDocuments('entrances', [1, 2]);
+          should(documents.map((d) => d.cave.nbEntrances)).eql([2, 2]);
+          should(documents[1].latitude).be.null();
+          should(documents[1].longitude).be.null();
+        } finally {
+          await TEntrance.updateOne(2).set({ isSensitive: false });
+        }
+      });
+    });
+
     it('names an entrance after its main name, not its first name', async () => {
       // Entrance 2 also has a non-main French name that sorts first
       const [doc] = await buildDocuments('entrances', [2]);
@@ -496,9 +539,70 @@ describe('searchDocuments', () => {
     });
 
     it('embeds the cave the entrance cave was merged into', async () => {
+      const sibling = await TEntrance.create({
+        author: 1,
+        cave: rows.cave.live,
+        latitude: 45,
+        longitude: 6,
+      }).fetch();
+      try {
+        const [doc] = await buildDocuments('entrances', [liveEntrance.id]);
+        should(doc.cave.nbEntrances).equal(2);
+        const [caveDoc] = await buildDocuments('caves', [rows.cave.live]);
+        should(caveDoc.nbEntrances).equal(2);
+      } finally {
+        await TEntrance.destroyOne(sibling.id);
+      }
       const [doc] = await buildDocuments('entrances', [liveEntrance.id]);
       should(doc.cave.name).equal('Live cave');
       should(doc.cave.id).equal(rows.cave.live);
+      should(doc.cave.nbEntrances).equal(1);
+    });
+
+    it('counts entrances through multiple soft-merge hops', async () => {
+      const merged = await TCave.create({
+        author: 1,
+        isDeleted: true,
+        redirectTo: rows.cave.merged,
+      }).fetch();
+      try {
+        await TEntrance.updateOne(liveEntrance.id).set({ cave: merged.id });
+        const [doc] = await buildDocuments('entrances', [liveEntrance.id]);
+        should(doc.cave.id).equal(rows.cave.live);
+        should(doc.cave.nbEntrances).equal(1);
+        const [caveDoc] = await buildDocuments('caves', [rows.cave.live]);
+        should(caveDoc.nbEntrances).equal(1);
+        await TEntrance.updateOne(liveEntrance.id).set({ isDeleted: true });
+        const [withoutEntrance] = await buildDocuments('caves', [
+          rows.cave.live,
+        ]);
+        should(withoutEntrance.nbEntrances).equal(0);
+      } finally {
+        await TEntrance.updateOne(liveEntrance.id).set({
+          cave: rows.cave.merged,
+          isDeleted: false,
+        });
+        await TCave.destroyOne(merged.id);
+      }
+    });
+
+    it('separates the counts when a soft-merged cave is restored', async () => {
+      await TCave.updateOne(rows.cave.merged).set({
+        isDeleted: false,
+        redirectTo: null,
+      });
+      try {
+        const [doc] = await buildDocuments('entrances', [liveEntrance.id]);
+        should(doc.cave.id).equal(rows.cave.merged);
+        should(doc.cave.nbEntrances).equal(1);
+        const [formerTarget] = await buildDocuments('caves', [rows.cave.live]);
+        should(formerTarget.nbEntrances).equal(0);
+      } finally {
+        await TCave.updateOne(rows.cave.merged).set({
+          isDeleted: true,
+          redirectTo: rows.cave.live,
+        });
+      }
     });
 
     describe('cave deleted for good', () => {

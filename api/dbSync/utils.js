@@ -110,6 +110,19 @@ function liveRowJoin(table, alias, liveAlias) {
     AND ${liveAlias}.is_deleted = false`;
 }
 
+// Count the live cave and soft-merged sources within liveRowJoin's hop limit.
+function caveEntranceCount(caveAlias) {
+  return `(WITH RECURSIVE sources(id, hops) AS (
+    SELECT ${caveAlias}.id, 0
+    UNION ALL
+    SELECT c.id, sources.hops + 1
+    FROM sources JOIN t_cave c ON c.redirect_to = sources.id AND c.is_deleted
+    WHERE sources.hops < ${MAX_REDIRECT_HOPS}
+  )
+  SELECT COUNT(e.id)::int FROM t_entrance e
+  WHERE e.is_deleted = false AND e.id_cave IN (SELECT id FROM sources))`;
+}
+
 // Keep the first item of each key: two links can lead to the same live row
 function uniqueBy(items, key) {
   if (!items) return items;
@@ -190,6 +203,7 @@ module.exports = {
   dateAndAuthorJoins,
   caveNameJoin,
   liveRowJoin,
+  caveEntranceCount,
   MAX_REDIRECT_HOPS,
   uniqueBy,
 };

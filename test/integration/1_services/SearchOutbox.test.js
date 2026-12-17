@@ -316,8 +316,24 @@ describe('searchOutbox', () => {
   describe('expand()', () => {
     it('re-indexes the old and the new cave of an entrance that moved', async () => {
       const targets = await expand([row('entrance', 2, { id_cave: 2 })]);
-      // Both caves have a name of their own: their dependents are unchanged
-      should(lists(targets)).eql({ caves: [1, 2], entrances: [2] });
+      should(lists(targets)).eql({ caves: [1, 2], entrances: [1, 2, 3] });
+    });
+
+    it('re-indexes siblings when an entrance is created', async () => {
+      const targets = await expand([row('entrance', 2, null, 'I')]);
+      should([...targets.caves]).eql([1]);
+      should([...targets.entrances].sort()).eql([1, 2]);
+    });
+
+    it('re-indexes siblings when an entrance is deleted or restored', async () => {
+      for (const isDeleted of [true, false]) {
+        // eslint-disable-next-line no-await-in-loop
+        const targets = await expand([
+          row('entrance', 2, { is_deleted: isDeleted }),
+        ]);
+        should([...targets.caves]).eql([1]);
+        should([...targets.entrances].sort()).eql([1, 2]);
+      }
     });
 
     it('re-indexes the massifs an entrance left and entered', async () => {
@@ -347,7 +363,7 @@ describe('searchOutbox', () => {
       should(lists(targets)).eql({
         caves: [3],
         massifs: [1],
-        entrances: [424242],
+        entrances: [4, 5, 424242],
       });
     });
 
@@ -431,6 +447,99 @@ describe('searchOutbox', () => {
       it('re-indexes the documents of the caves merged into a renamed one, however indirectly', async () => {
         const targets = await expand([row('cave_name', 1)]);
         should(lists(targets).documents).eql([4, 5, 6]);
+      });
+
+      it('re-indexes entrances embedding the live cave when its count changes', async () => {
+        const entrance = await TEntrance.create({
+          author: 1,
+          cave: mergedTwice.id,
+          latitude: 45,
+          longitude: 6,
+        }).fetch();
+        try {
+          const targets = await expand([
+            row('entrance', 2, { is_deleted: false }),
+          ]);
+          should(lists(targets).entrances).eql([1, 2, entrance.id]);
+        } finally {
+          await TEntrance.destroyOne(entrance.id);
+        }
+      });
+
+      it('propagates count changes from a merged source to the live cave', async () => {
+        const entrance = await TEntrance.create({
+          author: 1,
+          cave: mergedTwice.id,
+          latitude: 45,
+          longitude: 6,
+        }).fetch();
+        try {
+          const targets = await expand([
+            row('entrance', entrance.id, { is_deleted: false }),
+          ]);
+          should(lists(targets).caves).containEql(1);
+          should(lists(targets).entrances).eql([1, 2, entrance.id]);
+        } finally {
+          await TEntrance.destroyOne(entrance.id);
+        }
+      });
+
+      it('refreshes both networks when a merged source changes target', async () => {
+        await TCave.updateOne(merged.id).set({ redirectTo: 2 });
+        try {
+          const targets = await expand([
+            row('cave', merged.id, { redirect_to: 1 }),
+          ]);
+          should(lists(targets).caves).containEql(1).and.containEql(2);
+          should(lists(targets).entrances).eql([1, 2, 3]);
+        } finally {
+          await TCave.updateOne(merged.id).set({ redirectTo: 1 });
+        }
+      });
+
+      it('refreshes the resolved old cave when an entrance leaves a merged source', async () => {
+        const entrance = await TEntrance.create({
+          author: 1,
+          cave: 2,
+          latitude: 45,
+          longitude: 6,
+        }).fetch();
+        try {
+          const targets = await expand([
+            row('entrance', entrance.id, { id_cave: mergedTwice.id }),
+          ]);
+          should(lists(targets).caves).containEql(1).and.containEql(2);
+          should(lists(targets).entrances).eql([1, 2, 3, entrance.id]);
+        } finally {
+          await TEntrance.destroyOne(entrance.id);
+        }
+      });
+
+      it('refreshes the former target when a merged source is restored', async () => {
+        await TCave.updateOne(merged.id).set({
+          isDeleted: false,
+          redirectTo: null,
+        });
+        try {
+          const targets = await expand([
+            row('cave', merged.id, { is_deleted: true, redirect_to: 1 }),
+          ]);
+          should(lists(targets).caves).containEql(1);
+          should(lists(targets).entrances).eql([1, 2]);
+        } finally {
+          await TCave.updateOne(merged.id).set({
+            isDeleted: true,
+            redirectTo: 1,
+          });
+        }
+      });
+
+      it('refreshes the target when a cave is soft-merged', async () => {
+        const targets = await expand([
+          row('cave', merged.id, { is_deleted: false }),
+        ]);
+        should(lists(targets).caves).containEql(1);
+        should(lists(targets).entrances).eql([1, 2]);
       });
     });
 
