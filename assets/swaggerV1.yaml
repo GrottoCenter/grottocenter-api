@@ -1574,7 +1574,7 @@ paths:
         '403':
           description: You can only manage your own explored entrances (unless you are a moderator or administrator).
         '404':
-          description: Entrance or caver not found.
+          description: Invalid entrance or caver ID, or entrance or caver not found.
         '409':
           description: Caver is already registered as an explorer of this entrance.
 
@@ -1609,7 +1609,7 @@ paths:
         '403':
           description: You can only manage your own explored entrances (unless you are a moderator or administrator).
         '404':
-          description: Entrance, caver, or explorer relationship not found.
+          description: Invalid entrance or caver ID, or entrance, caver, or exploration relationship not found.
 
   '/entrances/{entranceId}/cavers/{caverId}/practice':
     parameters:

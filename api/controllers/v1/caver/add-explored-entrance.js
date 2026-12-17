@@ -3,8 +3,16 @@ const parseId = require('../../../utils/parseId');
 const RightService = require('../../../services/RightService');
 
 module.exports = async (req, res) => {
-  const caverId = req.param('caverId');
-  const entranceId = req.param('entranceId');
+  const { entranceId: requestedEntranceId, caverId: requestedCaverId } =
+    req.params;
+  const entranceId = parseId(requestedEntranceId);
+  const caverId = parseId(requestedCaverId);
+  if (entranceId === null) {
+    return res.notFound(`Entrance with id ${requestedEntranceId} not found.`);
+  }
+  if (caverId === null) {
+    return res.notFound(`Caver with id ${requestedCaverId} not found.`);
+  }
 
   const hasAdminRight = RightService.hasGroup(
     req.token?.groups,
@@ -15,21 +23,10 @@ module.exports = async (req, res) => {
     RightService.G.MODERATOR
   );
 
-  if (
-    !hasAdminRight &&
-    !hasModeratorRight &&
-    req.token.id !== parseInt(caverId, 10)
-  ) {
+  if (!hasAdminRight && !hasModeratorRight && req.token.id !== caverId) {
     return res.forbidden('You can only manage your own explored entrances.');
   }
 
-  for (const [id, entity] of [
-    [entranceId, 'Entrance'],
-    [caverId, 'Caver'],
-  ]) {
-    if (parseId(id) === null)
-      return res.notFound(`${entity} with id ${id} not found.`);
-  }
   const { result, entity } = await EntrancePracticeService.mutate({
     entranceId,
     caverId,

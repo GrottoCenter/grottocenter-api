@@ -2,8 +2,8 @@ const { randomUUID } = require('node:crypto');
 const jwt = require('jsonwebtoken');
 const supertest = require('supertest');
 const should = require('should');
+const sinon = require('sinon');
 const CaverService = require('../../../../api/services/CaverService');
-const EntrancePracticeService = require('../../../../api/services/EntrancePracticeService');
 const AuthTokenService = require('../../AuthTokenService');
 
 describe('Caver explored entrances features', () => {
@@ -13,8 +13,11 @@ describe('Caver explored entrances features', () => {
   let moderatorId;
   let testCave;
   let testEntrance;
+  let practiceService;
 
   before(async () => {
+    // eslint-disable-next-line global-require
+    practiceService = require('../../../../api/services/EntrancePracticeService');
     userToken = await AuthTokenService.getRawBearerUserToken();
     const tokenData = await AuthTokenService.getUserToken();
     userId = tokenData.id;
@@ -216,6 +219,44 @@ describe('Caver explored entrances features', () => {
       should(explored).have.length(1);
     });
 
+    it('rejects malformed IDs on both legacy routes', async () => {
+      const badPaths = [
+        `/api/v1/entrances/${testEntrance.id}bad/cavers/${userId}`,
+        `/api/v1/entrances/${testEntrance.id}/cavers/9999999999`,
+      ];
+      await Promise.all(
+        badPaths.flatMap((badPath) => [
+          client().put(badPath).set('Authorization', userToken).expect(404),
+          client().delete(badPath).set('Authorization', userToken).expect(404),
+        ])
+      );
+    });
+
+    it('passes numeric IDs from both legacy routes to the practice service', async () => {
+      const mutate = sinon.spy(practiceService, 'mutate');
+      const legacyPath = `/api/v1/entrances/0${testEntrance.id}/cavers/0${userId}`;
+      try {
+        await client()
+          .put(legacyPath)
+          .set('Authorization', userToken)
+          .expect(204);
+        await client()
+          .delete(legacyPath)
+          .set('Authorization', userToken)
+          .expect(204);
+
+        should(mutate.callCount).equal(2);
+        mutate.args.forEach(([ids]) => {
+          should(ids).have.properties({
+            entranceId: testEntrance.id,
+            caverId: userId,
+          });
+        });
+      } finally {
+        mutate.restore();
+      }
+    });
+
     it('retains a concurrent goal even when the legacy DELETE races with it', async () => {
       await setStatus('explored').expect(204);
       const [, deletion] = await Promise.all([
@@ -230,7 +271,7 @@ describe('Caver explored entrances features', () => {
 
     it('writes practice status while an unrelated permanent operation holds its locks', async () => {
       await sails.getDatastore().transaction(async (db) => {
-        await EntrancePracticeService.lockLifecycle(db);
+        await practiceService.lockLifecycle(db);
         await sails
           .sendNativeQuery('SELECT id FROM t_entrance WHERE id = 4 FOR UPDATE')
           .usingConnection(db);
