@@ -8000,8 +8000,7 @@ paths:
                   properties:
                     datePublication:
                       allOf:
-                        - $ref: '#/components/schemas/SearchFilterValue'
-                      description: For documents, a string filters by publication date prefix in YYYY, YYYY-MM or YYYY-MM-DD format.
+                        - $ref: '#/components/schemas/SearchPublicationDateFilter'
                       example: '1907'
                     dataQuality:
                       type: array
@@ -12608,16 +12607,31 @@ components:
     SearchFilterScalar:
       oneOf:
         - type: string
-          nullable: true
         - type: number
         - type: boolean
     SearchFilterValue:
       description: >-
-        A scalar or a flat array of scalars. A null value omits the filter.
+        A scalar or a flat array of strings, numbers or booleans.
+        A standalone null omits the filter. A single datePublication value
+        uses a string for prefix matching.
         Invalid shapes return a structured 400 identifying the field in
         `metadata.field`.
       oneOf:
         - $ref: '#/components/schemas/SearchFilterScalar'
+        - type: string
+          nullable: true
+          enum: [null]
+        - type: array
+          items:
+            $ref: '#/components/schemas/SearchFilterScalar'
+    SearchPublicationDateFilter:
+      description: >-
+        A string matches a publication date prefix in YYYY, YYYY-MM or
+        YYYY-MM-DD format. A null value omits the filter.
+        An array follows the search API's list filter syntax.
+      oneOf:
+        - type: string
+          nullable: true
         - type: array
           items:
             $ref: '#/components/schemas/SearchFilterScalar'

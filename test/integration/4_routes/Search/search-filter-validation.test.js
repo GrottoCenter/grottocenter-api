@@ -73,6 +73,13 @@ describe('Search filter validation', () => {
     );
   });
 
+  it('rejects a scalar as the filter map', async () => {
+    await checkBadFilter(
+      post('advanced-search', { ...documentSearch, filter: 'abc' }),
+      'filter'
+    );
+  });
+
   it('rejects an object inside a filter array', async () => {
     await checkBadFilter(
       post('advanced-search', {
@@ -81,6 +88,28 @@ describe('Search filter validation', () => {
       }),
       'filter.datePublication[1]'
     );
+  });
+
+  it('rejects null inside a filter array', async () => {
+    await checkBadFilter(
+      post('advanced-search', {
+        ...documentSearch,
+        filter: { type: ['Article', null] },
+      }),
+      'filter.type[1]'
+    );
+  });
+
+  [1907, true].forEach((datePublication) => {
+    it(`rejects ${typeof datePublication} as a single publication date`, async () => {
+      await checkBadFilter(
+        post('advanced-search', {
+          ...documentSearch,
+          filter: { datePublication },
+        }),
+        'filter.datePublication'
+      );
+    });
   });
 
   it('still searches for date prefixes with list, boolean and null filters', async () => {

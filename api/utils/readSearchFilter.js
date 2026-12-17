@@ -1,5 +1,5 @@
 const isScalar = (value) =>
-  value === null || ['string', 'number', 'boolean'].includes(typeof value);
+  ['string', 'number', 'boolean'].includes(typeof value);
 
 const invalidFilter = (req, field, expected) => ({
   error: sails.helpers.formatStructuredError(
@@ -16,7 +16,6 @@ module.exports = (req) => {
     return invalidFilter(req, 'filter', 'an object keyed by search field');
   }
 
-  const scalarTypes = 'a string, number, boolean, or null';
   for (const [field, value] of Object.entries(filter)) {
     if (Array.isArray(value)) {
       const invalidIndex = value.findIndex((item) => !isScalar(item));
@@ -24,14 +23,24 @@ module.exports = (req) => {
         return invalidFilter(
           req,
           `filter.${field}[${invalidIndex}]`,
-          scalarTypes
+          'a string, number, or boolean'
         );
       }
-    } else if (!isScalar(value)) {
+    } else if (
+      field === 'datePublication' &&
+      value !== null &&
+      typeof value !== 'string'
+    ) {
+      return invalidFilter(
+        req,
+        'filter.datePublication',
+        'a string, null, or an array of strings, numbers, or booleans'
+      );
+    } else if (value !== null && !isScalar(value)) {
       return invalidFilter(
         req,
         `filter.${field}`,
-        `${scalarTypes}, or an array of those values`
+        'a string, number, boolean, null, or an array of strings, numbers, or booleans'
       );
     }
   }
