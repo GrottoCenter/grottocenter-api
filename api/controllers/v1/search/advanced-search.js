@@ -48,7 +48,9 @@ module.exports = async (req, res) => {
     }
   }
 
-  const { filter: rawFilter, error: shapeError } = readSearchFilter(req);
+  const { filter: rawFilter, error: shapeError } = readSearchFilter(req, {
+    allowOpenDataQualityBounds: true,
+  });
   if (shapeError) return res.badRequest(shapeError);
 
   const { filter, error: filterError } = normalizeBoolFilter(

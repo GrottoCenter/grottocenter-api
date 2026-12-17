@@ -10,7 +10,7 @@ const invalidFilter = (req, field, expected) => ({
   ),
 });
 
-module.exports = (req) => {
+module.exports = (req, { allowOpenDataQualityBounds = false } = {}) => {
   const filter = req.param('filter') ?? {};
   if (typeof filter !== 'object' || Array.isArray(filter)) {
     return invalidFilter(req, 'filter', 'an object keyed by search field');
@@ -19,7 +19,13 @@ module.exports = (req) => {
   for (const [field, value] of Object.entries(filter)) {
     if (Array.isArray(value)) {
       const invalidIndex = value.findIndex(
-        (item) => !isScalar(item) && !(field === 'dataQuality' && item === null)
+        (item) =>
+          !isScalar(item) &&
+          !(
+            allowOpenDataQualityBounds &&
+            field === 'dataQuality' &&
+            item === null
+          )
       );
       if (invalidIndex !== -1) {
         return invalidFilter(

@@ -8121,6 +8121,21 @@ paths:
                   nullable: true
                   description: Filters keyed by field name.
                   properties:
+                    dataQuality:
+                      type: array
+                      description: >-
+                        Entrance data quality range, normalized as on advanced-search.
+                        Null bounds default to 0 for the minimum and 100 for
+                        the maximum. Values are clamped to 0–100; non-numeric
+                        values cause the filter to be ignored.
+                      minItems: 1
+                      maxItems: 2
+                      items:
+                        type: integer
+                        minimum: 0
+                        maximum: 100
+                        nullable: true
+                      example: [50, null]
                     hasFiles:
                       allOf:
                         - $ref: '#/components/schemas/BooleanLike'
@@ -12612,7 +12627,9 @@ components:
     SearchFilterValue:
       description: >-
         A scalar or a flat array of strings, numbers or booleans.
-        The dataQuality range also accepts null bounds for open intervals.
+        On advanced-search and advanced-search/export only, the dataQuality
+        range also accepts null bounds for open intervals; these are normalized
+        to 0 for the minimum and 100 for the maximum.
         A standalone null omits the filter. A single datePublication value
         uses a string for prefix matching.
         Invalid shapes return a structured 400 identifying the field in

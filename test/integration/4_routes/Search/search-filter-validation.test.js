@@ -100,6 +100,34 @@ describe('Search filter validation', () => {
     );
   });
 
+  routes.slice(2).forEach(([route, body]) => {
+    it(`rejects open dataQuality bounds on POST /${route}`, async () => {
+      await checkBadFilter(
+        post(route, { ...body, filter: { dataQuality: [50, null] } }),
+        'filter.dataQuality[1]'
+      );
+    });
+  });
+
+  [
+    [[50, null], 'dataQuality:[50..100]'],
+    [[null, 75], 'dataQuality:[0..75]'],
+    [[null, null], 'dataQuality:[0..100]'],
+  ].forEach(([dataQuality, expectedFilter]) => {
+    it(`normalizes ${JSON.stringify(dataQuality)} for export`, async () => {
+      await post('advanced-search/export', {
+        query: 'test',
+        entity: 'entrances',
+        filter: { dataQuality },
+        columns: ['id'],
+        columnsName: ['ID'],
+      }).expect(200);
+
+      sinon.assert.calledOnce(search);
+      should(search.firstCall.args[1].filter_by).equal(expectedFilter);
+    });
+  });
+
   [1907, true].forEach((datePublication) => {
     it(`rejects ${typeof datePublication} as a single publication date`, async () => {
       await checkBadFilter(
