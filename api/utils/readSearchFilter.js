@@ -18,7 +18,9 @@ module.exports = (req) => {
 
   for (const [field, value] of Object.entries(filter)) {
     if (Array.isArray(value)) {
-      const invalidIndex = value.findIndex((item) => !isScalar(item));
+      const invalidIndex = value.findIndex(
+        (item) => !isScalar(item) && !(field === 'dataQuality' && item === null)
+      );
       if (invalidIndex !== -1) {
         return invalidFilter(
           req,

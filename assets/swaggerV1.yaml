@@ -12612,6 +12612,7 @@ components:
     SearchFilterValue:
       description: >-
         A scalar or a flat array of strings, numbers or booleans.
+        The dataQuality range also accepts null bounds for open intervals.
         A standalone null omits the filter. A single datePublication value
         uses a string for prefix matching.
         Invalid shapes return a structured 400 identifying the field in
