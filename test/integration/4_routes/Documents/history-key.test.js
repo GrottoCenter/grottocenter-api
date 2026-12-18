@@ -92,8 +92,16 @@ describe('Document history key (#2046)', () => {
     should(rows.map((row) => row.pages)).eql(['20', '30', '40', '50']);
   });
 
-  [false, true].forEach((merge) => {
-    it(`reassigns all document roles when ${merge ? 'merging' : 'deleting'} an author`, async () => {
+  [
+    { merge: false, allRoles: true },
+    { merge: true, allRoles: true },
+    { merge: false, allRoles: false },
+    { merge: true, allRoles: false },
+  ].forEach(({ merge, allRoles }) => {
+    const operation = merge ? 'merging' : 'deleting';
+    const roles = allRoles ? 'all' : 'only matching';
+
+    it(`reassigns ${roles} document roles when ${operation} a person`, async () => {
       const source = await CaverService.createNonUserCaver({
         name: `HistoryKeySource${merge}`,
       });
@@ -104,9 +112,9 @@ describe('Document history key (#2046)', () => {
       if (target) caverIds.push(target.id);
 
       await TDocument.updateOne(documentId).set({
-        author: source.id,
+        author: allRoles ? source.id : 1,
         reviewer: source.id,
-        validator: source.id,
+        validator: allRoles ? source.id : 2,
       });
       await insertCollidingSnapshot();
       const targetParam = target ? `?entityId=${target.id}` : '';
@@ -117,9 +125,9 @@ describe('Document history key (#2046)', () => {
         .expect(200);
 
       const expected = {
-        id_author: target?.id ?? 8,
+        id_author: allRoles ? (target?.id ?? 8) : 1,
         id_reviewer: target?.id ?? null,
-        id_validator: target?.id ?? null,
+        id_validator: allRoles ? (target?.id ?? null) : 2,
       };
       const { rows } = await query(
         'SELECT id_author, id_reviewer, id_validator FROM t_document WHERE id = $1'

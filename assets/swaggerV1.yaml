@@ -1077,10 +1077,11 @@ paths:
           in: query
           required: false
           description: >-
-            ID of the caver that receives the deleted caver's document author,
-            reviewer and validator roles, including in the document history.
-            When omitted, document authorship moves to the deleted-caver
-            placeholder and the review and validation roles are cleared.
+            ID of the caver to merge the deleted caver into. This caver also
+            receives the deleted caver's document author, reviewer and validator
+            roles, including in the document history. When omitted, document
+            authorship moves to the deleted-caver placeholder and the review
+            and validation roles are cleared.
           schema:
             type: integer
       responses:
