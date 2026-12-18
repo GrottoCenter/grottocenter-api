@@ -73,3 +73,9 @@ table rewrite).
 # TODO
 
 - Seeding files (2\_) need to be updated (they are not complete)
+
+## Entrance practice rollout (#2104)
+
+1. Apply `9_54_2026_12_17_entrance_practice_status.sql` before deploying the API. Existing links and new inserts from the old API default to `explored`. The migration installs the check first and validates it in a separate transaction. Retry the migration if acquiring either lock times out.
+2. Deploy the status-aware API with goal writes disabled (the production default). Set `ENTRANCE_GOALS_ENABLED=true` once all API instances are running a status-aware version.
+3. Once goals exist, use a status-aware version for any rollback. Older versions can read goals as explorations or remove them through the legacy routes.

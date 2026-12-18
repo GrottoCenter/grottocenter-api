@@ -23,12 +23,13 @@ module.exports = async (req, res) => {
     caverFound.documents.map((d) => d.id)
   );
 
+  res.set('Cache-Control', 'private, no-store');
   return ControllerService.treatAndConvert(
     req,
     null,
     caverFound,
     params,
     res,
-    (source) => toCaver(source, { isAdmin })
+    (source, meta) => toCaver(source, { ...meta, isAdmin })
   );
 };

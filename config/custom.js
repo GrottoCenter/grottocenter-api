@@ -31,6 +31,9 @@ module.exports.custom = {
    */
   biblioSearchMaxRows: process.env.BIBLIO_SEARCH_MAX_ROWS,
 
+  // Disable while old API instances may still read the junction table.
+  entranceGoalsEnabled: process.env.ENTRANCE_GOALS_ENABLED !== 'false',
+
   /** *************************************************************************************
    *                                                                                      *
    * The TTL (time-to-live) for various sorts of tokens before they expire (in seconds).  *

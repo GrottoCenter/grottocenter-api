@@ -1457,6 +1457,8 @@ CREATE INDEX idx_j_guideline_massif_massif ON j_guideline_massif(id_massif);
 CREATE TABLE IF NOT EXISTS j_caver_entrance_explorer (
     id_caver int4 NOT NULL,
     id_entrance int4 NOT NULL,
+    status TEXT NOT NULL DEFAULT 'explored',
+    CONSTRAINT j_caver_entrance_explorer_status_check CHECK (status IN ('goal', 'explored')),
     CONSTRAINT j_caver_entrance_explorer_pk PRIMARY KEY (id_caver, id_entrance),
     CONSTRAINT j_caver_entrance_explorer_t_caver_fk FOREIGN KEY (id_caver) REFERENCES public.t_caver(id),
     CONSTRAINT j_caver_entrance_explorer_t_entrance_fk FOREIGN KEY (id_entrance) REFERENCES public.t_entrance(id)

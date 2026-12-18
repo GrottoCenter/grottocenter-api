@@ -67,13 +67,24 @@ describe('Caver features', () => {
         .expect(400, done);
     });
 
-    it('should return 400 when entityId is not a valid number', (done) => {
-      supertest(sails.hooks.http.app)
-        .delete('/api/v1/cavers/100?entityId=true')
+    ['true', '6bad', '2147483648'].forEach((entityId) => {
+      it(`rejects invalid caver merge target ${entityId}`, async () => {
+        await supertest(sails.hooks.http.app)
+          .delete('/api/v1/cavers/100')
+          .query({ entityId })
+          .set('Authorization', adminToken)
+          .expect(400);
+        should(await TCaver.findOne(100)).not.be.undefined();
+      });
+    });
+
+    it('rejects a caver merge into itself', async () => {
+      await supertest(sails.hooks.http.app)
+        .delete('/api/v1/cavers/100')
+        .query({ entityId: 100 })
         .set('Authorization', adminToken)
-        .set('Content-type', 'application/json')
-        .set('Accept', 'application/json')
-        .expect(400, done);
+        .expect(400);
+      should(await TCaver.findOne(100)).not.be.undefined();
     });
 
     it('should keep the source and its links when the target disappears during the merge', async () => {
@@ -83,7 +94,10 @@ describe('Caver features', () => {
       const target = await CaverService.createNonUserCaver({
         name: 'VanishingMergeTarget',
       });
-      await TCaver.addToCollection(source.id, 'exploredEntrances', [4, 5]);
+      await JCaverEntrancePractice.createEach([
+        { caver: source.id, entrance: 4, status: 'explored' },
+        { caver: source.id, entrance: 5, status: 'goal' },
+      ]);
 
       // The controller's existence check sees the target; every later lookup
       // behaves as if a concurrent request had deleted it in between.
@@ -94,7 +108,12 @@ describe('Caver features', () => {
         .callsFake((criteria, ...rest) => {
           if (criteria === target.id) {
             targetLookups += 1;
-            if (targetLookups > 1) return { populate: async () => undefined };
+            if (targetLookups > 1) {
+              return {
+                populate: async () => undefined,
+                select: () => ({ usingConnection: async () => undefined }),
+              };
+            }
           }
           return originalFindOne(criteria, ...rest);
         });
@@ -111,38 +130,77 @@ describe('Caver features', () => {
       }
       should(targetLookups).be.above(1);
 
-      const sourceAfter = await TCaver.findOne(source.id).populate(
-        'exploredEntrances'
-      );
+      const sourceAfter = await CaverService.getCaver(source.id);
       should(sourceAfter).not.be.undefined();
-      should(sourceAfter.exploredEntrances.map((e) => e.id)).containDeep([
-        4, 5,
-      ]);
+      should(sourceAfter.exploredEntrances.map((e) => e.id)).eql([4]);
+      should(sourceAfter.goalEntrances.map((e) => e.id)).eql([5]);
 
-      await TCaver.replaceCollection(source.id, 'exploredEntrances', []);
+      await JCaverEntrancePractice.destroy({ caver: source.id });
       await TCaver.destroy({ id: [source.id, target.id] });
+    });
+
+    it('rolls back practice links if the physical deletion fails', async () => {
+      const source = await CaverService.createNonUserCaver({
+        nickname: 'PracticeRollbackSource',
+      });
+      const target = await CaverService.createNonUserCaver({
+        nickname: 'PracticeRollbackTarget',
+      });
+      await JCaverEntrancePractice.createEach([
+        { caver: source.id, entrance: 4, status: 'explored' },
+        { caver: target.id, entrance: 4, status: 'goal' },
+      ]);
+      const destroy = sinon.stub(TCaver, 'destroyOne').returns({
+        usingConnection: async () => {
+          throw new Error('Simulated foreign key rejection');
+        },
+      });
+
+      try {
+        await supertest(sails.hooks.http.app)
+          .delete(`/api/v1/cavers/${source.id}?entityId=${target.id}`)
+          .set('Authorization', moderatorToken)
+          .expect(500);
+        should(destroy.calledOnce).be.true();
+        should(
+          await JCaverEntrancePractice.findOne({
+            caver: source.id,
+            entrance: 4,
+          })
+        ).have.property('status', 'explored');
+        should(
+          await JCaverEntrancePractice.findOne({
+            caver: target.id,
+            entrance: 4,
+          })
+        ).have.property('status', 'goal');
+      } finally {
+        destroy.restore();
+        await JCaverEntrancePractice.destroy({ caver: [source.id, target.id] });
+        await TCaver.destroy({ id: [source.id, target.id] });
+      }
     });
 
     it('should merge source caver data into target and delete source', async () => {
       // Verify source caver exists and has data before merge
-      const sourceBefore = await TCaver.findOne(102)
-        .populate('exploredEntrances')
-        .populate('documents')
-        .populate('subscribedToRegions');
+      const sourceBefore = await CaverService.getCaver(102);
       should(sourceBefore).not.be.null();
       should(sourceBefore.exploredEntrances).have.length(2);
       should(sourceBefore.documents).have.length(1);
       should(sourceBefore.subscribedToRegions).have.length(1);
 
       // Verify target caver before merge
-      const targetBefore = await TCaver.findOne(103)
-        .populate('exploredEntrances')
-        .populate('documents')
-        .populate('subscribedToRegions');
+      const targetBefore = await CaverService.getCaver(103);
       should(targetBefore).not.be.null();
       should(targetBefore.exploredEntrances).have.length(1);
       should(targetBefore.documents).have.length(1);
       should(targetBefore.subscribedToRegions).have.length(0);
+
+      // An exploration wins whether it is on the source or the target.
+      await JCaverEntrancePractice.createEach([
+        { caver: 103, entrance: 4, status: 'goal' },
+        { caver: 102, entrance: 6, status: 'goal' },
+      ]);
 
       // Perform the merge
       const res = await supertest(sails.hooks.http.app)
@@ -167,10 +225,7 @@ describe('Caver features', () => {
       should(sourceAfter).be.undefined();
 
       // Verify target caver received the merged data
-      const targetAfter = await TCaver.findOne(103)
-        .populate('exploredEntrances')
-        .populate('documents')
-        .populate('subscribedToRegions');
+      const targetAfter = await CaverService.getCaver(103);
       should(targetAfter).not.be.null();
       // Target should have its own entrance (6) + source's entrances (4, 5)
       should(targetAfter.exploredEntrances).have.length(3);

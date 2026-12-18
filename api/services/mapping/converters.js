@@ -143,7 +143,7 @@ const c = {
       // eslint-disable-next-line no-param-reassign
       if (!dstField) dstField = srcField;
       if (source[srcField] instanceof Array) {
-        result[dstField] = toList(srcField, source, converterFn);
+        result[dstField] = toList(srcField, source, converterFn, { meta });
       } else {
         result[dstField] = source[srcField].split(',').map((aId) => ({
           id: parseInt(aId, 10),
@@ -153,6 +153,7 @@ const c = {
 
     // Convert collections
     listParser('exploredEntrances', c.toSimpleEntrance);
+    listParser('goalEntrances', c.toSimpleEntrance);
     listParser('groups', (group) => group);
     listParser('documents', c.toCitationDocument);
     listParser('grottos', c.toSimpleOrganization, 'organizations');

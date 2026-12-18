@@ -4,7 +4,9 @@ const { toCaver } = require('../../../services/mapping/converters');
 const CaverService = require('../../../services/CaverService');
 const CommonService = require('../../../services/CommonService');
 const DocumentService = require('../../../services/DocumentService');
+const EntrancePracticeService = require('../../../services/EntrancePracticeService');
 const AvatarService = require('../../../services/AvatarService');
+const parseId = require('../../../utils/parseId');
 
 const DEFAULT_DELETED_CAVER_ID = 8;
 
@@ -31,14 +33,20 @@ module.exports = async (req, res) => {
   if (caver.type === 'AUTHOR' && !isModerator)
     return res.forbidden('You are not authorized to delete an author.');
 
-  const mergeIntoId = parseInt(req.param('entityId'), 10);
-  const shouldMergeInto = req.param('entityId') !== undefined;
-  if (shouldMergeInto && Number.isNaN(mergeIntoId)) {
+  const targetParam = req.param('entityId');
+  const shouldMergeInto = targetParam !== undefined;
+  const mergeIntoId = parseId(targetParam);
+  if (shouldMergeInto && mergeIntoId === null) {
     return res.badRequest({
-      message: `Invalid entityId: expected a numeric caver ID, got "${req.param('entityId')}".`,
+      message: 'The merge target ID must be a positive 32-bit integer.',
     });
   }
   if (shouldMergeInto) {
+    if (mergeIntoId === Number(caverId)) {
+      return res.badRequest({
+        message: 'A caver cannot be merged into itself.',
+      });
+    }
     const mergeIntoEntity = await TCaver.findOne(mergeIntoId);
     if (!mergeIntoEntity) {
       return res.badRequest({
@@ -148,7 +156,6 @@ module.exports = async (req, res) => {
   // allSettled, not all: on failure, wait for the other collections before
   // answering, so no write is still running when the response goes out.
   const linkResults = await Promise.allSettled([
-    linkedEntitiesDeleteOrMerge('exploredEntrances'),
     linkedEntitiesDeleteOrMerge('groups'),
     linkedEntitiesDeleteOrMerge('subscribedToCountries'),
     linkedEntitiesDeleteOrMerge('subscribedToMassifs'),
@@ -175,9 +182,38 @@ module.exports = async (req, res) => {
   }
 
   // Its avatar goes with it, also on a merge: the target keeps its own
-  await AvatarService.destroyOwner('caver', caverId, (db) =>
-    TCaver.destroyOne({ id: caverId }).usingConnection(db)
-  );
+  try {
+    await AvatarService.destroyOwner(
+      'caver',
+      caverId,
+      async (db) => {
+        if (shouldMergeInto) {
+          const target = await TCaver.findOne(mergeIntoId)
+            .select(['id'])
+            .usingConnection(db);
+          if (!target) {
+            const error = new Error(
+              `Merge target caver of id ${mergeIntoId} not found.`
+            );
+            error.code = 'E_PRACTICE_MERGE_TARGET';
+            throw error;
+          }
+        }
+        await EntrancePracticeService.removeOrTransferCaver(
+          caverId,
+          shouldMergeInto ? mergeIntoId : null,
+          db
+        );
+        await TCaver.destroyOne({ id: caverId }).usingConnection(db);
+      },
+      EntrancePracticeService.lockLifecycle
+    );
+  } catch (error) {
+    if (error.code === 'E_PRACTICE_MERGE_TARGET') {
+      return res.conflict({ message: error.message });
+    }
+    throw error;
+  }
 
   const action = shouldMergeInto ? 'delete+merge' : 'delete';
   const audit = {

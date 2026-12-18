@@ -27,6 +27,7 @@ module.exports = {
     HCave: 'readonly',
     HName: 'readonly',
     JCaverCaveExplorer: 'readonly',
+    JCaverEntrancePractice: 'readonly',
     JDocumentEntrance: 'readonly',
     JPointDocumentPosition: 'readonly',
     JDocumentCaverAuthor: 'readonly',

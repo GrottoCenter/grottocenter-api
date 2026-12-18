@@ -1,8 +1,18 @@
+const EntrancePracticeService = require('../../../services/EntrancePracticeService');
+const parseId = require('../../../utils/parseId');
 const RightService = require('../../../services/RightService');
 
 module.exports = async (req, res) => {
-  const caverId = req.param('caverId');
-  const entranceId = req.param('entranceId');
+  const { entranceId: requestedEntranceId, caverId: requestedCaverId } =
+    req.params;
+  const entranceId = parseId(requestedEntranceId);
+  const caverId = parseId(requestedCaverId);
+  if (entranceId === null) {
+    return res.notFound(`Entrance with id ${requestedEntranceId} not found.`);
+  }
+  if (caverId === null) {
+    return res.notFound(`Caver with id ${requestedCaverId} not found.`);
+  }
 
   const hasAdminRight = RightService.hasGroup(
     req.token?.groups,
@@ -13,40 +23,24 @@ module.exports = async (req, res) => {
     RightService.G.MODERATOR
   );
 
-  if (
-    !hasAdminRight &&
-    !hasModeratorRight &&
-    req.token.id !== parseInt(caverId, 10)
-  ) {
+  if (!hasAdminRight && !hasModeratorRight && req.token.id !== caverId) {
     return res.forbidden('You can only manage your own explored entrances.');
   }
 
-  const entrance = await TEntrance.findOne({ id: entranceId });
-  if (!entrance || entrance.isDeleted) {
-    return res.notFound(`Entrance with id ${entranceId} not found.`);
-  }
-
-  const caver = await TCaver.findOne({ id: caverId });
-  if (!caver || caver.isDeleted) {
-    return res.notFound(`Caver with id ${caverId} not found.`);
-  }
-
-  // Atomic upsert: INSERT with ON CONFLICT eliminates the TOCTOU race
-  const insertQuery = `
-    INSERT INTO j_caver_entrance_explorer (id_entrance, id_caver)
-    VALUES ($1, $2)
-    ON CONFLICT (id_entrance, id_caver) DO NOTHING
-  `;
-  const result = await sails.sendNativeQuery(insertQuery, [
+  const { result, entity } = await EntrancePracticeService.mutate({
     entranceId,
     caverId,
-  ]);
-
-  if (result.rowCount === 0) {
+    status: EntrancePracticeService.EXPLORED,
+    legacy: true,
+  });
+  if (entity) {
+    const id = entity === 'Entrance' ? entranceId : caverId;
+    return res.notFound(`${entity} with id ${id} not found.`);
+  }
+  if (result === EntrancePracticeService.CONFLICT) {
     return res.conflict(
       'Caver is already registered as an explorer of this entrance.'
     );
   }
-
-  return res.status(204).send();
+  return res.ok();
 };

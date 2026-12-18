@@ -226,12 +226,6 @@ module.exports = {
       through: 'JCaverGroup',
     },
 
-    exploredEntrances: {
-      collection: 'TEntrance',
-      via: 'caver',
-      through: 'JCaverEntranceExplorer',
-    },
-
     subscribedToMassifs: {
       collection: 'TMassif',
       via: 'caver',

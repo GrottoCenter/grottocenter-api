@@ -1,8 +1,18 @@
+const EntrancePracticeService = require('../../../services/EntrancePracticeService');
+const parseId = require('../../../utils/parseId');
 const RightService = require('../../../services/RightService');
 
 module.exports = async (req, res) => {
-  const caverId = req.param('caverId');
-  const entranceId = req.param('entranceId');
+  const { entranceId: requestedEntranceId, caverId: requestedCaverId } =
+    req.params;
+  const entranceId = parseId(requestedEntranceId);
+  const caverId = parseId(requestedCaverId);
+  if (entranceId === null) {
+    return res.notFound(`Entrance with id ${requestedEntranceId} not found.`);
+  }
+  if (caverId === null) {
+    return res.notFound(`Caver with id ${requestedCaverId} not found.`);
+  }
 
   const hasAdminRight = RightService.hasGroup(
     req.token?.groups,
@@ -13,45 +23,24 @@ module.exports = async (req, res) => {
     RightService.G.MODERATOR
   );
 
-  if (
-    !hasAdminRight &&
-    !hasModeratorRight &&
-    req.token.id !== parseInt(caverId, 10)
-  ) {
+  if (!hasAdminRight && !hasModeratorRight && req.token.id !== caverId) {
     return res.forbidden('You can only manage your own explored entrances.');
   }
 
-  const entrance = await TEntrance.findOne({ id: entranceId });
-  if (!entrance || entrance.isDeleted) {
-    return res.notFound(`Entrance with id ${entranceId} not found.`);
-  }
-
-  const caver = await TCaver.findOne({ id: caverId });
-  if (!caver || caver.isDeleted) {
-    return res.notFound(`Caver with id ${caverId} not found.`);
-  }
-
-  // Check if a relationship exists
-  const existingQuery = `
-    SELECT 1 FROM j_caver_entrance_explorer
-    WHERE id_entrance = $1 AND id_caver = $2
-  `;
-  const existingResult = await sails.sendNativeQuery(existingQuery, [
+  const { result, entity } = await EntrancePracticeService.mutate({
     entranceId,
     caverId,
-  ]);
-
-  if (existingResult.rows.length === 0) {
+    status: null,
+    legacy: true,
+  });
+  if (entity) {
+    const id = entity === 'Entrance' ? entranceId : caverId;
+    return res.notFound(`${entity} with id ${id} not found.`);
+  }
+  if (result === EntrancePracticeService.NOT_FOUND) {
     return res.notFound(
       'Caver is not registered as an explorer of this entrance.'
     );
   }
-
-  // Remove the relationship
-  const deleteQuery = `
-    DELETE FROM j_caver_entrance_explorer
-    WHERE id_entrance = $1 AND id_caver = $2
-  `;
-  await sails.sendNativeQuery(deleteQuery, [entranceId, caverId]);
-  return res.status(204).send();
+  return res.ok();
 };

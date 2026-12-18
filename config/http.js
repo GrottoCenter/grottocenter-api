@@ -293,6 +293,13 @@ module.exports.http = {
         return next();
       }
 
+      // These routes let tokenAuth format every authentication failure.
+      const structuredUnauthorized =
+        isPersonalMarkerRequest(req) ||
+        /^\/api\/v1\/entrances\/[^/]+\/cavers\/[^/]+\/practice\/?$/i.test(
+          req.path
+        );
+
       const token = authHeader.substring(7, authHeader.length);
 
       if (!token) {
@@ -307,7 +314,7 @@ module.exports.http = {
 
         if (!responseToken.iat) {
           sails.log.warn('Token missing iat claim');
-          if (isPersonalMarkerRequest(req)) return next();
+          if (structuredUnauthorized) return next();
           res.status(401);
           return res.json({ message: 'Token missing iat claim.' });
         }
@@ -319,7 +326,7 @@ module.exports.http = {
           )
         ) {
           sails.log.info('Token revoked for user', responseToken.id);
-          if (isPersonalMarkerRequest(req)) return next();
+          if (structuredUnauthorized) return next();
           res.status(401);
           return res.json({ message: 'Token has been revoked.' });
         }
