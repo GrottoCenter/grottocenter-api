@@ -1,6 +1,5 @@
 const ControllerService = require('../../../services/ControllerService');
 const PointService = require('../../../services/PointService');
-const RightService = require('../../../services/RightService');
 const { toPointPosition } = require('../../../services/mapping/converters');
 const readPageParams = require('../../../utils/readPageParams');
 
@@ -13,10 +12,7 @@ module.exports = async (req, res) => {
 
   // Same visibility as GET /points/:id. Public endpoint: req.token is only set
   // for an authenticated request.
-  const hasRight = RightService.hasGroup(
-    req.token?.groups,
-    RightService.G.MODERATOR
-  );
+  const hasRight = PointService.canManageDeletedPoints(req.token?.groups);
   const point = await TPoint.findOne({ id: pointId });
   if (!point || (point.isDeleted && !hasRight)) {
     return res.notFound({ message: `Point of id ${pointId} not found.` });

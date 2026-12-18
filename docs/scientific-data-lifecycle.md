@@ -51,6 +51,15 @@ Front end: show a detached point without a cave or network (do not fall back
 on a historical cave name), and offer the cave picker of the point edit form to
 reassociate it.
 
+## Deleting a point
+
+Soft-deleting a point (`DELETE /points/{id}`) keeps its observations linked,
+and restoring it (`POST /points/{id}/restore`) finds them back. A permanent
+delete (`?isPermanent=true`, Administrator) is refused with 409 while any
+observation, soft-deleted or not, still references the point: observations are
+never deleted or detached with it. See
+[`point-svg-positions.md`](point-svg-positions.md#lifecycle).
+
 ## Concurrency
 
 Every lifecycle operation locks the caves it changes (`SELECT … FOR UPDATE`, in

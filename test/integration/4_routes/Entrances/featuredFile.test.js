@@ -320,6 +320,32 @@ describe('Entrance featured file (#1701)', () => {
       should(await storedFeaturedFile()).be.null();
     });
 
+    it('answers once the update is committed', async () => {
+      // eslint-disable-next-line global-require
+      const sinon = require('sinon');
+      await setStored(files.jpg);
+      // A slow commit: the response must wait for it, or a client reading
+      // the entrance right after the 200 still finds the former values.
+      const datastore = sails.getDatastore();
+      const transaction = datastore.transaction.bind(datastore);
+      const stub = sinon.stub(datastore, 'transaction').callsFake((fn) =>
+        transaction(async (db) => {
+          const result = await fn(db);
+          await new Promise((resolve) => {
+            setTimeout(resolve, 300);
+          });
+          return result;
+        })
+      );
+      try {
+        await putNewEntities({ featuredFile: null }).expect(200);
+        should(stub.called).be.true();
+        should(await storedFeaturedFile()).be.null();
+      } finally {
+        stub.restore();
+      }
+    });
+
     it('returns 404 for a file that does not exist', async () => {
       await setStored(files.jpg);
       await putNewEntities({ featuredFile: 987654321 }).expect(404);

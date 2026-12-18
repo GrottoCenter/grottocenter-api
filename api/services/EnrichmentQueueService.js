@@ -2,7 +2,8 @@
  * EnrichmentQueueService.js
  *
  * @description :: Manages the pg-boss backed job queue for asynchronous
- *   Nominatim reverse-geocoding enrichment of entrances and organizations.
+ *   Nominatim reverse-geocoding enrichment of entrances, organizations and
+ *   points.
  *
  * NOTE: The pg-boss instance is stored on `sails.enrichmentBoss` rather than
  * a module-level variable because Sails' include-all clears the Node require
@@ -17,6 +18,11 @@ const logger = require('../utils/logger');
 const QUEUE_NAME = 'geocoding-enrichment';
 
 const TRANSIENT_ERROR_CODES = ['ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND'];
+
+// Nominatim's level of detail for a point: 13 resolves villages and towns,
+// where caves and springs usually are; the default 10 stops at cities
+// (https://nominatim.org/release-docs/latest/api/Reverse/#result-restriction).
+const POINT_REVERSE_ZOOM = 13;
 
 module.exports = {
   /**
@@ -131,25 +137,48 @@ module.exports = {
   },
 
   /**
-   * Enqueue an enrichment job.
+   * Enqueue an enrichment job, at most one waiting per entity.
    *
-   * @param {number} entityId - The ID of the entrance or organization
-   * @param {'entrance'|'organization'} entityType
+   * The queue has the `standard` policy, under which a `singletonKey` alone
+   * does not deduplicate `send()`. `upsert()` does, atomically: when a job of
+   * the entity is still waiting (created or retry), it is updated in place
+   * (payload and priority) instead of a second one being added. A job that is
+   * already running does not count: the entity gets a new waiting job, so
+   * coordinates changed during a geocode are geocoded again afterwards.
+   *
+   * @param {number} entityId - The ID of the entrance, organization or point
+   * @param {'entrance'|'organization'|'point'} entityType
    * @param {string} [traceId] - Optional trace ID from the originating request
+   * @param {Object} [options]
+   * @param {Object} [options.boss] - the pg-boss instance to send with, for a
+   *   script that does not start the worker; the API's own by default
+   * @param {number} [options.priority] - pg-boss priority, higher first
+   *   (0 by default); a backfill sends below the jobs of user edits. It also
+   *   applies to the waiting job it updates, so a user edit moves a waiting
+   *   backfill job back to the normal priority.
+   * @returns {Promise<string|null|undefined>} the job id, null when a job was
+   *   already waiting for the entity (and was updated), undefined when there
+   *   is no queue
    */
-  async enqueue(entityId, entityType, traceId) {
-    if (!sails.enrichmentBoss) {
+  async enqueue(entityId, entityType, traceId, { boss, priority = 0 } = {}) {
+    const queue = boss ?? sails.enrichmentBoss;
+    if (!queue) {
       sails.log.warn(
         'EnrichmentQueueService: queue not initialized, skipping enqueue'
       );
-      return;
+      return undefined;
     }
-    await sails.enrichmentBoss.send(
+    const { jobs, inserted } = await queue.upsert(
       QUEUE_NAME,
       { entityId, entityType, traceId },
-      { singletonKey: `${entityType}-${entityId}` }
+      { singletonKey: `${entityType}-${entityId}`, priority }
     );
-    sails.log.info(`Enrichment job enqueued: ${entityType} ${entityId}`);
+    sails.log.info(
+      inserted
+        ? `Enrichment job enqueued: ${entityType} ${entityId}`
+        : `Enrichment job already queued, updated: ${entityType} ${entityId}`
+    );
+    return inserted ? jobs[0] : null;
   },
 
   /**
@@ -177,6 +206,8 @@ module.exports = {
             await module.exports.processEntrance(entityId);
           } else if (entityType === 'organization') {
             await module.exports.processOrganization(entityId);
+          } else if (entityType === 'point') {
+            await module.exports.processPoint(entityId);
           } else {
             sails.log.warn(
               `EnrichmentQueueService: unknown entityType "${entityType}" for job ${job.id}`
@@ -286,6 +317,71 @@ module.exports = {
     });
     sails.log.info(
       `Enrichment job completed: organization ${organizationId} (iso_3166_2=${address.iso_3166_2})`
+    );
+  },
+
+  /**
+   * Process a point enrichment job: resolve the administrative area of the
+   * point from its own coordinates (#1961).
+   *
+   * The area is written only if the coordinates are still the ones that were
+   * geocoded: a point moved while Nominatim answered keeps the area cleared by
+   * its update, and the job its update enqueued resolves the new one.
+   * A country code unknown to t_country is stored as null. Nominatim is asked
+   * for village-level detail, so that the municipality of a rural point is
+   * resolved.
+   *
+   * @param {number} pointId
+   */
+  async processPoint(pointId) {
+    sails.log.info(`Enrichment job started: point ${pointId}`);
+    const point = await TPoint.findOne({ id: pointId });
+    if (!point || point.isDeleted) {
+      sails.log.info(
+        `Enrichment job skipped: point ${pointId} (not found or deleted)`
+      );
+      return;
+    }
+    if (point.latitude === null || point.longitude === null) {
+      sails.log.info(
+        `Enrichment job skipped: point ${pointId} (no coordinates)`
+      );
+      return;
+    }
+
+    const address = await sails.services.geocodingservice.reverse(
+      point.latitude,
+      point.longitude,
+      { zoom: POINT_REVERSE_ZOOM }
+    );
+    if (!address) {
+      sails.log.info(
+        `Enrichment job completed: point ${pointId} (no address from Nominatim)`
+      );
+      return;
+    }
+
+    const country =
+      address.id_country && (await TCountry.findOne({ id: address.id_country }))
+        ? address.id_country
+        : null;
+    const updated = await TPoint.update({
+      id: pointId,
+      latitude: point.latitude,
+      longitude: point.longitude,
+    })
+      .set({
+        country,
+        region: address.region,
+        county: address.county,
+        city: address.city,
+        iso_3166_2: address.iso_3166_2,
+      })
+      .fetch();
+    sails.log.info(
+      updated.length === 0
+        ? `Enrichment job completed: point ${pointId} (moved meanwhile, not written)`
+        : `Enrichment job completed: point ${pointId} (country=${country}, iso_3166_2=${address.iso_3166_2})`
     );
   },
 };

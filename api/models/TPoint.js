@@ -66,6 +66,51 @@ module.exports = {
       model: 'TCave',
     },
 
+    // The administrative area of the point, resolved from its own coordinates
+    // by the reverse-geocoding enrichment queue (#1961), with the same columns
+    // and meaning as on t_entrance. Cleared when the coordinates change, until
+    // the new ones are geocoded; always null without coordinates.
+    country: {
+      columnName: 'id_country',
+      model: 'TCountry',
+    },
+
+    region: {
+      type: 'string',
+      allowNull: true,
+      columnName: 'region',
+      maxLength: 100,
+    },
+
+    county: {
+      type: 'string',
+      allowNull: true,
+      columnName: 'county',
+      maxLength: 100,
+    },
+
+    city: {
+      type: 'string',
+      allowNull: true,
+      columnName: 'city',
+      maxLength: 100,
+    },
+
+    iso_3166_2: {
+      type: 'string',
+      allowNull: true,
+      columnName: 'iso_3166_2',
+      maxLength: 10,
+    },
+
+    // The single free-text description of the point, without a title, edited
+    // with the point; null when there is none.
+    description: {
+      type: 'string',
+      allowNull: true,
+      columnName: 'description',
+    },
+
     // true underground, false at the surface, null when not classified yet:
     // points created before #1961 are not inferred from their cave or their
     // coordinates.

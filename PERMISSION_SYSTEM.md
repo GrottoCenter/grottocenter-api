@@ -81,7 +81,8 @@ Roles are **not hierarchical**; for instance, an Administrator does not automati
       see "Caver Deletion")
     - Update any user's comments
     - Unlink documents from caves, entrances, massifs, and points
-    - Soft-delete points (no restore or permanent deletion route)
+    - Soft-delete and restore points, and view a soft-deleted point, its positions and its documents (permanent
+      deletion requires Administrator)
     - Update documents that have modifications pending moderator approval
     - Validate documents
     - Manage duplicates (documents and entrances)
@@ -114,7 +115,8 @@ Roles are **not hierarchical**; for instance, an Administrator does not automati
   - **Content Moderation** (deletion and restore only; validation, duplicates and the rest are Moderator-only):
     - Soft-delete/restore caves, entrances, documents, comments, descriptions, locations, riggings, histories,
       organisations, massifs, devices and sensor configurations
-    - Soft-delete points (no restore or permanent deletion route)
+    - Soft-delete, restore and permanently delete points, and view a soft-deleted point, its positions and its
+      documents
     - Soft-delete/restore legislation guidelines — the only guideline operation an Administrator gates, since updating
       and rolling back them is open to any authenticated user
     - List and view soft-deleted organisations, entrances, massifs, caves, guidelines and documents, with the full
@@ -183,7 +185,8 @@ Roles are **not hierarchical**; for instance, an Administrator does not automati
 | View points, their positions and the points on a document     | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Create/update points, set/remove their positions              | ❌ | ✅ | ✅ | ✅ | ✅ |
 | Attach a document to a point                                  | ❌ | ✅ | ✅ | ✅ | ✅ |
-| Soft delete points                                            | ❌ | ❌ | ❌ | ✅ | ✅ |
+| Soft delete/restore points, view a soft-deleted point         | ❌ | ❌ | ❌ | ✅ | ✅ |
+| Permanently delete points                                     | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Import observation data                                       | ❌ | ✅ | ✅ | ✅ | ✅ |
 | **Organization Management**                                   |
 | Join/leave own organizations                                  | ❌ | ✅ | ✅ | ✅ | ✅ |
@@ -325,8 +328,11 @@ cannot detach it either.
 - **Sensor Configurations**: Same permission model as devices — scoped under a device (nested resource)
 - **Points**: Wiki-style, like caves and entrances — any authenticated user can create a point, update any point
   (label, cave, underground flag, coordinates), set or remove its positions on SVG documents and attach a document to
-  it; reading is public. Detaching a document requires
-  Moderator; soft delete requires Moderator or Administrator. There is no restore or permanent delete route
+  it; reading (details, positions, documents, search and map endpoints) is public. Detaching a document requires
+  Moderator; soft delete and restore require Moderator or Administrator; permanent delete requires Administrator and is
+  refused (409) while observations, riggings or histories reference the point. A soft-deleted point, its positions and
+  its documents are returned to Moderators and Administrators only (404 for anyone else); lists and map endpoints
+  never return it
 - **Observation Import**: Any authenticated user can import observation data via CSV/TSV. `v1/observation/import` is
   gated by `tokenAuth` alone — neither the controller nor `ObservationImportService` performs a role check, so a plain
   User can bulk-create observation entities (up to a 100 MB file). **This openness is intended**: observation upload is
