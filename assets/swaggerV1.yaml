@@ -1076,7 +1076,12 @@ paths:
         - name: entityId
           in: query
           required: false
-          description: Id of the caver to merge the deleted caver into.
+          description: >-
+            ID of the caver to merge the deleted caver into. This caver also
+            receives the deleted caver's document author, reviewer and validator
+            roles, including in the document history. When omitted, document
+            authorship moves to the deleted-caver placeholder and the review
+            and validation roles are cleared.
           schema:
             type: integer
       responses:
@@ -2867,6 +2872,7 @@ paths:
       description: >-
         Update a document and optionally create new cavers or descriptions as
         part of the same operation. This endpoint accepts JSON only.
+        The previous document version is saved in its history.
 
 
         **Many-to-many collection fields** (`authors`, `authorsOrganization`,

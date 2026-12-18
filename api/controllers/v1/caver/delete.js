@@ -80,6 +80,12 @@ module.exports = async (req, res) => {
     await TCaver.replaceCollection(caverId, key, []);
   }
 
+  await CaverService.reassignDocumentRoles(
+    caverId,
+    shouldMergeInto ? mergeIntoId : null,
+    DEFAULT_DELETED_CAVER_ID
+  );
+
   await Promise.all([
     removeAuthorAndReviewer(TGrotto),
     removeAuthorAndReviewer(TMassif),
@@ -88,8 +94,6 @@ module.exports = async (req, res) => {
     removeAuthorAndReviewer(TLocation),
     removeAuthorAndReviewer(TRigging),
     removeAuthorAndReviewer(TComment),
-    removeAuthorAndReviewer(TDocument),
-    reassignField(TDocument, 'validator'),
     removeAuthorAndReviewer(THistory),
     removeAuthorAndReviewer(TName),
     removeAuthorAndReviewer(TDescription),
@@ -107,8 +111,6 @@ module.exports = async (req, res) => {
     removeAuthorAndReviewer(HLocation),
     removeAuthorAndReviewer(HRigging),
     removeAuthorAndReviewer(HComment),
-    removeAuthorAndReviewer(HDocument),
-    reassignField(HDocument, 'validator'),
     removeAuthorAndReviewer(HHistory),
     removeAuthorAndReviewer(HName),
     removeAuthorAndReviewer(HDescription),
