@@ -14608,6 +14608,15 @@ components:
         completePath:
           type: string
           description: Full public URL to the original file in Azure Blob Storage.
+        modelPreviewUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: >-
+            Interactive GLB preview for on-demand viewing. May equal completePath
+            when the original fits the preview budgets. Null while pending, after
+            a failure, for unsupported files or before processing. Use completePath
+            for downloads and thumbnails for the static poster.
         pdfPageOffset:
           type: integer
           nullable: true

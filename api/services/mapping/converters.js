@@ -694,6 +694,9 @@ const c = {
       isValidated: source.isValidated,
       fileName: source.fileName,
       completePath: FileService.document.getUrl(source.path),
+      modelPreviewUrl: source.modelPreviewPath
+        ? FileService.document.getUrl(source.modelPreviewPath)
+        : null,
       pdfPageOffset: source.pdfPageOffset ?? null,
       // Legacy rows and partial objects are regular files (#2007).
       isPanorama: source.isPanorama === true,

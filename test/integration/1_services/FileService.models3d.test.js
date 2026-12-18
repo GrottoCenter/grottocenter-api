@@ -24,7 +24,9 @@ describe('FileService.document - 3D model formats', () => {
 
   beforeEach(() => {
     mockUploadData.resetHistory();
-    enqueue = sinon.stub(global.GlbThumbnailQueueService, 'enqueue').resolves();
+    enqueue = sinon
+      .stub(global.GlbProcessingQueueService, 'enqueue')
+      .resolves();
   });
 
   afterEach(async () => {

@@ -81,7 +81,7 @@ module.exports = {
     SubstanceService: 'readonly',
     PubChemService: 'readonly',
     ThumbnailService: 'readonly',
-    GlbThumbnailQueueService: 'readonly',
+    GlbProcessingQueueService: 'readonly',
     TType: 'readonly',
     TTokenBlacklist: 'readonly',
     TConversation: 'readonly',
