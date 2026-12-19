@@ -15521,11 +15521,11 @@ components:
 
         Creation always makes a fresh point, even when labels match. Replace
         `newPoint` with the returned `pointId` to reuse it on subsequent imports.
-        Never combine `newPoint` with a non-null root `pointId` or `caveId`.
-        Legacy non-blank `pointLabel` without `pointId` is rejected. Select
-        a point by ID or move the creation fields into `newPoint` and supply
-        the classification. Root coordinates and `locationMode` never determine
-        the location.
+        Omit `pointId` unless reusing a point. Explicit `null` is invalid.
+        Never combine `newPoint` with a non-null root `caveId`.
+        A non-blank root `pointLabel` requires `pointId` or `newPoint` and is
+        ignored in both modes. Root coordinates and `locationMode` never
+        determine the location.
       required:
         - timezone
         - columnMappings
@@ -15543,6 +15543,14 @@ components:
           required: [pointId]
         - title: Create a point
           required: [newPoint]
+      anyOf:
+        - required: [pointId]
+        - required: [newPoint]
+        - properties:
+            pointLabel:
+              type: string
+              nullable: true
+              pattern: '^\s*$'
       properties:
         encoding:
           type: string
@@ -15649,8 +15657,9 @@ components:
           $ref: '#/components/schemas/PointCreate'
         pointLabel:
           type: string
+          nullable: true
           deprecated: true
-          description: Ignored with pointId. A non-blank label without pointId is rejected.
+          description: Ignored with pointId or newPoint. Must be blank or omitted for cave-only imports.
         latitude:
           type: number
           nullable: true
@@ -16093,6 +16102,22 @@ components:
                   enum: [true]
                 caveId:
                   type: integer
+              oneOf:
+                - properties:
+                    latitude:
+                      type: number
+                      nullable: true
+                      enum: [null]
+                    longitude:
+                      type: number
+                      nullable: true
+                      enum: [null]
+                - required: [latitude, longitude]
+                  properties:
+                    latitude:
+                      type: number
+                    longitude:
+                      type: number
             - required: [latitude, longitude]
               properties:
                 underground:

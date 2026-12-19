@@ -23,6 +23,7 @@
 const CaveLifecycleService = require('../CaveLifecycleService');
 const PointService = require('../PointService');
 const PartitionManager = require('./PartitionManager');
+const { missingCaveMessage } = require('./ReferenceValidator');
 
 const BATCH_SIZE = 1000;
 
@@ -295,11 +296,15 @@ const resolvePoint = async (profile, caveId, authorId, db, now) => {
       db,
       now
     );
+    if (result.missingCave) {
+      throw importFailure(
+        'IMPORT_REFERENCE_ERROR',
+        missingCaveMessage(profile, profile.newPoint.caveId)
+      );
+    }
     if (result.error) {
       throw importFailure(
-        result.missingCave
-          ? 'IMPORT_REFERENCE_ERROR'
-          : 'IMPORT_VALIDATION_ERROR',
+        'IMPORT_VALIDATION_ERROR',
         `newPoint: ${result.error}`
       );
     }
@@ -312,7 +317,7 @@ const resolvePoint = async (profile, caveId, authorId, db, now) => {
   ) {
     throw importFailure(
       'IMPORT_REFERENCE_ERROR',
-      `caveId: Cave with ID ${caveId} not found or deleted`
+      missingCaveMessage(profile, caveId)
     );
   }
   if (profile.pointId == null) return null;

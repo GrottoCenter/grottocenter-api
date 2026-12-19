@@ -126,10 +126,12 @@ instructions and the result in `metadata`.
 ### Migrating saved profiles
 
 Coordinate the client and API rollout. Earlier servers ignore `pointId` and
-`newPoint`. A non-blank root `pointLabel` without an ID now fails validation,
+`newPoint`. A non-blank root `pointLabel` without either field fails validation,
 even with a cave. Select an existing ID or move the creation fields into
-`newPoint` with an explicit classification. A stale label or coordinates
-alongside `pointId` are ignored. Cave-only profiles remain valid.
+`newPoint` with an explicit classification. The API ignores stale root labels
+and coordinates alongside either `pointId` or `newPoint`. Omit `pointId` when
+creating a point or importing on a cave. An explicit `null` is rejected to
+prevent a lost selection from silently becoming a cave-only import.
 
 ## Deployment
 

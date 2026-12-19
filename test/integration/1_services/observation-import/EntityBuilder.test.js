@@ -309,6 +309,24 @@ describe('EntityBuilder', () => {
   });
 
   describe('Cave lifecycle (#1982)', () => {
+    [
+      [{ pointId: 42 }, 'pointId: Cave 1 of point 42 '],
+      [{ pointId: 42, caveId: 1 }, 'caveId:'],
+      [{ caveId: 1 }, 'caveId:'],
+    ].forEach(([location, prefix]) => {
+      it(`reports the supplied field on lock failure for ${JSON.stringify(location)}`, async () => {
+        const tracker = installDefaultStubs({ caveAvailable: false });
+        const err = await should(
+          EntityBuilder.build(
+            buildMinimalParams({ newPoint: undefined, ...location })
+          )
+        ).be.rejected();
+        should(err.importCode).equal('IMPORT_REFERENCE_ERROR');
+        should(err.message).startWith(prefix);
+        should(tracker.observationCreateCalled).be.false();
+      });
+    });
+
     [null, { id: 42, cave: null }, { id: 42, cave: 2 }].forEach(
       (existingPoint) => {
         it(`rejects a point deleted or moved before locking: ${JSON.stringify(existingPoint)}`, async () => {
@@ -332,6 +350,7 @@ describe('EntityBuilder', () => {
         EntityBuilder.build(buildMinimalParams())
       ).be.rejected();
       should(err.importCode).equal('IMPORT_REFERENCE_ERROR');
+      should(err.message).startWith('newPoint.caveId:');
       should(tracker.pointFindOneCalled).be.false();
       should(tracker.observationCreateCalled).be.false();
     });

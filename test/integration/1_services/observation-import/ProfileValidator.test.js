@@ -5,6 +5,10 @@
  * profile. All errors are accumulated before returning, so tests that check
  * multiple simultaneous errors are included at the end.
  */
+const fs = require('fs');
+const path = require('path');
+const Ajv = require('ajv');
+const yaml = require('js-yaml');
 const should = require('should');
 const ProfileValidator = require('../../../../api/services/observation-import/ProfileValidator');
 
@@ -268,6 +272,49 @@ describe('ProfileValidator', () => {
     });
 
     const newPoint = { label: 'Station', underground: true, caveId: 42 };
+    describe('location contract shared with OpenAPI', () => {
+      let matchesSchema;
+      before(() => {
+        const file = path.resolve(
+          __dirname,
+          '../../../../assets/swaggerV1.yaml'
+        );
+        const { components } = yaml.load(fs.readFileSync(file, 'utf8'));
+        matchesSchema = new Ajv({ strict: false }).compile({
+          components,
+          $ref: '#/components/schemas/ObservationImportProfile',
+        });
+      });
+
+      [
+        [{ caveId: 42 }, true],
+        [{ caveId: 42, pointId: null }, false],
+        [{ caveId: 42, newPoint: null }, false],
+        [{ caveId: 42, pointLabel: null }, true],
+        [{ caveId: 42, pointLabel: '  ' }, true],
+        [{ caveId: 42, pointLabel: 'Station' }, false],
+        [{ pointId: 1, pointLabel: 'Old' }, true],
+        [{ newPoint, pointLabel: 'Old' }, true],
+        [{ newPoint, pointId: 1 }, false],
+        [{ newPoint, caveId: 42, pointLabel: 'Old' }, false],
+        [{ newPoint }, true],
+        [{ newPoint: { ...newPoint, latitude: null, longitude: null } }, true],
+        [{ newPoint: { ...newPoint, latitude: null } }, true],
+        [{ newPoint: { ...newPoint, latitude: 0 } }, false],
+        [{ newPoint: { ...newPoint, longitude: 0 } }, false],
+        [{ newPoint: { ...newPoint, latitude: null, longitude: 0 } }, false],
+        [{ newPoint: { ...newPoint, latitude: 0, longitude: null } }, false],
+        [{ newPoint: { ...newPoint, latitude: 0, longitude: 0 } }, true],
+      ].forEach(([location, valid]) => {
+        it(`${valid ? 'accepts' : 'rejects'} ${JSON.stringify(location)}`, () => {
+          const profile = { ...validBase(), caveId: undefined, ...location };
+          const errors = ProfileValidator.validate(profile);
+          should(errors.length === 0).equal(valid, errors.join(', '));
+          should(matchesSchema(profile)).equal(valid);
+        });
+      });
+    });
+
     it('trims labels and descriptions before applying the point limits', () => {
       should(
         validate({

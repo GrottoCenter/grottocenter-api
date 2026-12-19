@@ -316,6 +316,7 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
         pointLabel: 'Renamed',
         cave,
       });
+      should.exist(observation.latitude);
       should(Number(observation.latitude)).equal(0);
       should(Number(observation.longitude)).equal(4);
       should((await TDocument.findOne({ id: first.documentId })).cave).equal(
@@ -330,6 +331,9 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
     const existing = await addPoint({ cave: 1 });
     const markdown = '**Station A**\n\nAbove the high-water mark.';
     const result = await submit({
+      pointLabel: 'Old name',
+      latitude: 40,
+      longitude: 50,
       newPoint: {
         caveId: 1,
         label: ' Station ',
@@ -389,6 +393,24 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
     });
   });
 
+  it('identifies the supplied field when the selected cave is missing', async () => {
+    const caveId = 2147483647;
+    const pointId = await addPoint({ cave: caveId });
+    const inferred = await submit({ pointId }, 400);
+    should(inferred.metadata.details[0].message).startWith(
+      `pointId: Cave ${caveId} of point ${pointId} `
+    );
+    const explicit = await submit({ pointId, caveId }, 400);
+    should(explicit.metadata.details[0].message).startWith('caveId:');
+    const creation = await submit(
+      {
+        newPoint: { label: 'Station', underground: true, caveId },
+      },
+      400
+    );
+    should(creation.metadata.details[0].message).startWith('newPoint.caveId:');
+  });
+
   it('refuses missing, deleted and mismatched references without falling back', async () => {
     const deleted = await addPoint({ isDeleted: true });
     const standalone = await addPoint();
@@ -413,6 +435,7 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
     const newPoint = { label: 'Station', underground: true, caveId: 1 };
     for (const location of [
       { pointLabel: 'Station', caveId: 1 },
+      { pointId: null, caveId: 1 },
       { pointId: 1, newPoint },
       { newPoint: { ...newPoint, underground: false } },
       { newPoint: { ...newPoint, caveId: null } },

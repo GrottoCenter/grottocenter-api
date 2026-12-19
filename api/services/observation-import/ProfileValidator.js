@@ -71,12 +71,11 @@ const validate = (profile) => {
   const idFields = ['caveId', 'pointId', 'licenseId'];
   idFields.forEach((field) => {
     const val = profile[field];
-    if (val !== undefined && val !== null) {
-      if (!isValidId(val)) {
-        errors.push(
-          `${field} must be a positive integer (got ${JSON.stringify(val)})`
-        );
-      }
+    if (val === undefined || (val === null && field !== 'pointId')) return;
+    if (!isValidId(val)) {
+      errors.push(
+        `${field} must be a positive integer (got ${JSON.stringify(val)})`
+      );
     }
   });
 
@@ -227,26 +226,26 @@ const validate = (profile) => {
     }
   }
 
-  // Location is explicit. Old profiles can carry a stale label or
-  // coordinates alongside an ID. Only the stored point supplies those fields.
+  // An explicit selection or creation takes precedence over legacy root fields.
   const { pointId, newPoint, caveId } = profile;
-  if (newPoint != null) {
+  if (newPoint !== undefined) {
     if (pointId != null || caveId != null) {
       errors.push('newPoint cannot be combined with pointId or a root caveId');
     }
-    if (typeof newPoint !== 'object' || Array.isArray(newPoint)) {
+    if (!newPoint || typeof newPoint !== 'object' || Array.isArray(newPoint)) {
       errors.push('newPoint must be an object');
     } else {
       const { error } = PointService.validatePointFields(newPoint);
       if (error) errors.push(`newPoint: ${error}`);
     }
-  }
-  if (pointId == null && !isBlank(profile.pointLabel)) {
-    errors.push(
-      'Legacy pointLabel is no longer supported. Select a pointId or provide newPoint.'
-    );
-  } else if (pointId == null && newPoint == null && caveId == null) {
-    errors.push('Provide a caveId, pointId or newPoint');
+  } else if (pointId === undefined) {
+    if (!isBlank(profile.pointLabel)) {
+      errors.push(
+        'Legacy pointLabel is no longer supported. Select a pointId or provide newPoint.'
+      );
+    } else if (caveId == null) {
+      errors.push('Provide a caveId, pointId or newPoint');
+    }
   }
 
   // 7. numberLocale validation (if provided)

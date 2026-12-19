@@ -11,6 +11,15 @@
 
 const isBlank = require('../../utils/isBlank');
 
+// Report the source of the cave ID both during validation and under lock.
+const missingCaveMessage = ({ pointId, newPoint, caveId }, id) => {
+  if (pointId != null && caveId == null) {
+    return `pointId: Cave ${id} of point ${pointId} not found or deleted`;
+  }
+  const field = newPoint ? 'newPoint.caveId' : 'caveId';
+  return `${field}: Cave with ID ${id} not found or deleted`;
+};
+
 // Resolve the effective cave before parsing the file. The builder checks
 // the association again under locks, since a point can move during parsing.
 const resolveCave = async (profile, errors) => {
@@ -35,11 +44,7 @@ const resolveCave = async (profile, errors) => {
   }
   if (caveId == null) return null;
   const cave = await TCave.findOne({ id: caveId, isDeleted: false });
-  if (!cave) {
-    errors.push(
-      `${newPoint ? 'newPoint.' : ''}caveId: Cave with ID ${caveId} not found`
-    );
-  }
+  if (!cave) errors.push(missingCaveMessage(profile, caveId));
   return cave ?? null;
 };
 
@@ -198,4 +203,5 @@ const validate = async (profile) => {
 
 module.exports = {
   validate,
+  missingCaveMessage,
 };
