@@ -113,8 +113,9 @@ An ID selects the active point even after a rename or when labels coincide.
 A non-null root `caveId` must match. Standalone and unclassified points remain
 usable. The import locks the effective cave before reading the point under a
 shared lock. A move or deletion during processing aborts the transaction.
-The observation takes a snapshot of the stored point. The dataset and the
-observation use the same cave, if any.
+The observation takes a snapshot of the stored point. The dataset document
+links to the same selected or newly created point as the observation. Both
+also link to the cave, if any. A cave-only import leaves both point links empty.
 
 `newPoint` follows [the point creation rules](point-svg-positions.md#underground-and-geographic-location).
 Put its cave inside the object. Omit root IDs. The new point commits with

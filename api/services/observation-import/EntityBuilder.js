@@ -494,6 +494,10 @@ const build = async ({
       documentData.cave = cave.id;
     }
 
+    if (point) {
+      documentData.point = point.id;
+    }
+
     const document = await TDocument.create(documentData)
       .usingConnection(db)
       .fetch();

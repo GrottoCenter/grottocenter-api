@@ -11473,6 +11473,10 @@ paths:
                     description: Selected or created point ID, null for a cave-only import.
                   documentId:
                     type: integer
+                    description: |
+                      ID of the dataset document linked to the same point and
+                      cave as the observation. A cave-only import links the
+                      document to the cave alone.
                   timeSeriesMap:
                     type: object
                     description: Map of column index (from columnMappings) to created time series ID
