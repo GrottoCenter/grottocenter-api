@@ -6,15 +6,14 @@
  *
  * Tests:
  *  - Transaction rollback: when a DB operation throws, later stubs are NOT called
- *  - Point reuse: when the label matches one point, TPoint.create is NOT called
+ *  - Point reuse: when an ID is selected, TPoint.create is NOT called
  *  - Document title fallback: when documentTitle is missing, uses filename without extension
  *  - Observation name: TName created when non-whitespace, not created when empty/null/whitespace
- *  - File archive failure: when FileService.document.create throws, the error propagates
+ *  - File archive failure: when sails.services.fileservice.document.create throws, the error propagates
  *  - Profile JSON file content: uploaded profile contains metadata with entity IDs and enriched column mappings
  */
 const should = require('should');
 const sinon = require('sinon');
-const FileService = require('../../../../api/services/FileService');
 const CaveLifecycleService = require('../../../../api/services/CaveLifecycleService');
 const EntityBuilder = require('../../../../api/services/observation-import/EntityBuilder');
 
@@ -35,8 +34,7 @@ function buildMinimalParams(overrides = {}) {
     parsedData: { rows: [], timestamps, measurements },
     profile: {
       timezone: 'Europe/Paris',
-      caveId: 1,
-      pointLabel: 'Test Point',
+      newPoint: { label: 'Test Point', caveId: 1, underground: true },
       authorIds: [7],
       licenseId: 1,
       dataQuality: 'raw',
@@ -98,19 +96,6 @@ function installDefaultStubs(overrides = {}) {
   sinon
     .stub(CaveLifecycleService, 'lockCaveForScientificWrite')
     .resolves(overrides.caveAvailable !== false);
-  sinon.stub(TPoint, 'find').callsFake(() => ({
-    sort: () => ({
-      usingConnection: () => {
-        tracker.pointFindOneCalled = true;
-        if (overrides.existingPoints) {
-          return Promise.resolve(overrides.existingPoints);
-        }
-        return Promise.resolve(
-          overrides.existingPoint ? [overrides.existingPoint] : []
-        );
-      },
-    }),
-  }));
   sinon.stub(TPoint, 'create').callsFake(() => ({
     usingConnection: () => ({
       fetch: () => {
@@ -188,9 +173,16 @@ function installDefaultStubs(overrides = {}) {
     }),
   }));
 
-  sinon
-    .stub(CommonService, 'query')
-    .callsFake(() => Promise.resolve({ rows: [] }));
+  sinon.stub(CommonService, 'query').callsFake(async (sql, values, db) => {
+    if (sql.includes('FROM t_point')) {
+      tracker.pointFindOneCalled = true;
+      should(sql).containEql('FOR SHARE');
+      should(values).eql([42]);
+      should(db).equal('mock-db');
+      return { rows: overrides.existingPoint ? [overrides.existingPoint] : [] };
+    }
+    return { rows: [] };
+  });
 
   sinon.stub(TTimeSeriesQualityLog, 'create').callsFake(() => ({
     usingConnection: () => {
@@ -199,7 +191,7 @@ function installDefaultStubs(overrides = {}) {
     },
   }));
 
-  sinon.stub(FileService.document, 'create').callsFake(() => {
+  sinon.stub(sails.services.fileservice.document, 'create').callsFake(() => {
     if (overrides.fileServiceError) {
       return Promise.reject(overrides.fileServiceError);
     }
@@ -227,9 +219,6 @@ describe('EntityBuilder', () => {
       sinon
         .stub(CaveLifecycleService, 'lockCaveForScientificWrite')
         .resolves(true);
-      sinon.stub(TPoint, 'find').callsFake(() => ({
-        sort: () => ({ usingConnection: () => Promise.resolve([]) }),
-      }));
       sinon.stub(TPoint, 'create').callsFake(() => ({
         usingConnection: () => ({
           fetch: () =>
@@ -256,7 +245,10 @@ describe('EntityBuilder', () => {
 
       const documentCreateStub = sinon.stub(TDocument, 'create');
       const timeSeriesCreateStub = sinon.stub(TTimeSeries, 'create');
-      const fileServiceStub = sinon.stub(FileService.document, 'create');
+      const fileServiceStub = sinon.stub(
+        sails.services.fileservice.document,
+        'create'
+      );
 
       const params = buildMinimalParams();
 
@@ -282,55 +274,56 @@ describe('EntityBuilder', () => {
   });
 
   describe('Point reuse', () => {
-    it('should NOT call TPoint.create when the label matches one point', async () => {
+    it('reads the selected ID under lock without creating a point', async () => {
       const tracker = installDefaultStubs({
         existingPoint: {
           id: 42,
-          label: 'Test Point',
-          latitude: '43.5',
-          longitude: '2.8',
+          cave: 1,
+          label: 'Renamed',
+          latitude: '0',
+          longitude: '2',
         },
       });
-
-      const params = buildMinimalParams();
-      const result = await EntityBuilder.build(params);
-
+      const result = await EntityBuilder.build(
+        buildMinimalParams({ pointId: 42, newPoint: undefined })
+      );
       should(tracker.pointFindOneCalled).be.true();
       should(tracker.pointCreateCalled).be.false();
       should(result.pointId).equal(42);
+      should(TObservation.create.firstCall.args[0]).match({
+        point: 42,
+        pointLabel: 'Renamed',
+        latitude: '0',
+        longitude: '2',
+        cave: 1,
+      });
     });
 
-    it('should call TPoint.create when no point matches the label', async () => {
-      const tracker = installDefaultStubs({
-        existingPoint: null,
-      });
-
-      const params = buildMinimalParams();
-      const result = await EntityBuilder.build(params);
-
-      should(tracker.pointFindOneCalled).be.true();
+    it('creates explicitly without looking up a label', async () => {
+      const tracker = installDefaultStubs();
+      const result = await EntityBuilder.build(buildMinimalParams());
+      should(tracker.pointFindOneCalled).be.false();
       should(tracker.pointCreateCalled).be.true();
       should(result.pointId).equal(99);
     });
   });
 
   describe('Cave lifecycle (#1982)', () => {
-    it('should refuse to choose between several points sharing the label', async () => {
-      const tracker = installDefaultStubs({
-        existingPoints: [
-          { id: 42, label: 'Test Point' },
-          { id: 43, label: 'Test Point' },
-        ],
-      });
-
-      const err = await should(
-        EntityBuilder.build(buildMinimalParams())
-      ).be.rejected();
-      should(err.importCode).equal('IMPORT_CONFLICT_ERROR');
-      should(err.message).containEql('42, 43');
-      should(tracker.pointCreateCalled).be.false();
-      should(tracker.observationCreateCalled).be.false();
-    });
+    [null, { id: 42, cave: null }, { id: 42, cave: 2 }].forEach(
+      (existingPoint) => {
+        it(`rejects a point deleted or moved before locking: ${JSON.stringify(existingPoint)}`, async () => {
+          const tracker = installDefaultStubs({ existingPoint });
+          const err = await should(
+            EntityBuilder.build(
+              buildMinimalParams({ pointId: 42, newPoint: undefined })
+            )
+          ).be.rejected();
+          should(err.importCode).equal('IMPORT_REFERENCE_ERROR');
+          should(tracker.pointCreateCalled).be.false();
+          should(tracker.observationCreateCalled).be.false();
+        });
+      }
+    );
 
     it('should refuse a cave deleted before the import locked it', async () => {
       const tracker = installDefaultStubs({ caveAvailable: false });
@@ -438,7 +431,7 @@ describe('EntityBuilder', () => {
   });
 
   describe('File archive failure', () => {
-    it('should propagate the error when FileService.document.create throws', async () => {
+    it('should propagate the error when sails.services.fileservice.document.create throws', async () => {
       const fileError = new Error('Azure upload failed');
       installDefaultStubs({ fileServiceError: fileError });
 
@@ -483,11 +476,13 @@ describe('EntityBuilder', () => {
       const fileServiceCalls = [];
       installDefaultStubs();
       // Replace the FileService stub to capture call arguments
-      FileService.document.create.restore();
-      sinon.stub(FileService.document, 'create').callsFake((f) => {
-        fileServiceCalls.push(f);
-        return Promise.resolve();
-      });
+      sails.services.fileservice.document.create.restore();
+      sinon
+        .stub(sails.services.fileservice.document, 'create')
+        .callsFake((f) => {
+          fileServiceCalls.push(f);
+          return Promise.resolve();
+        });
 
       const params = buildMinimalParams();
       await EntityBuilder.build(params);
@@ -516,11 +511,13 @@ describe('EntityBuilder', () => {
     it('should enrich measurement columnMappings with quantityKind, unit, and medium metadata', async () => {
       const fileServiceCalls = [];
       installDefaultStubs();
-      FileService.document.create.restore();
-      sinon.stub(FileService.document, 'create').callsFake((f) => {
-        fileServiceCalls.push(f);
-        return Promise.resolve();
-      });
+      sails.services.fileservice.document.create.restore();
+      sinon
+        .stub(sails.services.fileservice.document, 'create')
+        .callsFake((f) => {
+          fileServiceCalls.push(f);
+          return Promise.resolve();
+        });
 
       const params = buildMinimalParams();
       await EntityBuilder.build(params);
@@ -550,11 +547,13 @@ describe('EntityBuilder', () => {
     it('should not add metadata to non-measurement columnMappings', async () => {
       const fileServiceCalls = [];
       installDefaultStubs();
-      FileService.document.create.restore();
-      sinon.stub(FileService.document, 'create').callsFake((f) => {
-        fileServiceCalls.push(f);
-        return Promise.resolve();
-      });
+      sails.services.fileservice.document.create.restore();
+      sinon
+        .stub(sails.services.fileservice.document, 'create')
+        .callsFake((f) => {
+          fileServiceCalls.push(f);
+          return Promise.resolve();
+        });
 
       const params = buildMinimalParams();
       await EntityBuilder.build(params);
@@ -572,11 +571,13 @@ describe('EntityBuilder', () => {
     it('should preserve original profile fields in the uploaded JSON', async () => {
       const fileServiceCalls = [];
       installDefaultStubs();
-      FileService.document.create.restore();
-      sinon.stub(FileService.document, 'create').callsFake((f) => {
-        fileServiceCalls.push(f);
-        return Promise.resolve();
-      });
+      sails.services.fileservice.document.create.restore();
+      sinon
+        .stub(sails.services.fileservice.document, 'create')
+        .callsFake((f) => {
+          fileServiceCalls.push(f);
+          return Promise.resolve();
+        });
 
       const params = buildMinimalParams();
       await EntityBuilder.build(params);
@@ -586,8 +587,11 @@ describe('EntityBuilder', () => {
       );
 
       should(profileJson).have.property('timezone', 'Europe/Paris');
-      should(profileJson).have.property('caveId', 1);
-      should(profileJson).have.property('pointLabel', 'Test Point');
+      should(profileJson.newPoint).eql({
+        label: 'Test Point',
+        caveId: 1,
+        underground: true,
+      });
       should(profileJson).have.property('dataQuality', 'raw');
       should(profileJson).have.property('documentTitle', 'My Doc Title');
     });

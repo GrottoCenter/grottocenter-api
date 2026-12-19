@@ -11,6 +11,38 @@
 
 const isBlank = require('../../utils/isBlank');
 
+// Resolve the effective cave before parsing the file. The builder checks
+// the association again under locks, since a point can move during parsing.
+const resolveCave = async (profile, errors) => {
+  const { pointId, newPoint } = profile;
+  let caveId = newPoint ? newPoint.caveId : profile.caveId;
+  if (pointId != null) {
+    const point = await TPoint.findOne({
+      where: { id: pointId, isDeleted: false },
+      select: ['cave'],
+    });
+    if (!point) {
+      errors.push(`pointId: Point with ID ${pointId} not found or deleted`);
+      return null;
+    }
+    if (caveId != null && caveId !== point.cave) {
+      errors.push(
+        `pointId: Point ${pointId} does not belong to cave ${caveId}`
+      );
+      return null;
+    }
+    caveId = point.cave;
+  }
+  if (caveId == null) return null;
+  const cave = await TCave.findOne({ id: caveId, isDeleted: false });
+  if (!cave) {
+    errors.push(
+      `${newPoint ? 'newPoint.' : ''}caveId: Cave with ID ${caveId} not found`
+    );
+  }
+  return cave ?? null;
+};
+
 /**
  * @typedef {Object} ResolvedEntities
  * @property {Object|null}      cave          - Resolved TCave record (or null)
@@ -80,20 +112,11 @@ const validate = async (profile) => {
 
   // --- Build all check promises ---
 
-  const checks = [];
-
-  // Cave check (optional)
-  if (!isBlank(profile.caveId)) {
-    checks.push(
-      TCave.findOne({ id: profile.caveId, isDeleted: false }).then((cave) => {
-        if (!cave) {
-          errors.push(`caveId: Cave with ID ${profile.caveId} not found`);
-        } else {
-          resolved.cave = cave;
-        }
-      })
-    );
-  }
+  const checks = [
+    resolveCave(profile, errors).then((cave) => {
+      resolved.cave = cave;
+    }),
+  ];
 
   // License check (required)
   if (!isBlank(profile.licenseId)) {

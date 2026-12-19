@@ -116,7 +116,7 @@ describe('POST /api/v1/observations/import', () => {
   describe('Profile validation error', () => {
     it('should return 400 with IMPORT_VALIDATION_ERROR when profile is missing required fields', async () => {
       const invalidProfile = JSON.stringify({
-        // missing timezone, authorId, licenseId, columnMappings, caveId/pointLabel
+        // missing timezone, authorId, licenseId, columnMappings, location
         documentTitle: 'Test',
       });
 
@@ -210,5 +210,238 @@ describe('POST /api/v1/observations/import - E2E pipeline (EntityBuilder stubbed
       .expect(400);
 
     should(res.body).have.property('code', 'IMPORT_REFERENCE_ERROR');
+  });
+});
+
+describe('POST /api/v1/observations/import - point selection and creation', () => {
+  let token;
+  let upload;
+  let geocode;
+  let type;
+  const points = [];
+  const imports = [];
+
+  before(async () => {
+    token = await AuthTokenService.getRawBearerUserToken();
+    type = await TObservationType.create({
+      code: 'physical_measurements',
+      url: 'https://example.org/physical_measurements',
+    }).fetch();
+  });
+
+  beforeEach(() => {
+    upload = sinon
+      .stub(sails.services.fileservice.document, 'create')
+      .resolves();
+    geocode = sinon
+      .stub(sails.services.enrichmentqueueservice, 'enqueue')
+      .resolves();
+  });
+
+  afterEach(async () => {
+    sinon.restore();
+    for (const result of imports.splice(0)) {
+      const series = Object.values(result.timeSeriesMap);
+      // eslint-disable-next-line no-await-in-loop
+      await Promise.all([
+        TMeasurement.destroy({ timeSeries: series }),
+        TTimeSeriesQualityLog.destroy({ timeSeries: series }),
+        TTimeSeries.destroy({ id: series }),
+        TDescription.destroy({ document: result.documentId }),
+        JDocumentCaverAuthor.destroy({ document: result.documentId }),
+        TDocument.destroy({ id: result.documentId }),
+        TObservation.destroy({ id: result.observationId }),
+      ]);
+    }
+    if (points.length) await TPoint.destroy({ id: points.splice(0) });
+  });
+
+  after(async () => {
+    if (type) await TObservationType.destroyOne({ id: type.id });
+  });
+
+  const addPoint = async (data = {}) => {
+    const point = await TPoint.create({
+      author: 1,
+      label: 'Station',
+      ...data,
+    }).fetch();
+    points.push(point.id);
+    return point.id;
+  };
+
+  const submit = async (location, status = 200) => {
+    const profile = {
+      ...JSON.parse(VALID_PROFILE),
+      caveId: undefined,
+      ...location,
+    };
+    const res = await supertest(sails.hooks.http.app)
+      .post('/api/v1/observations/import')
+      .attach('file', FIXTURE_CSV)
+      .field('profile', JSON.stringify(profile))
+      .set('Authorization', token)
+      .set('Accept', 'application/json')
+      .expect(status);
+    if (status === 200) {
+      imports.push(res.body);
+      if (location.newPoint) points.push(res.body.pointId);
+    }
+    return res.body;
+  };
+
+  [1, null].forEach((cave) => {
+    it(`selects a specific homonym and follows its rename with cave ${cave}`, async () => {
+      await addPoint({ cave });
+      const pointId = await addPoint({ cave, latitude: '0', longitude: '4' });
+      const count = await TPoint.count();
+      const first = await submit({ pointId });
+      should(first.pointId).equal(pointId);
+      await TPoint.updateOne({ id: pointId }).set({ label: 'Renamed' });
+      const second = await submit({
+        pointId,
+        caveId: cave,
+        pointLabel: 'Station',
+        latitude: 40,
+        longitude: 50,
+      });
+      should(second.pointId).equal(pointId);
+      const old = await TObservation.findOne({ id: first.observationId });
+      should(old).match({ point: pointId, pointLabel: 'Station', cave });
+      const observation = await TObservation.findOne({
+        id: second.observationId,
+      });
+      should(observation).match({
+        point: pointId,
+        pointLabel: 'Renamed',
+        cave,
+      });
+      should(Number(observation.latitude)).equal(0);
+      should(Number(observation.longitude)).equal(4);
+      should((await TDocument.findOne({ id: first.documentId })).cave).equal(
+        cave
+      );
+      should(await TPoint.count()).equal(count);
+      should(geocode.called).be.false();
+    });
+  });
+
+  it('creates a new underground homonym and returns its Markdown on the point', async () => {
+    const existing = await addPoint({ cave: 1 });
+    const markdown = '**Station A**\n\nAbove the high-water mark.';
+    const result = await submit({
+      newPoint: {
+        caveId: 1,
+        label: ' Station ',
+        underground: true,
+        description: `  ${markdown}  `,
+      },
+    });
+    should(result.pointId).not.equal(existing);
+    const res = await supertest(sails.hooks.http.app)
+      .get(`/api/v1/points/${result.pointId}`)
+      .set('Accept', 'application/json')
+      .expect(200);
+    should(res.body).match({
+      label: 'Station',
+      caveId: 1,
+      underground: true,
+      description: markdown,
+    });
+    should(await TObservation.findOne({ id: result.observationId })).match({
+      point: result.pointId,
+      cave: 1,
+      pointLabel: 'Station',
+    });
+    should((await TDocument.findOne({ id: result.documentId })).cave).equal(1);
+    should(geocode.called).be.false();
+  });
+
+  it('geocodes a new surface point at zero only after commit', async () => {
+    let visible;
+    geocode.callsFake(async (id) => {
+      visible = await TPoint.findOne({ id });
+    });
+    const result = await submit({
+      newPoint: {
+        label: 'Surface',
+        underground: false,
+        latitude: 0,
+        longitude: 0,
+        description: '   ',
+      },
+    });
+    should(visible).match({
+      id: result.pointId,
+      underground: false,
+      cave: null,
+      description: null,
+    });
+    should(geocode.calledOnceWithExactly(result.pointId, 'point')).be.true();
+  });
+
+  it('imports directly on a cave', async () => {
+    const result = await submit({ caveId: 1 });
+    should(result.pointId).be.null();
+    should(await TObservation.findOne({ id: result.observationId })).match({
+      point: null,
+      cave: 1,
+    });
+  });
+
+  it('refuses missing, deleted and mismatched references without falling back', async () => {
+    const deleted = await addPoint({ isDeleted: true });
+    const standalone = await addPoint();
+    const attached = await addPoint({ cave: 1 });
+    const beforeCount = await TPoint.count();
+    for (const location of [
+      { pointId: deleted },
+      { pointId: 2147483647, pointLabel: 'Station' },
+      { pointId: standalone, caveId: 1 },
+      { pointId: attached, caveId: 2 },
+      { newPoint: { label: 'Station', underground: true, caveId: 2147483647 } },
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      const result = await submit(location, 400);
+      should(result.code).equal('IMPORT_REFERENCE_ERROR');
+    }
+    should(await TPoint.count()).equal(beforeCount);
+    should(upload.called).be.false();
+  });
+
+  it('rejects legacy labels, mixed instructions and invalid locations', async () => {
+    const newPoint = { label: 'Station', underground: true, caveId: 1 };
+    for (const location of [
+      { pointLabel: 'Station', caveId: 1 },
+      { pointId: 1, newPoint },
+      { newPoint: { ...newPoint, underground: false } },
+      { newPoint: { ...newPoint, caveId: null } },
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      const result = await submit(location, 400);
+      should(result.code).equal('IMPORT_VALIDATION_ERROR');
+    }
+    should(upload.called).be.false();
+  });
+
+  it('rolls back the point and observation on archive failure without geocoding', async () => {
+    upload.onSecondCall().rejects(new Error('archive unavailable'));
+    const beforePoints = await TPoint.count();
+    const beforeObservations = await TObservation.count();
+    await submit(
+      {
+        newPoint: {
+          label: 'Rollback',
+          underground: false,
+          latitude: 0,
+          longitude: 0,
+        },
+      },
+      500
+    );
+    should(upload.calledTwice).be.true();
+    should(await TPoint.count()).equal(beforePoints);
+    should(await TObservation.count()).equal(beforeObservations);
+    should(geocode.called).be.false();
   });
 });

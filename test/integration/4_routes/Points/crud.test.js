@@ -123,6 +123,20 @@ describe('Point features', () => {
       should(res.body.author).have.property('nickname', 'User1');
     });
 
+    it('requires a cave for an underground point even with coordinates', async () => {
+      await json(
+        supertest(sails.hooks.http.app)
+          .post('/api/v1/points')
+          .set('Authorization', userToken)
+          .send({
+            label: 'Station',
+            underground: true,
+            latitude: 0,
+            longitude: 0,
+          })
+      ).expect(400);
+    });
+
     it('creates a point with a trimmed description', async () => {
       const res = await json(
         supertest(sails.hooks.http.app)
@@ -130,6 +144,7 @@ describe('Point features', () => {
           .set('Authorization', userToken)
           .send({
             label: 'Described',
+            caveId: 1,
             underground: true,
             description: '  Vasque au pied du puits  ',
           })
@@ -348,6 +363,21 @@ describe('Point features', () => {
       ).expect(400);
     });
 
+    it('rejects detaching an underground point or classifying a standalone point underground', async () => {
+      const attached = await createPoint({ cave: 1 });
+      const standalone = await createPoint({ underground: null });
+      const patch = (id, fields) =>
+        json(
+          supertest(sails.hooks.http.app)
+            .patch(`/api/v1/points/${id}`)
+            .set('Authorization', userToken)
+            .send(fields)
+        );
+      await patch(attached.id, { caveId: null }).expect(400);
+      await patch(standalone.id, { underground: true }).expect(400);
+      await patch(standalone.id, { underground: true, caveId: 1 }).expect(200);
+    });
+
     it('changes the label and keeps the omitted fields', async () => {
       const point = await createPoint({
         cave: 1,
@@ -502,6 +532,7 @@ describe('Point features', () => {
           .set('Authorization', userToken)
           .send({
             label: 'Georeferenced',
+            caveId: 1,
             underground: true,
             latitude: 45.5,
             longitude: 6.25,

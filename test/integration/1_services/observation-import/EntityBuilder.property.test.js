@@ -18,7 +18,6 @@
 const should = require('should');
 const sinon = require('sinon');
 const fc = require('fast-check');
-const FileService = require('../../../../api/services/FileService');
 const CaveLifecycleService = require('../../../../api/services/CaveLifecycleService');
 const EntityBuilder = require('../../../../api/services/observation-import/EntityBuilder');
 
@@ -53,8 +52,7 @@ function buildParsedData(timestamps, columnIndices) {
 function buildProfile(columnIndices, overrides = {}) {
   return {
     timezone: 'Europe/Paris',
-    caveId: 1,
-    pointLabel: 'Test Point',
+    newPoint: { label: 'Test Point', caveId: 1, underground: true },
     authorIds: [7],
     licenseId: 1,
     dataQuality: 'raw',
@@ -137,14 +135,6 @@ function installStubs({
 
   // --- TPoint ---
   sinon.stub(CaveLifecycleService, 'lockCaveForScientificWrite').resolves(true);
-  sinon.stub(TPoint, 'find').callsFake(() => ({
-    sort: () => ({
-      usingConnection: () => {
-        tracker.pointFindOneCalled = true;
-        return Promise.resolve(existingPoint ? [existingPoint] : []);
-      },
-    }),
-  }));
   sinon.stub(TPoint, 'create').callsFake(() => ({
     usingConnection: () => ({
       fetch: () => {
@@ -241,6 +231,10 @@ function installStubs({
 
   // --- CommonService.query (bulk inserts + partition DDL) ---
   sinon.stub(CommonService, 'query').callsFake((sql) => {
+    if (sql.includes('FROM t_point')) {
+      tracker.pointFindOneCalled = true;
+      return Promise.resolve({ rows: existingPoint ? [existingPoint] : [] });
+    }
     if (sql && sql.startsWith('INSERT INTO t_measurement')) {
       tracker.measurementQueriesCount += 1;
     }
@@ -256,7 +250,7 @@ function installStubs({
   }));
 
   // --- FileService ---
-  sinon.stub(FileService.document, 'create').callsFake(() => {
+  sinon.stub(sails.services.fileservice.document, 'create').callsFake(() => {
     tracker.fileServiceCalled = true;
     return Promise.resolve();
   });
@@ -274,18 +268,19 @@ describe('EntityBuilder - Property 7: Point reuse semantics', () => {
     sinon.restore();
   });
 
-  it('should return existing point ID when point exists, or create new one when not', async function () {
+  it('returns the requested ID or the explicitly created ID', async function () {
     this.timeout(60000);
 
     await fc.assert(
       fc.asyncProperty(
-        fc.boolean(), // pointExists
+        fc.boolean(), // reusePoint
         idArb, // existingPointId
         idArb, // newPointId
-        async (pointExists, existingPointId, newPointId) => {
-          const existingPoint = pointExists
+        async (reusePoint, existingPointId, newPointId) => {
+          const existingPoint = reusePoint
             ? {
                 id: existingPointId,
+                cave: 1,
                 label: 'Test Point',
                 latitude: null,
                 longitude: null,
@@ -303,7 +298,10 @@ describe('EntityBuilder - Property 7: Point reuse semantics', () => {
           const columnIndices = [1]; // 1 measurement column
           const timestamps = [new Date(1000000), new Date(2000000)];
           const parsedData = buildParsedData(timestamps, columnIndices);
-          const profile = buildProfile(columnIndices);
+          const profile = buildProfile(
+            columnIndices,
+            reusePoint ? { newPoint: undefined, pointId: existingPointId } : {}
+          );
           const resolvedEntities = buildResolvedEntities(columnIndices);
 
           let result;
@@ -323,10 +321,9 @@ describe('EntityBuilder - Property 7: Point reuse semantics', () => {
             sinon.restore();
           }
 
-          // Point lookup always happens
-          should(tracker.pointFindOneCalled).be.true();
+          should(tracker.pointFindOneCalled).equal(reusePoint);
 
-          if (pointExists) {
+          if (reusePoint) {
             // Existing point: create should NOT be called
             should(tracker.pointCreateCalled).be.false(
               'TPoint.create should not be called when point exists'
@@ -338,7 +335,7 @@ describe('EntityBuilder - Property 7: Point reuse semantics', () => {
           } else {
             // New point: create should be called
             should(tracker.pointCreateCalled).be.true(
-              'TPoint.create should be called when point does not exist'
+              'TPoint.create should be called for explicit creation'
             );
             should(result.pointId).equal(
               newPointId,

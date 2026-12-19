@@ -52,7 +52,10 @@ frame. Soft-deleting a document hides its positions without removing them.
 `NULL` for points created before the flag existed. Those are not classified
 from their cave or their coordinates: they stay `null` until a user sets the
 flag through `PATCH /api/v1/points/:id`, and cannot be set back to `null`. A new
-point must state it.
+point must state it. Both `POST /points` and `newPoint` in observation
+imports require a valid cave for an underground point. A PATCH that sets
+the classification or cave must also leave an underground point associated.
+Other edits remain possible after a cave deletion detaches a point.
 
 `latitude` and `longitude` are a complete pair or both `null`, finite and within
 ±90 / ±180, and required for a surface point. `PATCH` validates the point that

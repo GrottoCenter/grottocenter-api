@@ -1,4 +1,5 @@
 const { COMPONENT_TYPES } = require('./TimestampConverter');
+const PointService = require('../PointService');
 const isBlank = require('../../utils/isBlank');
 const isNonBlankString = require('../../utils/isNonBlankString');
 const isValidId = require('../../utils/isValidId');
@@ -67,7 +68,7 @@ const validate = (profile) => {
   }
 
   // 1c. Referenced ID fields must be positive integers when present
-  const idFields = ['caveId', 'licenseId'];
+  const idFields = ['caveId', 'pointId', 'licenseId'];
   idFields.forEach((field) => {
     const val = profile[field];
     if (val !== undefined && val !== null) {
@@ -226,14 +227,26 @@ const validate = (profile) => {
     }
   }
 
-  // 6. caveId or pointLabel presence
-  const hasCaveId = !isBlank(profile.caveId);
-  const hasPointLabel = isNonBlankString(profile.pointLabel);
-  if (!isBlank(profile.pointLabel) && typeof profile.pointLabel !== 'string') {
-    errors.push('pointLabel must be a string when provided');
+  // Location is explicit. Old profiles can carry a stale label or
+  // coordinates alongside an ID. Only the stored point supplies those fields.
+  const { pointId, newPoint, caveId } = profile;
+  if (newPoint != null) {
+    if (pointId != null || caveId != null) {
+      errors.push('newPoint cannot be combined with pointId or a root caveId');
+    }
+    if (typeof newPoint !== 'object' || Array.isArray(newPoint)) {
+      errors.push('newPoint must be an object');
+    } else {
+      const { error } = PointService.validatePointFields(newPoint);
+      if (error) errors.push(`newPoint: ${error}`);
+    }
   }
-  if (!hasCaveId && !hasPointLabel) {
-    errors.push('Either caveId or pointLabel must be provided');
+  if (pointId == null && !isBlank(profile.pointLabel)) {
+    errors.push(
+      'Legacy pointLabel is no longer supported. Select a pointId or provide newPoint.'
+    );
+  } else if (pointId == null && newPoint == null && caveId == null) {
+    errors.push('Provide a caveId, pointId or newPoint');
   }
 
   // 7. numberLocale validation (if provided)
@@ -292,10 +305,6 @@ const validate = (profile) => {
     observationName: {
       value: trimIfString(profile.observationName),
       maxLength: 200, // TName.name maxLength
-    },
-    pointLabel: {
-      value: profile.pointLabel, // not trimmed by EntityBuilder
-      maxLength: 200, // TPoint.label maxLength
     },
     documentTitle: {
       value: trimIfString(profile.documentTitle),
