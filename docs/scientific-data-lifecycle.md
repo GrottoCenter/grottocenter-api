@@ -129,9 +129,10 @@ Coordinate the client and API rollout. Earlier servers ignore `pointId` and
 `newPoint`. A non-blank root `pointLabel` without either field fails validation,
 even with a cave. Select an existing ID or move the creation fields into
 `newPoint` with an explicit classification. The API ignores stale root labels
-and coordinates alongside either `pointId` or `newPoint`. Omit `pointId` when
-creating a point or importing on a cave. An explicit `null` is rejected to
-prevent a lost selection from silently becoming a cave-only import.
+and coordinates alongside either `pointId` or `newPoint`. Omit `pointId` unless
+reusing a point and omit `newPoint` unless creating one. The API rejects an
+explicit `null` for either field to prevent a lost selection from silently
+becoming a cave-only import.
 
 ## Deployment
 
