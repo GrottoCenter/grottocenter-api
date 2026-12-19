@@ -290,6 +290,27 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
     return res.body;
   };
 
+  const checkDocumentLinks = async ({ documentId, pointId }, cave) => {
+    const document = await TDocument.findOne({ id: documentId });
+    should(document).match({ point: pointId, cave, isValidated: false });
+
+    await TDocument.updateOne({ id: documentId }).set({
+      isValidated: true,
+      dateValidation: new Date(),
+    });
+    const details = await supertest(sails.hooks.http.app)
+      .get(`/api/v1/documents/${documentId}`)
+      .set('Accept', 'application/json')
+      .expect(200);
+    should(details.body.point).match({ id: pointId });
+
+    const list = await supertest(sails.hooks.http.app)
+      .get(`/api/v1/points/${pointId}/documents`)
+      .set('Accept', 'application/json')
+      .expect(200);
+    should(list.body.documents.map((doc) => doc.id)).containEql(documentId);
+  };
+
   [1, null].forEach((cave) => {
     it(`selects a specific homonym and follows its rename with cave ${cave}`, async () => {
       await addPoint({ cave });
@@ -319,9 +340,7 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
       should.exist(observation.latitude);
       should(Number(observation.latitude)).equal(0);
       should(Number(observation.longitude)).equal(4);
-      should((await TDocument.findOne({ id: first.documentId })).cave).equal(
-        cave
-      );
+      await checkDocumentLinks(first, cave);
       should(await TPoint.count()).equal(count);
       should(geocode.called).be.false();
     });
@@ -357,7 +376,7 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
       cave: 1,
       pointLabel: 'Station',
     });
-    should((await TDocument.findOne({ id: result.documentId })).cave).equal(1);
+    await checkDocumentLinks(result, 1);
     should(geocode.called).be.false();
   });
 
@@ -381,6 +400,7 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
       cave: null,
       description: null,
     });
+    await checkDocumentLinks(result, null);
     should(geocode.calledOnceWithExactly(result.pointId, 'point')).be.true();
   });
 
@@ -388,6 +408,10 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
     const result = await submit({ caveId: 1 });
     should(result.pointId).be.null();
     should(await TObservation.findOne({ id: result.observationId })).match({
+      point: null,
+      cave: 1,
+    });
+    should(await TDocument.findOne({ id: result.documentId })).match({
       point: null,
       cave: 1,
     });
