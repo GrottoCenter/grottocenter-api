@@ -265,6 +265,24 @@ describe('ProfileValidator', () => {
       should(validate({ pointId: 42 })).eql([]);
     });
 
+    it('explains how to omit an unused point selection', () => {
+      should(validate({ caveId: 42, pointId: null })).eql([
+        'pointId cannot be null. Omit pointId unless reusing a point.',
+      ]);
+    });
+
+    it('reports a null newPoint once, without a location conflict', () => {
+      should(validate({ caveId: 42, newPoint: null })).eql([
+        'newPoint cannot be null. Omit newPoint unless creating a point.',
+      ]);
+    });
+
+    it('checks the type before reporting a conflicting creation', () => {
+      should(validate({ pointId: 1, newPoint: [] })).eql([
+        'newPoint must be an object',
+      ]);
+    });
+
     it('ignores stale point details when an ID is supplied', () => {
       should(
         validate({ pointId: 42, pointLabel: 'x'.repeat(201), latitude: 300 })
@@ -294,8 +312,12 @@ describe('ProfileValidator', () => {
         [{ caveId: 42, pointLabel: '  ' }, true],
         [{ caveId: 42, pointLabel: 'Station' }, false],
         [{ pointId: 1, pointLabel: 'Old' }, true],
+        [{ pointId: 1, caveId: 42 }, true],
         [{ newPoint, pointLabel: 'Old' }, true],
         [{ newPoint, pointId: 1 }, false],
+        [{ newPoint, pointId: 1, caveId: 42 }, false],
+        [{ newPoint, caveId: null }, true],
+        [{ newPoint, caveId: 42 }, false],
         [{ newPoint, caveId: 42, pointLabel: 'Old' }, false],
         [{ newPoint }, true],
         [{ newPoint: { ...newPoint, latitude: null, longitude: null } }, true],

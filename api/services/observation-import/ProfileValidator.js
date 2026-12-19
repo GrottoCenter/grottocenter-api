@@ -71,8 +71,11 @@ const validate = (profile) => {
   const idFields = ['caveId', 'pointId', 'licenseId'];
   idFields.forEach((field) => {
     const val = profile[field];
-    if (val === undefined || (val === null && field !== 'pointId')) return;
-    if (!isValidId(val)) {
+    if (field === 'pointId' && val === null) {
+      errors.push(
+        'pointId cannot be null. Omit pointId unless reusing a point.'
+      );
+    } else if (val != null && !isValidId(val)) {
       errors.push(
         `${field} must be a positive integer (got ${JSON.stringify(val)})`
       );
@@ -229,12 +232,18 @@ const validate = (profile) => {
   // An explicit selection or creation takes precedence over legacy root fields.
   const { pointId, newPoint, caveId } = profile;
   if (newPoint !== undefined) {
-    if (pointId != null || caveId != null) {
-      errors.push('newPoint cannot be combined with pointId or a root caveId');
-    }
-    if (!newPoint || typeof newPoint !== 'object' || Array.isArray(newPoint)) {
+    if (newPoint === null) {
+      errors.push(
+        'newPoint cannot be null. Omit newPoint unless creating a point.'
+      );
+    } else if (typeof newPoint !== 'object' || Array.isArray(newPoint)) {
       errors.push('newPoint must be an object');
     } else {
+      if (pointId != null || caveId != null) {
+        errors.push(
+          'newPoint cannot be combined with pointId or a root caveId'
+        );
+      }
       const { error } = PointService.validatePointFields(newPoint);
       if (error) errors.push(`newPoint: ${error}`);
     }

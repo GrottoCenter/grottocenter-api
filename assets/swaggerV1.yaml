@@ -15521,7 +15521,7 @@ components:
 
         Creation always makes a fresh point, even when labels match. Replace
         `newPoint` with the returned `pointId` to reuse it on subsequent imports.
-        Omit `pointId` unless reusing a point. Explicit `null` is invalid.
+        Omit unused `pointId` and `newPoint` fields. Explicit `null` is invalid for both.
         Never combine `newPoint` with a non-null root `caveId`.
         A non-blank root `pointLabel` requires `pointId` or `newPoint` and is
         ignored in both modes. Root coordinates and `locationMode` never
@@ -15537,20 +15537,27 @@ components:
           properties:
             caveId:
               type: integer
-          not:
-            required: [pointId]
-        - title: Existing point
-          required: [pointId]
-        - title: Create a point
-          required: [newPoint]
-      anyOf:
-        - required: [pointId]
-        - required: [newPoint]
-        - properties:
             pointLabel:
               type: string
               nullable: true
               pattern: '^\s*$'
+          not:
+            anyOf:
+              - required: [pointId]
+              - required: [newPoint]
+        - title: Existing point
+          required: [pointId]
+          not:
+            required: [newPoint]
+        - title: Create a point
+          required: [newPoint]
+          not:
+            required: [pointId]
+          properties:
+            caveId:
+              type: integer
+              nullable: true
+              enum: [null]
       properties:
         encoding:
           type: string
