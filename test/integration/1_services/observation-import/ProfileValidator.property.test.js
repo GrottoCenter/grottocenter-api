@@ -135,11 +135,10 @@ const VIOLATIONS = [
     apply: (p) => ({ ...p, dataQuality: 'good' }),
   },
   {
-    name: 'no caveId and no pointLabel',
+    name: 'no location',
     apply: (p) => {
       const q = { ...p };
       delete q.caveId;
-      delete q.pointLabel;
       return q;
     },
   },
@@ -242,13 +241,8 @@ function countExpectedProfileErrors(profile) {
     if (hasTimeOnly && !hasDateOnly) count += 1;
   }
 
-  // caveId or pointLabel
-  const hasCaveId = profile.caveId !== undefined && profile.caveId !== null;
-  const hasPointLabel =
-    profile.pointLabel !== undefined &&
-    profile.pointLabel !== null &&
-    profile.pointLabel !== '';
-  if (!hasCaveId && !hasPointLabel) count += 1;
+  // These generated profiles only use cave locations.
+  if (profile.caveId == null) count += 1;
 
   // numberLocale (only if provided)
   if (

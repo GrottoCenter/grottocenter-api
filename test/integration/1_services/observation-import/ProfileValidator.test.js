@@ -5,6 +5,10 @@
  * profile. All errors are accumulated before returning, so tests that check
  * multiple simultaneous errors are included at the end.
  */
+const fs = require('fs');
+const path = require('path');
+const Ajv = require('ajv');
+const yaml = require('js-yaml');
 const should = require('should');
 const ProfileValidator = require('../../../../api/services/observation-import/ProfileValidator');
 
@@ -249,50 +253,128 @@ describe('ProfileValidator', () => {
   });
 
   // -------------------------------------------------------------------------
-  // caveId / pointLabel presence
-  // -------------------------------------------------------------------------
-  describe('caveId or pointLabel requirement', () => {
-    it('should return an error when neither caveId nor pointLabel is provided', () => {
-      const profile = validBase();
-      delete profile.caveId;
-      const errors = ProfileValidator.validate(profile);
+  describe('import location', () => {
+    const validate = (location) =>
+      ProfileValidator.validate({
+        ...validBase(),
+        caveId: undefined,
+        ...location,
+      });
+
+    it('accepts a point ID as the only location', () => {
+      should(validate({ pointId: 42 })).eql([]);
+    });
+
+    it('explains how to omit an unused point selection', () => {
+      should(validate({ caveId: 42, pointId: null })).eql([
+        'pointId cannot be null. Omit pointId unless reusing a point.',
+      ]);
+    });
+
+    it('reports a null newPoint once, without a location conflict', () => {
+      should(validate({ caveId: 42, newPoint: null })).eql([
+        'newPoint cannot be null. Omit newPoint unless creating a point.',
+      ]);
+    });
+
+    it('checks the type before reporting a conflicting creation', () => {
+      should(validate({ pointId: 1, newPoint: [] })).eql([
+        'newPoint must be an object',
+      ]);
+    });
+
+    it('ignores stale point details when an ID is supplied', () => {
       should(
-        errors.some(
-          (e) =>
-            e.toLowerCase().includes('caveid') ||
-            e.toLowerCase().includes('pointlabel') ||
-            e.toLowerCase().includes('either')
-        )
-      ).be.true(
-        `Expected error about caveId/pointLabel, got: ${JSON.stringify(errors)}`
-      );
+        validate({ pointId: 42, pointLabel: 'x'.repeat(201), latitude: 300 })
+      ).eql([]);
     });
 
-    it('should not return that error when only caveId is provided', () => {
-      const profile = { ...validBase(), caveId: 42 };
-      delete profile.pointLabel;
-      const errors = ProfileValidator.validate(profile);
-      const cavePointError = errors.some(
-        (e) =>
-          (e.toLowerCase().includes('caveid') &&
-            e.toLowerCase().includes('pointlabel')) ||
-          e.toLowerCase().includes('either')
-      );
-      should(cavePointError).be.false();
+    const newPoint = { label: 'Station', underground: true, caveId: 42 };
+    describe('location contract shared with OpenAPI', () => {
+      let matchesSchema;
+      before(() => {
+        const file = path.resolve(
+          __dirname,
+          '../../../../assets/swaggerV1.yaml'
+        );
+        const { components } = yaml.load(fs.readFileSync(file, 'utf8'));
+        matchesSchema = new Ajv({ strict: false }).compile({
+          components,
+          $ref: '#/components/schemas/ObservationImportProfile',
+        });
+      });
+
+      [
+        [{ caveId: 42 }, true],
+        [{ caveId: 42, pointId: null }, false],
+        [{ caveId: 42, newPoint: null }, false],
+        [{ caveId: 42, pointLabel: null }, true],
+        [{ caveId: 42, pointLabel: '  ' }, true],
+        [{ caveId: 42, pointLabel: 'Station' }, false],
+        [{ pointId: 1, pointLabel: 'Old' }, true],
+        [{ pointId: 1, caveId: 42 }, true],
+        [{ newPoint, pointLabel: 'Old' }, true],
+        [{ newPoint, pointId: 1 }, false],
+        [{ newPoint, pointId: 1, caveId: 42 }, false],
+        [{ newPoint, caveId: null }, true],
+        [{ newPoint, caveId: 42 }, false],
+        [{ newPoint, caveId: 42, pointLabel: 'Old' }, false],
+        [{ newPoint }, true],
+        [{ newPoint: { ...newPoint, latitude: null, longitude: null } }, true],
+        [{ newPoint: { ...newPoint, latitude: null } }, true],
+        [{ newPoint: { ...newPoint, latitude: 0 } }, false],
+        [{ newPoint: { ...newPoint, longitude: 0 } }, false],
+        [{ newPoint: { ...newPoint, latitude: null, longitude: 0 } }, false],
+        [{ newPoint: { ...newPoint, latitude: 0, longitude: null } }, false],
+        [{ newPoint: { ...newPoint, latitude: 0, longitude: 0 } }, true],
+      ].forEach(([location, valid]) => {
+        it(`${valid ? 'accepts' : 'rejects'} ${JSON.stringify(location)}`, () => {
+          const profile = { ...validBase(), caveId: undefined, ...location };
+          const errors = ProfileValidator.validate(profile);
+          should(errors.length === 0).equal(valid, errors.join(', '));
+          should(matchesSchema(profile)).equal(valid);
+        });
+      });
     });
 
-    it('should not return that error when only pointLabel is provided', () => {
-      const profile = validBase();
-      delete profile.caveId;
-      profile.pointLabel = 'Station A';
-      const errors = ProfileValidator.validate(profile);
-      const cavePointError = errors.some(
-        (e) =>
-          (e.toLowerCase().includes('caveid') &&
-            e.toLowerCase().includes('pointlabel')) ||
-          e.toLowerCase().includes('either')
-      );
-      should(cavePointError).be.false();
+    it('trims labels and descriptions before applying the point limits', () => {
+      should(
+        validate({
+          newPoint: {
+            ...newPoint,
+            label: ` ${'a'.repeat(200)} `,
+            description: 'd'.repeat(10000),
+          },
+        })
+      ).eql([]);
+    });
+
+    it('accepts explicit creation without root caveId', () => {
+      should(validate({ newPoint })).eql([]);
+    });
+
+    [
+      {},
+      { pointId: -1 },
+      { pointId: '1' },
+      { pointId: 0, caveId: 1 },
+      { pointId: 2147483648 },
+      { newPoint: [] },
+      { newPoint: 'Station' },
+      { pointId: 1, newPoint },
+      { caveId: 42, newPoint },
+      { pointLabel: 'Station' },
+      { pointLabel: 'Station', caveId: 42 },
+      { newPoint: { ...newPoint, label: '  ' } },
+      { newPoint: { ...newPoint, label: 'x'.repeat(201) } },
+      { newPoint: { ...newPoint, description: 'x'.repeat(10001) } },
+      { newPoint: { ...newPoint, underground: null } },
+      { newPoint: { ...newPoint, caveId: null } },
+      { newPoint: { ...newPoint, underground: false } },
+    ].forEach((location) => {
+      it(`rejects ${JSON.stringify(location).slice(0, 100)}`, () => {
+        should(validate(location)).not.be.empty();
+      });
     });
   });
 
@@ -461,14 +543,6 @@ describe('ProfileValidator', () => {
       should(errors).be.an.Array();
       should(errors).have.length(0);
     });
-
-    it('should return no errors for a valid profile using pointLabel instead of caveId', () => {
-      const profile = validBase();
-      delete profile.caveId;
-      profile.pointLabel = 'Station A';
-      const errors = ProfileValidator.validate(profile);
-      should(errors).have.length(0);
-    });
   });
 
   // -------------------------------------------------------------------------
@@ -497,32 +571,6 @@ describe('ProfileValidator', () => {
       const errors = ProfileValidator.validate(profile);
       should(errors.some((e) => e.includes('observationName'))).be.false(
         `200-char observationName should be valid, got: ${JSON.stringify(errors)}`
-      );
-    });
-
-    it('should return an error when pointLabel exceeds 200 characters', () => {
-      const profile = {
-        ...validBase(),
-        pointLabel: 'b'.repeat(201),
-      };
-      const errors = ProfileValidator.validate(profile);
-      should(errors.some((e) => e.includes('pointLabel'))).be.true(
-        `Expected pointLabel length error, got: ${JSON.stringify(errors)}`
-      );
-    });
-
-    it('should accept pointLabel at exactly 200 characters', () => {
-      const profile = {
-        ...validBase(),
-        pointLabel: 'b'.repeat(200),
-      };
-      const errors = ProfileValidator.validate(profile);
-      should(
-        errors.some(
-          (e) => e.includes('pointLabel') && e.includes('exceeds maximum')
-        )
-      ).be.false(
-        `200-char pointLabel should be valid, got: ${JSON.stringify(errors)}`
       );
     });
 
@@ -608,27 +656,10 @@ describe('ProfileValidator', () => {
       );
     });
 
-    it('should NOT trim pointLabel before validating (EntityBuilder does not trim it)', () => {
-      // 199 chars + 2 trailing spaces = 201 raw chars — should still trigger error
-      const profile = {
-        ...validBase(),
-        pointLabel: `${'b'.repeat(199)}  `,
-      };
-      const errors = ProfileValidator.validate(profile);
-      should(
-        errors.some(
-          (e) => e.includes('pointLabel') && e.includes('exceeds maximum')
-        )
-      ).be.true(
-        `Raw pointLabel (201 chars) should trigger length error, got: ${JSON.stringify(errors)}`
-      );
-    });
-
     it('should accumulate multiple length errors at once', () => {
       const profile = {
         ...validBase(),
         observationName: 'a'.repeat(250),
-        pointLabel: 'b'.repeat(201),
         documentTitle: 'c'.repeat(350),
         documentLanguage: 'eng',
       };
@@ -636,7 +667,7 @@ describe('ProfileValidator', () => {
       const lengthErrors = errors.filter((e) =>
         e.includes('exceeds maximum length')
       );
-      should(lengthErrors.length).equal(3);
+      should(lengthErrors.length).equal(2);
     });
   });
 
@@ -647,10 +678,10 @@ describe('ProfileValidator', () => {
     it('should return all errors at once when multiple validation rules fail', () => {
       const profile = {
         // Missing: timezone, authorIds, licenseId, columnMappings
-        // Also: no caveId/pointLabel
+        // Also: no location
       };
       const errors = ProfileValidator.validate(profile);
-      // Should have at least 4 errors (timezone, authorIds, licenseId, columnMappings, caveId/pointLabel)
+      // Should have at least 4 errors (timezone, authorIds, licenseId, columnMappings, location)
       should(errors.length).be.aboveOrEqual(4);
     });
 

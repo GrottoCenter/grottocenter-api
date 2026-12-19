@@ -4,8 +4,7 @@
  * Creates all database entities for an observation import within a single
  * PostgreSQL transaction. The sequence is:
  *
- *   1. Resolve or create TPoint (label + cave, case-sensitive, non-deleted;
- *      refused when several points match)
+ *   1. Lock the selected location or create a new point
  *   2. Create TObservation with denormalized fields
  *   3. Create TDocument (type=Dataset, license, author, title derived from profile/filename)
  *   4. Upload raw data file to Azure via FileService.document.create()
@@ -22,8 +21,9 @@
  */
 
 const CaveLifecycleService = require('../CaveLifecycleService');
-const FileService = require('../FileService');
+const PointService = require('../PointService');
 const PartitionManager = require('./PartitionManager');
+const { missingCaveMessage } = require('./ReferenceValidator');
 
 const BATCH_SIZE = 1000;
 
@@ -285,6 +285,59 @@ const processColumn = async ({
   return { id: timeSeries.id, measurementCount: colMeasurements.length };
 };
 
+// Lock the cave before the point, as in PointService and CaveLifecycleService.
+// Re-read the current snapshot under the lock. A move since validation
+// invalidates the cave we locked, including a move to or from no cave.
+const resolvePoint = async (profile, caveId, authorId, db, now) => {
+  if (profile.newPoint) {
+    const result = await PointService.createPointInTransaction(
+      profile.newPoint,
+      authorId,
+      db,
+      now
+    );
+    if (result.missingCave) {
+      throw importFailure(
+        'IMPORT_REFERENCE_ERROR',
+        missingCaveMessage(profile, profile.newPoint.caveId)
+      );
+    }
+    if (result.error) {
+      throw importFailure(
+        'IMPORT_VALIDATION_ERROR',
+        `newPoint: ${result.error}`
+      );
+    }
+    return result.point;
+  }
+
+  if (
+    caveId &&
+    !(await CaveLifecycleService.lockCaveForScientificWrite(caveId, db))
+  ) {
+    throw importFailure(
+      'IMPORT_REFERENCE_ERROR',
+      missingCaveMessage(profile, caveId)
+    );
+  }
+  if (profile.pointId == null) return null;
+
+  const { rows } = await CommonService.query(
+    `SELECT id, label, latitude, longitude, id_cave AS cave
+     FROM t_point WHERE id = $1 AND is_deleted = false FOR SHARE`,
+    [profile.pointId],
+    db
+  );
+  const [point] = rows;
+  if (!point || point.cave !== caveId) {
+    throw importFailure(
+      'IMPORT_REFERENCE_ERROR',
+      `pointId: Point ${profile.pointId} is missing, deleted or has changed cave`
+    );
+  }
+  return point;
+};
+
 /**
  * Creates all database entities within a transaction.
  *
@@ -314,6 +367,7 @@ const build = async ({
   file,
   requestAuthorId,
 }) => {
+  const { fileservice: FileService } = sails.services;
   const { timestamps, measurements } = parsedData;
   const { cave, license } = resolvedEntities;
 
@@ -342,6 +396,7 @@ const build = async ({
   );
 
   let importResult;
+  let pointToGeocode;
 
   await sails.getDatastore().transaction(async (db) => {
     // Capture a single timestamp for all dateInscription/audit fields within
@@ -351,68 +406,20 @@ const build = async ({
     // -------------------------------------------------------------------------
     // 1. Resolve or create TPoint
     // -------------------------------------------------------------------------
-    // Lock the cave until the observation is written: a cave emptied, merged
-    // or deleted meanwhile cannot be left with a new point or observation
-    // after its scientific data was transferred or detached (#1982).
-    if (profile.caveId) {
-      const caveIsAvailable =
-        await CaveLifecycleService.lockCaveForScientificWrite(
-          profile.caveId,
-          db
-        );
-      if (!caveIsAvailable) {
-        throw importFailure(
-          'IMPORT_REFERENCE_ERROR',
-          `caveId: Cave with ID ${profile.caveId} not found or deleted`
-        );
-      }
-    }
-
-    let point = null;
-    if (profile.pointLabel) {
-      // Several points can share a label in one cave, for instance after a
-      // merge: refuse to pick one of them arbitrarily.
-      const candidates = await TPoint.find({
-        label: profile.pointLabel,
-        cave: profile.caveId || null,
-        isDeleted: false,
-      })
-        .sort('id ASC')
-        .usingConnection(db);
-      if (candidates.length > 1) {
-        throw importFailure(
-          'IMPORT_CONFLICT_ERROR',
-          `pointLabel: ${candidates.length} points are labelled "${profile.pointLabel}" ${
-            profile.caveId ? `in cave ${profile.caveId}` : 'without a cave'
-          } (ids ${candidates.map((c) => c.id).join(', ')}); the import cannot choose one of them.`
-        );
-      }
-      [point = null] = candidates;
-
-      if (!point) {
-        const pointData = {
-          label: profile.pointLabel,
-          author: requestAuthorId,
-          dateInscription: now,
-        };
-        if (profile.caveId) {
-          pointData.cave = profile.caveId;
-        }
-        if (profile.latitude !== undefined && profile.latitude !== null) {
-          pointData.latitude = profile.latitude;
-        }
-        if (profile.longitude !== undefined && profile.longitude !== null) {
-          pointData.longitude = profile.longitude;
-        }
-        point = await TPoint.create(pointData).usingConnection(db).fetch();
-      }
-    }
+    const point = await resolvePoint(
+      profile,
+      cave?.id ?? null,
+      requestAuthorId,
+      db,
+      now
+    );
+    if (profile.newPoint && point.latitude != null) pointToGeocode = point.id;
 
     // -------------------------------------------------------------------------
     // 2. Create TObservation
     // -------------------------------------------------------------------------
 
-    // Resolve cave name from the cave's TName records if caveId is provided
+    // Snapshot the effective cave name, including a cave inferred from a point.
     let caveName = null;
     if (cave) {
       const caveMainName = await TName.findOne({
@@ -455,8 +462,8 @@ const build = async ({
       }
     }
 
-    if (profile.caveId) {
-      observationData.cave = profile.caveId;
+    if (cave) {
+      observationData.cave = cave.id;
     }
 
     if (caveName) {
@@ -483,8 +490,8 @@ const build = async ({
       dateInscription: now,
     };
 
-    if (profile.caveId) {
-      documentData.cave = profile.caveId;
+    if (cave) {
+      documentData.cave = cave.id;
     }
 
     const document = await TDocument.create(documentData)
@@ -628,6 +635,9 @@ const build = async ({
     );
   });
 
+  if (pointToGeocode) {
+    await PointService.requestAdministrativeArea(pointToGeocode);
+  }
   return importResult;
 };
 

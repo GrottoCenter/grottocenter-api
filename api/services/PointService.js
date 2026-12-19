@@ -118,16 +118,12 @@ const validateDescription = (description) => {
 };
 
 /**
- * Validate the cave of a point: null, or the id of an existing cave.
+ * Check that a referenced cave still exists, locking it on a transaction.
  * @param {*} caveId
  * @param {Object} [db] - the transaction connection to read the cave on
  * @returns {Promise<string|null>} an error message, or null when valid
  */
 const validateCave = async (caveId, db = null) => {
-  if (caveId === null) return null;
-  if (!isValidId(caveId)) {
-    return 'caveId must be a positive integer or null.';
-  }
   // On a transaction, the cave is locked until the point is written: a cave
   // emptied, merged or deleted meanwhile cannot be left with a new point
   // after its points were transferred or detached (#1982).
@@ -198,17 +194,15 @@ module.exports = {
    * field is optional but at least one must be provided, and the omitted
    * fields keep their current value. Either way the resulting point is
    * validated: a complete pair of coordinates or none, and coordinates for a
-   * surface point.
+   * surface point. Creating or explicitly associating an underground point
+   * requires a cave.
    *
    * @param {Object} params - { label, description, caveId, underground,
    *   latitude, longitude } plus any legacy position field the client sent
    * @param {Object} [currentPoint] - the stored point, for a partial update
-   * @param {Object} [db] - the transaction connection the caller holds, if
-   *   any: every lookup then runs on it rather than waiting for another
-   *   connection of the pool
-   * @returns {Promise<{error: string}|{data: Object}>}
+   * @returns {{error: string}|{data: Object}}
    */
-  validatePointInput: async (params, currentPoint = null, db = null) => {
+  validatePointFields: (params, currentPoint = null) => {
     const isUpdate = currentPoint !== null;
     const { label, description, caveId, underground, latitude, longitude } =
       params;
@@ -247,8 +241,9 @@ module.exports = {
     }
 
     if (caveId !== undefined) {
-      const caveError = await validateCave(caveId, db);
-      if (caveError) return { error: caveError };
+      if (caveId !== null && !isValidId(caveId)) {
+        return { error: 'caveId must be a positive integer or null.' };
+      }
       data.cave = caveId;
     }
 
@@ -290,6 +285,17 @@ module.exports = {
     const locationError = validateResultingLocation(resultingLocation);
     if (locationError) return { error: locationError };
 
+    // A cave deletion may leave a historical point detached. Allow edits
+    // unrelated to its association or classification until it is reassociated.
+    const cave = caveId === undefined ? currentPoint?.cave : caveId;
+    if (
+      resultingLocation.underground === true &&
+      !cave &&
+      (underground !== undefined || caveId !== undefined)
+    ) {
+      return { error: 'An underground point must have a cave.' };
+    }
+
     // t_point stores coordinates as numeric, read and written as strings.
     if (latitude !== undefined) {
       data.latitude = latitude === null ? null : String(latitude);
@@ -301,6 +307,28 @@ module.exports = {
     return { data };
   },
 
+  validatePointInput: async (params, currentPoint = null, db = null) => {
+    const result = module.exports.validatePointFields(params, currentPoint);
+    if (result.error || !result.data.cave) return result;
+    const error = await validateCave(result.data.cave, db);
+    return error ? { error, missingCave: true } : result;
+  },
+
+  // Both POST /points and observation imports own their transaction and
+  // request administrative enrichment only after it commits.
+  createPointInTransaction: async (params, authorId, db, now = new Date()) => {
+    const result = await module.exports.validatePointInput(params, null, db);
+    if (result.error) return result;
+    const point = await TPoint.create({
+      ...result.data,
+      author: authorId,
+      dateInscription: now,
+    })
+      .usingConnection(db)
+      .fetch();
+    return { point };
+  },
+
   /**
    * Validate and create a point on one transaction connection: the cave it
    * references stays locked until the point is written (#1982).
@@ -310,22 +338,11 @@ module.exports = {
    * @returns {Promise<{error: string}|{point: Object}>}
    */
   createPoint: async (params, authorId) => {
-    const result = await sails.getDatastore().transaction(async (db) => {
-      const { error, data } = await module.exports.validatePointInput(
-        params,
-        null,
-        db
+    const result = await sails
+      .getDatastore()
+      .transaction(async (db) =>
+        module.exports.createPointInTransaction(params, authorId, db)
       );
-      if (error) return { error };
-      const point = await TPoint.create({
-        ...data,
-        author: authorId,
-        dateInscription: new Date(),
-      })
-        .fetch()
-        .usingConnection(db);
-      return { point };
-    });
     // After the commit: the worker must find the point it is asked to geocode.
     if (result.point && result.point.latitude !== null) {
       await module.exports.requestAdministrativeArea(result.point.id);

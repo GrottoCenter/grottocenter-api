@@ -44,8 +44,8 @@ A detached observation keeps its point when it had one. An observation recorded
 directly on the cave, without a point, is left with neither. The database
 allows that state since `sql/9_38_2026_11_07_observation_detached.sql`, which
 drops the CHECK `t_observation_point_or_cave`. Creating a new observation still
-requires a cave or a point label: that rule is enforced by the import
-validation (`ProfileValidator`), not by the database.
+requires a cave, a point ID or explicit point creation. The import validator
+(`ProfileValidator`) enforces this rule.
 
 Front end: show a detached point without a cave or network (do not fall back
 on a historical cave name), and offer the cave picker of the point edit form to
@@ -101,10 +101,38 @@ that went with them.
 
 ## Imports
 
-`POST /observations/import` reuses the non-deleted point carrying `pointLabel` in
-the profile's cave. When several points match, which can happen after a merge,
-the import is refused with `409 IMPORT_CONFLICT_ERROR` and the ids of the
-candidates, instead of picking one. Importing by point id is #1660.
+The JSON profile of `POST /observations/import` accepts three location modes.
+
+| Intent | Location fields only |
+| --- | --- |
+| Record on a cave | `{"caveId":42}` |
+| Select an existing point | `{"pointId":123}` |
+| Create a point | `{"newPoint":{"label":"Siphon","underground":true,"caveId":42}}` |
+
+An ID selects the active point even after a rename or when labels coincide.
+A non-null root `caveId` must match. Standalone and unclassified points remain
+usable. The import locks the effective cave before reading the point under a
+shared lock. A move or deletion during processing aborts the transaction.
+The observation takes a snapshot of the stored point. The dataset and the
+observation use the same cave, if any.
+
+`newPoint` follows [the point creation rules](point-svg-positions.md#underground-and-geographic-location).
+Put its cave inside the object. Omit root IDs. The new point commits with
+the observation. Geocoding starts only after commit. Replaying a creation
+request creates another point. For repeat measurements replace `newPoint`
+with the returned `pointId`. The archived profile retains the original
+instructions and the result in `metadata`.
+
+### Migrating saved profiles
+
+Coordinate the client and API rollout. Earlier servers ignore `pointId` and
+`newPoint`. A non-blank root `pointLabel` without either field fails validation,
+even with a cave. Select an existing ID or move the creation fields into
+`newPoint` with an explicit classification. The API ignores stale root labels
+and coordinates alongside either `pointId` or `newPoint`. Omit `pointId` unless
+reusing a point and omit `newPoint` unless creating one. The API rejects an
+explicit `null` for either field to prevent a lost selection from silently
+becoming a cave-only import.
 
 ## Deployment
 

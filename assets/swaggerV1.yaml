@@ -11419,7 +11419,10 @@ paths:
       description: |
         Accepts a raw CSV/TSV/TXT data file and a profile JSON describing how to
         parse it. Performs an atomic ETL operation creating the full observation
-        data chain (point → observation → document → time series → measurements).
+        data chain (optional point, observation, document, time series and measurements).
+        Choose a cave only, select an existing point by ID, or create a point
+        explicitly. See `ObservationImportProfile` for examples and migration
+        from label-based imports.
 
         Devices and sensor configurations must exist before import — they are not
         created by this endpoint.
@@ -11446,7 +11449,7 @@ paths:
                     See the ObservationImportProfile schema for the full structure.
                     Key fields: encoding, headerRow, skipFirstRows, skipLastRows,
                     timezone, dateFormat/dateOnlyFormat/timeOnlyFormat, numberLocale,
-                    columnMappings, caveId, authorIds, licenseId,
+                    columnMappings, caveId/pointId/newPoint, authorIds, licenseId,
                     documentTitle, documentLanguage, observationName, dataQuality,
                     samplingIntervalSeconds.
 
@@ -11467,6 +11470,7 @@ paths:
                   pointId:
                     type: integer
                     nullable: true
+                    description: Selected or created point ID, null for a cave-only import.
                   documentId:
                     type: integer
                   timeSeriesMap:
@@ -11492,8 +11496,8 @@ paths:
         '400':
           description: |
             Validation error. Possible error codes:
-            - IMPORT_VALIDATION_ERROR: Profile structure invalid (missing fields, bad locale, non-integer IDs, invalid headerRow, etc.)
-            - IMPORT_REFERENCE_ERROR: Referenced entity not found (device, sensor config, cave, etc.), or the cave is deleted (including a cave emptied or merged while the import ran)
+            - IMPORT_VALIDATION_ERROR: Invalid profile, conflicting locations, legacy label without an ID, or invalid newPoint fields
+            - IMPORT_REFERENCE_ERROR: Missing or deleted reference, point/cave mismatch, or a point moved or cave removed during import
             - IMPORT_PARSE_ERROR: File cannot be parsed (encoding, delimiter, empty)
             - IMPORT_TIMESTAMP_ERROR: Timestamp columns missing, unpaired, format mismatch, or epoch value out of range (1900–2100)
             - IMPORT_CONVERSION_ERROR: SI unit conversion failure or measurement column index not found in parsed data
@@ -11506,7 +11510,7 @@ paths:
         '409':
           description: |
             Conflict error. Possible error codes:
-            - IMPORT_CONFLICT_ERROR: A record with conflicting unique values already exists, or several non-deleted points carry `pointLabel` in the cave (possible after a cave merge): the import does not choose one of them
+            - IMPORT_CONFLICT_ERROR: A record with conflicting unique values already exists
           content:
             application/json:
               schema:
@@ -11665,8 +11669,9 @@ paths:
       description: >-
         Create a point. `underground` must be given explicitly. `latitude` and
         `longitude` are given together or not at all, and are required for a
-        surface point (`underground: false`). Positions on SVG documents are
-        set afterwards through `PUT /points/{id}/positions/{documentId}`.
+        surface point (`underground: false`). An underground point requires
+        a valid `caveId`, even when coordinates are supplied. Positions on SVG
+        documents are set afterwards through `PUT /points/{id}/positions/{documentId}`.
         Requires authentication.
       security:
         - bearerAuth: []
@@ -11687,7 +11692,8 @@ paths:
           description: >-
             Validation error: blank or overlong label, unknown cave, missing or
             non-boolean `underground`, incomplete, non-numeric or out-of-bounds
-            coordinates, a surface point without coordinates, or one of the
+            coordinates, a surface point without coordinates, an underground
+            point without a cave, or one of the
             former position fields (`referenceDocumentId`, `x`, `y`).
         '401':
           description: Authentication required.
@@ -11732,6 +11738,8 @@ paths:
         Partial update: only the fields sent change, the others keep their
         value. The resulting point is validated as on creation: `latitude` and
         `longitude` both set or both `null`, and set for a surface point.
+        Changing the classification or cave requires a cave if the resulting
+        point is underground. Other edits to historically detached points are allowed.
         `underground` cannot be set back to `null`. `false` and `0` are values
         like any other. Positions are not changed here: see
         `/points/{id}/positions/{documentId}`. Requires authentication.
@@ -15502,11 +15510,54 @@ components:
       description: |
         Profile describing how to parse a CSV/TSV file for observation import.
         Passed as a JSON string in the multipart `profile` field.
+        Use one of these locations. Examples omit the other required fields.
+
+        - Cave only: `{"caveId":42}`.
+        - Existing point: `{"pointId":123}`. Its stored label, coordinates
+          and cave (possibly none) are copied to the observation. A non-null
+          root `caveId` must match. Detached and unclassified points are allowed.
+        - New underground point: `{"newPoint":{"label":"Upstream siphon","underground":true,"caveId":42,"description":"**Station A**\n\nAbove the high-water mark."}}`.
+        - New surface point: `{"newPoint":{"label":"Gauge","underground":false,"latitude":0,"longitude":0}}`.
+
+        Creation always makes a fresh point, even when labels match. Replace
+        `newPoint` with the returned `pointId` to reuse it on subsequent imports.
+        Omit unused `pointId` and `newPoint` fields. Explicit `null` is invalid for both.
+        Never combine `newPoint` with a non-null root `caveId`.
+        A non-blank root `pointLabel` requires `pointId` or `newPoint` and is
+        ignored in both modes. Root coordinates and `locationMode` never
+        determine the location.
       required:
         - timezone
         - columnMappings
         - authorIds
         - licenseId
+      oneOf:
+        - title: Cave only
+          required: [caveId]
+          properties:
+            caveId:
+              type: integer
+            pointLabel:
+              type: string
+              nullable: true
+              pattern: '^\s*$'
+          not:
+            anyOf:
+              - required: [pointId]
+              - required: [newPoint]
+        - title: Existing point
+          required: [pointId]
+          not:
+            required: [newPoint]
+        - title: Create a point
+          required: [newPoint]
+          not:
+            required: [pointId]
+          properties:
+            caveId:
+              type: integer
+              nullable: true
+              enum: [null]
       properties:
         encoding:
           type: string
@@ -15602,22 +15653,30 @@ components:
           type: integer
           minimum: 1
           maximum: 2147483647
-          description: Cave where the observation was made. Must be a positive integer.
+          description: Cave-only target or consistency check for an existing point.
           nullable: true
+        pointId:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: Active point to reuse. Never falls back to label lookup or creation.
+        newPoint:
+          $ref: '#/components/schemas/PointCreate'
         pointLabel:
           type: string
-          description: >-
-            Label for the observation point. Reuses the non-deleted point with
-            this label in `caveId` (or without a cave when `caveId` is
-            omitted), creates one when there is none, and refuses the import
-            (409 IMPORT_CONFLICT_ERROR) when several points share the label.
-            Must be a string when provided.
+          nullable: true
+          deprecated: true
+          description: Ignored with pointId or newPoint. Must be blank or omitted for cave-only imports.
         latitude:
           type: number
           nullable: true
+          deprecated: true
+          description: Ignored. Provide newPoint.latitude for creation.
         longitude:
           type: number
           nullable: true
+          deprecated: true
+          description: Ignored. Provide newPoint.longitude for creation.
         authorIds:
           type: array
           items:
@@ -16016,6 +16075,10 @@ components:
           description: WGS84 longitude, given together with `latitude`.
 
     PointCreate:
+      description: >-
+        A non-blank label and explicit classification are required. Underground
+        points require an active cave and may omit both coordinates. Surface
+        points require both coordinates, including when a cave is given.
       allOf:
         - $ref: '#/components/schemas/PointLocationFields'
         - type: object
@@ -16031,11 +16094,46 @@ components:
               nullable: true
               maxLength: 10000
               description: >-
-                The single free-text description of the point, without a
-                title. Trimmed; blank or `null` clears it.
+                Markdown source stored on the point. Trimmed with internal line
+                breaks preserved. Blank or `null` clears it.
             caveId:
               type: integer
+              minimum: 1
+              maximum: 2147483647
               nullable: true
+          oneOf:
+            - required: [caveId]
+              properties:
+                underground:
+                  type: boolean
+                  enum: [true]
+                caveId:
+                  type: integer
+              oneOf:
+                - properties:
+                    latitude:
+                      type: number
+                      nullable: true
+                      enum: [null]
+                    longitude:
+                      type: number
+                      nullable: true
+                      enum: [null]
+                - required: [latitude, longitude]
+                  properties:
+                    latitude:
+                      type: number
+                    longitude:
+                      type: number
+            - required: [latitude, longitude]
+              properties:
+                underground:
+                  type: boolean
+                  enum: [false]
+                latitude:
+                  type: number
+                longitude:
+                  type: number
 
     PointUpdate:
       description: >-
@@ -16052,8 +16150,8 @@ components:
               nullable: true
               maxLength: 10000
               description: >-
-                The single free-text description of the point, without a
-                title. Trimmed; blank or `null` clears it.
+                Markdown source stored on the point. Trimmed with internal line
+                breaks preserved. Blank or `null` clears it.
             caveId:
               type: integer
               nullable: true

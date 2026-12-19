@@ -9,7 +9,6 @@
 const should = require('should');
 const sinon = require('sinon');
 const fc = require('fast-check');
-const FileService = require('../../../../api/services/FileService');
 const CaveLifecycleService = require('../../../../api/services/CaveLifecycleService');
 const EntityBuilder = require('../../../../api/services/observation-import/EntityBuilder');
 
@@ -33,21 +32,6 @@ function installStubs({ timeSeriesBaseId }) {
   });
 
   sinon.stub(CaveLifecycleService, 'lockCaveForScientificWrite').resolves(true);
-  sinon.stub(TPoint, 'find').callsFake(() => ({
-    sort: () => ({ usingConnection: () => Promise.resolve([]) }),
-  }));
-  sinon.stub(TPoint, 'create').callsFake(() => ({
-    usingConnection: () => ({
-      fetch: () =>
-        Promise.resolve({
-          id: 50,
-          label: 'Test Point',
-          latitude: null,
-          longitude: null,
-        }),
-    }),
-  }));
-
   sinon.stub(TName, 'findOne').callsFake(() => ({
     usingConnection: () => Promise.resolve(null),
   }));
@@ -104,7 +88,9 @@ function installStubs({ timeSeriesBaseId }) {
     usingConnection: () => Promise.resolve({ id: 997 }),
   }));
 
-  sinon.stub(FileService.document, 'create').callsFake(() => Promise.resolve());
+  sinon
+    .stub(sails.services.fileservice.document, 'create')
+    .callsFake(() => Promise.resolve());
 
   return tracker;
 }
@@ -256,7 +242,6 @@ describe('EntityBuilder - Property 5: Denormalized substance propagation', () =>
           const profile = {
             timezone: 'UTC',
             caveId: 1,
-            pointLabel: 'Test Point',
             authorId: 7,
             licenseId: 1,
             dataQuality: 'raw',
@@ -349,7 +334,6 @@ describe('EntityBuilder - Property 5: Denormalized substance propagation', () =>
           const profile = {
             timezone: 'UTC',
             caveId: 1,
-            pointLabel: 'Test Point',
             authorId: 7,
             licenseId: 1,
             dataQuality: 'raw',
@@ -439,7 +423,6 @@ describe('EntityBuilder - Property 5: Denormalized substance propagation', () =>
           const profile = {
             timezone: 'UTC',
             caveId: 1,
-            pointLabel: 'Test Point',
             authorId: 7,
             licenseId: 1,
             dataQuality: 'raw',

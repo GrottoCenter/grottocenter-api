@@ -1,4 +1,5 @@
 const { COMPONENT_TYPES } = require('./TimestampConverter');
+const PointService = require('../PointService');
 const isBlank = require('../../utils/isBlank');
 const isNonBlankString = require('../../utils/isNonBlankString');
 const isValidId = require('../../utils/isValidId');
@@ -67,15 +68,17 @@ const validate = (profile) => {
   }
 
   // 1c. Referenced ID fields must be positive integers when present
-  const idFields = ['caveId', 'licenseId'];
+  const idFields = ['caveId', 'pointId', 'licenseId'];
   idFields.forEach((field) => {
     const val = profile[field];
-    if (val !== undefined && val !== null) {
-      if (!isValidId(val)) {
-        errors.push(
-          `${field} must be a positive integer (got ${JSON.stringify(val)})`
-        );
-      }
+    if (field === 'pointId' && val === null) {
+      errors.push(
+        'pointId cannot be null. Omit pointId unless reusing a point.'
+      );
+    } else if (val != null && !isValidId(val)) {
+      errors.push(
+        `${field} must be a positive integer (got ${JSON.stringify(val)})`
+      );
     }
   });
 
@@ -226,14 +229,32 @@ const validate = (profile) => {
     }
   }
 
-  // 6. caveId or pointLabel presence
-  const hasCaveId = !isBlank(profile.caveId);
-  const hasPointLabel = isNonBlankString(profile.pointLabel);
-  if (!isBlank(profile.pointLabel) && typeof profile.pointLabel !== 'string') {
-    errors.push('pointLabel must be a string when provided');
-  }
-  if (!hasCaveId && !hasPointLabel) {
-    errors.push('Either caveId or pointLabel must be provided');
+  // An explicit selection or creation takes precedence over legacy root fields.
+  const { pointId, newPoint, caveId } = profile;
+  if (newPoint !== undefined) {
+    if (newPoint === null) {
+      errors.push(
+        'newPoint cannot be null. Omit newPoint unless creating a point.'
+      );
+    } else if (typeof newPoint !== 'object' || Array.isArray(newPoint)) {
+      errors.push('newPoint must be an object');
+    } else {
+      if (pointId != null || caveId != null) {
+        errors.push(
+          'newPoint cannot be combined with pointId or a root caveId'
+        );
+      }
+      const { error } = PointService.validatePointFields(newPoint);
+      if (error) errors.push(`newPoint: ${error}`);
+    }
+  } else if (pointId === undefined) {
+    if (!isBlank(profile.pointLabel)) {
+      errors.push(
+        'Legacy pointLabel is no longer supported. Select a pointId or provide newPoint.'
+      );
+    } else if (caveId == null) {
+      errors.push('Provide a caveId, pointId or newPoint');
+    }
   }
 
   // 7. numberLocale validation (if provided)
@@ -292,10 +313,6 @@ const validate = (profile) => {
     observationName: {
       value: trimIfString(profile.observationName),
       maxLength: 200, // TName.name maxLength
-    },
-    pointLabel: {
-      value: profile.pointLabel, // not trimmed by EntityBuilder
-      maxLength: 200, // TPoint.label maxLength
     },
     documentTitle: {
       value: trimIfString(profile.documentTitle),

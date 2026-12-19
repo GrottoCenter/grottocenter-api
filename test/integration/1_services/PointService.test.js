@@ -31,10 +31,11 @@ describe('PointService', () => {
     it('accepts an underground point without coordinates', async () => {
       const result = await PointService.validatePointInput({
         label: '  Siphon 1  ',
+        caveId: 1,
         underground: true,
       });
       should(result).deepEqual({
-        data: { label: 'Siphon 1', underground: true },
+        data: { label: 'Siphon 1', cave: 1, underground: true },
       });
     });
 
@@ -77,6 +78,10 @@ describe('PointService', () => {
       ],
       ['a non-integer caveId', { label: 'P', underground: true, caveId: 'a' }],
       ['an unknown cave', { label: 'P', underground: true, caveId: 999999 }],
+      [
+        'an underground point without a cave',
+        { label: 'P', underground: true },
+      ],
       ['a missing underground', { label: 'P' }],
       ['a null underground', { label: 'P', underground: null }],
       ['a string underground', { label: 'P', underground: 'false' }],
@@ -132,6 +137,7 @@ describe('PointService', () => {
     const surfacePoint = {
       id: 1,
       label: 'Surface',
+      cave: 1,
       underground: false,
       latitude: '45.10000000000000000000',
       longitude: '6.20000000000000000000',
