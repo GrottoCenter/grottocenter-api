@@ -118,8 +118,10 @@ module.exports = async (req, res) => {
 
   // Hashing is slow: write only if the account is still the one the token was
   // checked against. A ban, another password change or a concurrent use of
-  // the same token in the meantime leaves no row to update. The admin login
-  // failure counters are cleared too, which lifts any temporary login lockout.
+  // the same token in the meantime leaves no row to update. The failed
+  // password counter is cleared too, which lifts a login lockout caused by
+  // failed passwords. The TOTP counter is kept: a reset proves control of the
+  // mailbox, not of the second factor.
   const hashedPassword = await AuthService.createHashedPassword(password);
   const updatedCaver = await TCaver.updateOne({
     id: userId,
@@ -128,7 +130,6 @@ module.exports = async (req, res) => {
   }).set({
     password: hashedPassword,
     loginFailedAttempts: 0,
-    totpFailedAttempts: 0,
   });
   if (!updatedCaver) {
     return res.forbidden(RESET_TOKEN_REJECTED);

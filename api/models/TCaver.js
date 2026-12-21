@@ -20,6 +20,7 @@ const PRIVATE_ATTRIBUTES = new Set([
   'totpFailedAttempts',
   'loginFailedAttempts',
   'lastFailedLoginAt',
+  'lastFailedTotpAt',
   'lastSuspiciousEmailAt',
 ]);
 
@@ -285,6 +286,12 @@ module.exports = {
       type: 'ref',
       columnType: 'timestamp',
       columnName: 'last_failed_login_at',
+    },
+
+    lastFailedTotpAt: {
+      type: 'ref',
+      columnType: 'timestamp',
+      columnName: 'last_failed_totp_at',
     },
 
     lastSuspiciousEmailAt: {
