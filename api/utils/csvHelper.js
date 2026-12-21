@@ -34,7 +34,8 @@ async function getOrCreateAuthor(data) {
     valIfTruthyOrNull(data[creatorKey]) ??
     valIfTruthyOrNull(data[attributionKey]);
 
-  const [nickname, name, surname] = parsePersonName(author);
+  // Trimmed as createNonUserCaver stores it, so the next row finds this person
+  const [nickname, name, surname] = parsePersonName(author.trim());
   const cavers = await TCaver.find({ nickname });
   if (cavers.length > 0) return cavers[0].id;
 
@@ -47,7 +48,9 @@ async function getOrCreateAuthor(data) {
 }
 
 async function getCreator(creator) {
-  const creatorName = extractUrlFragment(creator).replace('_', ' ');
+  // Trimmed as createNonUserCaver stores it: a fragment ending with '_'
+  // would otherwise never match the person it created
+  const creatorName = extractUrlFragment(creator).replace('_', ' ').trim();
   const cavers = await TCaver.find({ nickname: creatorName });
   if (cavers.length > 0) return cavers[0];
 

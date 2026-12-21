@@ -14,6 +14,7 @@ const OUTSIDE = { latitude: -30, longitude: 100 };
 describe('Entrance update - sensitivity inherited from the massif', () => {
   let userToken;
   let adminToken;
+  let moderatorToken;
   let enqueueStub;
   const massifIds = [];
   const entranceIds = [];
@@ -55,6 +56,7 @@ describe('Entrance update - sensitivity inherited from the massif', () => {
   before(async () => {
     userToken = await AuthTokenService.getRawBearerUserToken();
     adminToken = await AuthTokenService.getRawBearerAdminToken();
+    moderatorToken = await AuthTokenService.getRawBearerModeratorToken();
     enqueueStub = sinon.stub(EnrichmentQueueService, 'enqueue').resolves();
   });
 
@@ -137,5 +139,35 @@ describe('Entrance update - sensitivity inherited from the massif', () => {
     await put(adminToken, entrance.id, { ...INSIDE, isSensitive: false });
 
     should((await TEntrance.findOne(entrance.id)).isSensitive).be.false();
+  }).timeout(10000);
+
+  it('marks an entrance sensitive when a duplicate merge moves it into a sensitive massif', async () => {
+    await createMassif(true);
+    const entrance = await createEntrance();
+
+    await supertest(sails.hooks.http.app)
+      .put(`/api/v1/entrances/${entrance.id}/new-entities`)
+      .set('Authorization', moderatorToken)
+      .set('Content-type', 'application/json')
+      .send({ entrance: INSIDE })
+      .expect(200);
+
+    const updated = await TEntrance.findOne(entrance.id);
+    should(updated.isSensitive).be.true();
+    should(updated.latitude).be.approximately(INSIDE.latitude, 0.0001);
+  }).timeout(10000);
+
+  it('marks an entrance sensitive when a single coordinate moves it into a sensitive massif', async () => {
+    await createMassif(true);
+    const entrance = await createEntrance({
+      latitude: INSIDE.latitude,
+      longitude: 100,
+    });
+
+    await put(userToken, entrance.id, { longitude: INSIDE.longitude });
+
+    const updated = await TEntrance.findOne(entrance.id);
+    should(updated.isSensitive).be.true();
+    should(updated.longitude).be.approximately(INSIDE.longitude, 0.0001);
   }).timeout(10000);
 });

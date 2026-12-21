@@ -3067,7 +3067,8 @@ paths:
                     New authors to create and link to the document. They are
                     credit-only persons without an account: only `name`,
                     `surname` and `nickname` are read, every other field is
-                    ignored. The junction-table row linking each new caver to the document
+                    ignored. Each must have at least one of them that is not
+                    blank. The junction-table row linking each new caver to the document
                     is written at creation time. If `document.authors` is also
                     present, the new ids are merged into that list before
                     `replaceCollection` runs. If `document.authors` is absent,
@@ -3110,7 +3111,8 @@ paths:
         '400':
           description: >-
             Bad request. Returned when a new description is missing the
-            required `language` field, when the proposed `parent` would create a
+            required `language` field, when a new author has no name, surname
+            or nickname, when the proposed `parent` would create a
             cycle, or when any many-to-many collection field contains an id that
             does not exist. In the last case the response lists the unresolved
             ids per field, for example
@@ -7397,7 +7399,9 @@ paths:
         the parameters you can use to update an entrance. When the coordinates
         change and the new position lies in a sensitive massif, the entrance
         becomes sensitive (whatever isSensitive says), unless its sensitivity
-        is locked.
+        is locked. Only an administrator may change the coordinates of an
+        entrance that is sensitive or marked sensitive by the request
+        (`latitude` and `longitude` are ignored otherwise).
 
 
         `featuredFile` selects the entrance picture: omitted, the selection is
@@ -7553,8 +7557,11 @@ paths:
         The sensitivity rules of `PUT /entrances/{id}` apply: only an
         administrator may unmark an entrance as sensitive, change a locked
         sensitivity or the lock itself (`isSensitiveLocked`, ignored
-        otherwise), or change the coordinates of a sensitive entrance
-        (`latitude` and `longitude` are ignored otherwise).
+        otherwise), or change the coordinates of an entrance that is
+        sensitive or marked sensitive by the request (`latitude` and
+        `longitude` are ignored otherwise). When the
+        coordinates change and the new position lies in a sensitive massif,
+        the entrance becomes sensitive, unless its sensitivity is locked.
       security:
         - bearerAuth: []
       parameters:
@@ -7614,6 +7621,8 @@ paths:
                 type: object
         '400':
           description: >
+            `entrance.isSensitive` or `entrance.isSensitiveLocked` is not a
+            boolean (`true`, `false`, `"true"`, `"false"`, `"1"` or `"0"`), or
             `entrance.featuredFile` is not a positive integer or null, or
             names a file that cannot be featured (not linked to the entrance,
             not validated, not a displayable image, document deleted, merged

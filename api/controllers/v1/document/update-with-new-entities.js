@@ -45,6 +45,17 @@ module.exports = async (req, res) => {
 
   const isArrNotEmpty = (value) => Array.isArray(value) && value.length > 0;
 
+  // A new author is a credit: one without any name would be a blank person
+  // linked to the document.
+  if (
+    isArrNotEmpty(newAuthors) &&
+    !newAuthors.every(CaverService.hasNonUserCaverName)
+  ) {
+    return res.badRequest(
+      'Each new author must have a name, a surname or a nickname.'
+    );
+  }
+
   if (isArrNotEmpty(newDescriptions)) {
     const missingLanguage = newDescriptions.some((desc) => !desc.language);
     if (missingLanguage) {
@@ -117,8 +128,8 @@ module.exports = async (req, res) => {
     if (isArrNotEmpty(newAuthors)) {
       // New authors are credit-only records: only their names are read from
       // the request, never account fields.
-      const authorParams = newAuthors.map((author, index) => ({
-        ...CaverService.buildNonUserCaver(author, index),
+      const authorParams = newAuthors.map((author) => ({
+        ...CaverService.buildNonUserCaver(author),
         documents: [documentId],
       }));
       const createdAuthors = await TCaver.createEach(authorParams)

@@ -56,6 +56,9 @@ const mapHNameRow = (row, { includeAuthorReviewer = false } = {}) => {
   return mapped;
 };
 
+// Below this change (about a centimetre) a coordinate is the same point
+const POSITION_EPSILON = 1e-7;
+
 // Boolean entrance attributes a client may send. Controllers validate them with
 // readBoolParam.firstError before calling getConvertedDataFromClientRequest.
 const BOOLEAN_FIELDS = [
@@ -306,6 +309,79 @@ module.exports = {
   shouldInheritMassifSensitivity: async (entrance, latitude, longitude) => {
     if (entrance.isSensitive || entrance.isSensitiveLocked) return false;
     return MassifService.isPointInSensitiveMassif(latitude, longitude);
+  },
+
+  /**
+   * The sensitivity rules of an entrance update, shared by PUT /entrances/:id
+   * and the duplicate merge (PUT /entrances/:id/new-entities) so they cannot
+   * diverge:
+   * - only an administrator may unmark an entrance, change a locked
+   *   sensitivity or the lock itself (`isSensitiveLocked` is dropped
+   *   otherwise), or move an entrance that is or becomes sensitive
+   *   (`latitude` and `longitude` are dropped otherwise);
+   * - an entrance moved into a sensitive massif becomes sensitive, unless it
+   *   is locked.
+   *
+   * `isSensitive` and `isSensitiveLocked` must already be parsed booleans
+   * (see parseBool): a raw `"false"` would slip past the comparisons.
+   *
+   * @param {Object} cleanedData the values about to be written; modified in
+   *   place
+   * @param {Object} currentEntrance the stored entrance
+   * @param {boolean} isAdmin whether the requester is an administrator
+   * @returns {Promise<string|null>} the reason for a 403, or null when the
+   *   update may proceed
+   */
+  applySensitivityRules: async (cleanedData, currentEntrance, isAdmin) => {
+    /* eslint-disable no-param-reassign */
+    if (!isAdmin) {
+      delete cleanedData.isSensitiveLocked;
+      const wantsSensitiveChange =
+        cleanedData.isSensitive !== undefined &&
+        cleanedData.isSensitive !== currentEntrance.isSensitive;
+      if (wantsSensitiveChange && currentEntrance.isSensitiveLocked) {
+        return 'The sensitivity of this entrance is locked. Only an administrator can change it.';
+      }
+      if (wantsSensitiveChange && cleanedData.isSensitive === false) {
+        return 'You are not authorized to unmark an entrance as sensitive.';
+      }
+      // Tested on the stored value too: omitting isSensitive must not let a
+      // non-administrator move an entrance that is already sensitive.
+      if (cleanedData.isSensitive || currentEntrance.isSensitive) {
+        delete cleanedData.latitude;
+        delete cleanedData.longitude;
+      }
+    }
+
+    // A moved entrance inherits the sensitivity of the massif it now lies in,
+    // as a new entrance does, whatever the request says about isSensitive:
+    // only the lock exempts it. Tested on any move, however small, since a
+    // polygon edge can lie anywhere, and on the position the entrance has once
+    // the update is applied: a request may send a single coordinate.
+    const latitude = cleanedData.latitude ?? currentEntrance.latitude;
+    const longitude = cleanedData.longitude ?? currentEntrance.longitude;
+    const moved =
+      Math.abs(currentEntrance.latitude - latitude) > POSITION_EPSILON ||
+      Math.abs(currentEntrance.longitude - longitude) > POSITION_EPSILON;
+    if (
+      moved &&
+      (await module.exports.shouldInheritMassifSensitivity(
+        {
+          isSensitive: cleanedData.isSensitive ?? currentEntrance.isSensitive,
+          isSensitiveLocked:
+            cleanedData.isSensitiveLocked ?? currentEntrance.isSensitiveLocked,
+        },
+        latitude,
+        longitude
+      ))
+    ) {
+      cleanedData.isSensitive = true;
+      sails.log.info(
+        `Entrance ${currentEntrance.id} moved into a sensitive massif: marked sensitive.`
+      );
+    }
+    /* eslint-enable no-param-reassign */
+    return null;
   },
 
   createEntrance: async (req, entranceData, nameDescLocData) => {
