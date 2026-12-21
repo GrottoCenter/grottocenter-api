@@ -9,6 +9,10 @@ updates:
     directory: '/'
     schedule:
       interval: 'monthly'
+    # Give newly published versions time to be reported or withdrawn.
+    # Dependabot applies this delay only to regular version updates.
+    cooldown:
+      default-days: 4
     groups:
       minor-patch:
         applies-to: version-updates
