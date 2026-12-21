@@ -1165,6 +1165,15 @@ ${forTestDatabase(
     'utf8'
   )
 )}
+${forTestDatabase(
+  fs.readFileSync(
+    path.join(
+      __dirname,
+      '../sql/9_55_2026_12_18_document_history_key_collision.sql'
+    ),
+    'utf8'
+  )
+)}
 `;
 
 const ATTACH_DOCUMENT_HISTO_TRIGGER = `

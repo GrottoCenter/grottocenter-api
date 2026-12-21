@@ -9,6 +9,25 @@ module.exports = {
   getCaverType: (email) =>
     module.exports.isARealCaver(email) ? 'CAVER' : 'AUTHOR',
 
+  reassignDocumentRoles: (sourceId, targetId, deletedCaverId) =>
+    sails.getDatastore().transaction(async (db) => {
+      const replacements = [sourceId, targetId ?? deletedCaverId, targetId];
+      const reassignRoles = (table) =>
+        CommonService.query(
+          `UPDATE ${table} SET
+             id_author = CASE WHEN id_author = $1 THEN $2 ELSE id_author END,
+             id_reviewer = CASE WHEN id_reviewer = $1 THEN $3 ELSE id_reviewer END,
+             id_validator = CASE WHEN id_validator = $1 THEN $3 ELSE id_validator END
+           WHERE id_author = $1 OR id_reviewer = $1 OR id_validator = $1`,
+          replacements,
+          db
+        );
+
+      // The first update creates snapshots that can still reference the source.
+      await reassignRoles('t_document');
+      await reassignRoles('h_document');
+    }),
+
   /**
    * Count the "real" users (@see REAL_USERS_QUERY)
    */
