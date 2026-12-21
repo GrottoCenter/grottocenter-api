@@ -3,13 +3,18 @@ description: Compile the pinned offline media decoder for Linux
 runs:
   using: composite
   steps:
+    - id: image
+      shell: bash
+      run: |
+        source /etc/os-release
+        echo "release=$ID-$VERSION_ID" >> "$GITHUB_OUTPUT"
     - uses: actions/cache@v4
       id: ffmpeg
       with:
         path: |
           bin/ffmpeg
           bin/ffmpeg.LICENSE
-        key: thumbnail-ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-thumbnail-ffmpeg.sh') }}
+        key: thumbnail-ffmpeg-${{ steps.image.outputs.release }}-${{ runner.arch }}-${{ hashFiles('scripts/build-thumbnail-ffmpeg.sh') }}
     - if: steps.ffmpeg.outputs.cache-hit != 'true'
       shell: bash
       run: |
@@ -17,4 +22,10 @@ runs:
         sudo apt-get install -y --no-install-recommends nasm zlib1g-dev
         bash scripts/build-thumbnail-ffmpeg.sh
     - shell: bash
-      run: bin/ffmpeg -version
+      run: |
+        headers=$(readelf -l -d bin/ffmpeg)
+        if grep -Eq 'INTERP|NEEDED' <<< "$headers"; then
+          echo "::error::Thumbnail FFmpeg must be statically linked"
+          exit 1
+        fi
+        bin/ffmpeg -version

@@ -47,14 +47,20 @@ module.exports = async (req, res) => {
   // before redirecting or soft-deleting the source so it can still be reviewed.
   const mergeIntoId = parseInt(req.param('entityId'), 10);
   const hasTarget = !Number.isNaN(mergeIntoId);
-  if (
-    deletePermanently &&
-    hasTarget &&
-    (await TFile.count({ document: documentId, isValidated: false }))
-  ) {
-    return res.conflict(
-      'Cannot merge a document with unvalidated attachments. Review the attachments first.'
-    );
+  if (deletePermanently && hasTarget) {
+    const pendingIds = document.modifiedDocJson?.newFiles?.map((f) => f.id);
+    if (
+      pendingIds?.length &&
+      (await TFile.count({
+        document: documentId,
+        id: pendingIds,
+        isValidated: false,
+      }))
+    ) {
+      return res.conflict(
+        'Cannot merge a document with pending attachments. Review the attachments first.'
+      );
+    }
   }
 
   // Built before the document is touched: once it is gone, there is nothing
@@ -161,16 +167,18 @@ module.exports = async (req, res) => {
       );
     }
 
-    // The public document only contains validated attachments. Pending files
-    // reference the same document and can already have stored thumbnails.
+    // Refused or superseded edits can leave unvalidated files and thumbnails
+    // behind. Remove those even on a merge, after moving the accepted files.
     if (shouldMergeInto) {
       await TFile.update({ document: documentId, isValidated: true }).set({
         document: mergeIntoId,
       });
-    } else {
-      const files = await TFile.find({ document: documentId }).select(['id']);
-      await Promise.all(files.map((file) => FileService.document.delete(file)));
     }
+    const files = await TFile.find({
+      document: documentId,
+      ...(shouldMergeInto && { isValidated: false }),
+    }).select(['id']);
+    await Promise.all(files.map((file) => FileService.document.delete(file)));
 
     await linkedEntitiesDeleteOrMerge('countries');
     await linkedEntitiesDeleteOrMerge('entrances');

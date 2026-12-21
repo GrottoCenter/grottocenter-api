@@ -59,6 +59,8 @@ async function encode() {
     await fs.writeFile(variant.name, buffer);
   }
 }
-encode().catch(() => {
-  process.exitCode = 1;
+encode().catch((error) => {
+  process.stderr.write(`${error.message}\n`);
+  // Distinguish rejected input from a failure to load Node or its modules.
+  process.exitCode = error.code ? 1 : 2;
 });

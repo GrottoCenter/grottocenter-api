@@ -2580,7 +2580,9 @@ paths:
         even then. The positions of points on the document are removed, merge
         or not: their coordinates only make sense in that document's reference
         frame. The points keep their positions on other documents.
-        A permanent merge requires all source attachments to be validated.
+        A permanent merge moves validated attachments and removes unvalidated
+        leftovers. It conflicts if the current pending edit still references
+        an unvalidated source attachment.
         A conflict leaves both documents unchanged.
       security:
         - bearerAuth: []
@@ -2628,7 +2630,7 @@ paths:
         '404':
           description: Document not found.
         '409':
-          description: The source document has unvalidated attachments and cannot be permanently merged.
+          description: The pending edit references an unvalidated source attachment and prevents a permanent merge.
     get:
       tags:
         - documents

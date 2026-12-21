@@ -44,8 +44,12 @@ describe('Media thumbnail renderers', () => {
     should(data[index + 1]).be.below(50);
   });
   it('rejects encrypted and invalid inputs', async () => {
-    await should(processFixture('locked.pdf')).be.rejected();
-    await should(processFixture('short.mp4')).be.rejected();
+    await should(processFixture('locked.pdf')).be.rejectedWith(
+      /encode\.js.*password/i
+    );
+    await should(processFixture('short.mp4')).be.rejectedWith(
+      media.InvalidMediaError
+    );
   });
   it('cancels the actual process, then removes the job directory', async () => {
     let temporary;
@@ -55,7 +59,7 @@ describe('Media thumbnail renderers', () => {
         await fs.copyFile(fixture('multi.pdf'), path.join(dir, 'source'));
         await media.render(dir, 'application/pdf', { timeoutMs: 1 });
       })
-    ).be.rejected();
+    ).be.rejectedWith({ name: 'TimeoutError' });
     await should(fs.stat(temporary)).be.rejectedWith({ code: 'ENOENT' });
   });
   // Production and CI build a restricted FFmpeg. Developers can supply an
@@ -82,6 +86,8 @@ describe('Media thumbnail renderers', () => {
     });
   }
   video('rejects invalid video data', async () => {
-    await should(processFixture('multi.pdf', 'video/mp4')).be.rejected();
+    await should(processFixture('multi.pdf', 'video/mp4')).be.rejectedWith(
+      /ffmpeg.*: .+/i
+    );
   });
 }).timeout(30000);

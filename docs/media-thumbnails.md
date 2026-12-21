@@ -14,7 +14,9 @@ Read the document again to see the result. The API keeps the original `completeP
 
 ## Build and verification
 
-Use Node 24 and `npm ci`. PDFium WASM is pinned through npm. Linux CI and deployment use [the build script](../scripts/build-thumbnail-ffmpeg.sh) to verify the FFmpeg source digest, compile a limited decoder without network support and install `bin/ffmpeg` and its license. Keep the matching source, build script, license and PDFium third-party notices available with any redistribution. Review [FFmpeg's license checklist](https://ffmpeg.org/legal.html) when changing the build. Update the version and checksum together after testing a security update. The cache key includes the build script.
+Use Node 24 and `npm ci`. PDFium WASM is pinned through npm. Linux CI and deployment use [the build script](../scripts/build-thumbnail-ffmpeg.sh) to compile a statically linked decoder without network support and install `bin/ffmpeg` and its license. The cache key includes the Ubuntu release, architecture and build script. The action checks for a dynamic loader or shared libraries even on cache hits.
+
+On a cache miss the script downloads the source from ffmpeg.org and falls back to the [MacPorts mirror](https://distfiles.macports.org/ffmpeg/) if the download or SHA-256 check fails. Both sources must match the same pinned digest. When upgrading, check availability on both sites and update the version and checksum together. MacPorts is a third party and can remove old versions. Keep the matching source, build script, license and PDFium third-party notices available with any redistribution. Review [FFmpeg's license checklist](https://ffmpeg.org/legal.html) when changing the build.
 
 Linux hosts need `/usr/bin/prlimit` from util-linux at runtime. It caps each renderer at 30 CPU seconds and 48 MiB per output file and disables core dumps. Missing limits prevent rendering. With a compiler, make, curl, xz, nasm and zlib development headers, run from the repository root.
 
@@ -43,11 +45,13 @@ The RSS check samples every 100 ms and can miss peaks. V8 limits exclude native 
 
 On the Linux test host used in [phase 0](media-thumbnails-phase-0.md), two runs from extracted ZIPs rendered [the 97 MiB PDF](https://api.grottocenter.org/api/v1/documents/235639) in 3.7 s and 24.3 s during integration testing. Both produced all three variants. These times exclude queueing and storage. Measure the margin against the 30 s deadline under load before enabling PDFs or increasing concurrency.
 
-Queue outages leave uploads usable. Storage and database failures propagate to pg-boss for two retries with a 60 s delay. Invalid sizes and render failures end that attempt without retries. Check logs for skipped renders, especially after packaging changes. A full backfill can retry permanently unreadable inputs.
+Queue outages leave uploads usable. Before registering the worker, the API runs a version check for each enabled renderer through the same process limits. If a check fails, startup logs an error and the media worker stays offline. Fix the host and restart the API before resuming the queue.
+
+Storage, database, process launch and timeout failures propagate to pg-boss for two retries with a 60 s delay. Invalid sizes and unreadable media are skipped without retries. Renderer errors include up to 2 KiB of child stderr. A full backfill can retry skipped inputs.
 
 Each attempt uploads to unique keys under `thumbnails/<size>/media/v1/`. The worker locks the active parent briefly and conditionally updates all three paths together. Competing attempts verify the original file, document, format, path and previous variants. Losers remove their uploads. A failed commit acknowledgment triggers a read before cleanup. If the database stays unavailable or the process crashes, unreferenced blobs may remain. Verify references and rule out in-flight work before any manual cleanup.
 
-Soft deletion preserves published derivatives and blocks new publication. Only moderators and administrators can preview a deleted document's pending edits. A restored document can be backfilled. Permanent deletion includes pending files and removes their derivatives on a best-effort basis. A permanent merge returns HTTP 409 before changing either document if the source has unvalidated attachments. Once all attachments are validated, a merge moves them to the target document.
+Soft deletion preserves published derivatives and blocks new publication. Only moderators and administrators can preview a deleted document's pending edits. A restored document can be backfilled. Permanent deletion includes pending files and removes their derivatives on a best-effort basis. A permanent merge returns HTTP 409 before changing either document if the source's current pending edit references an unvalidated attachment. Otherwise it moves validated files to the target and removes leftover unvalidated files and their derivatives.
 
 ## Rollout and backfill
 

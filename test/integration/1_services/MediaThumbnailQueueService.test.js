@@ -109,6 +109,7 @@ describe('MediaThumbnailQueueService', () => {
       { singletonKey: `file-${file.id}`, priority: 0 },
     ]);
     should(file.thumbnailSmall).be.null();
+    process.env.VIDEO_THUMBNAILS_ENABLED = 'false';
     await queue.start();
     should(boss.work.firstCall.args[1]).eql({
       batchSize: 1,
@@ -209,9 +210,33 @@ describe('MediaThumbnailQueueService', () => {
     should(upload.called).be.false();
   });
 
-  it('ignores a rejected render and removes the entire workspace', async () => {
-    const render = stubRender().rejects(new Error('protected'));
+  it('reports an unusable renderer before consuming jobs', async () => {
+    sinon.stub(media, 'checkRenderers').rejects(new Error('missing ffmpeg'));
+    await should(queue.start()).be.rejectedWith('missing ffmpeg');
+    should(boss.work.called).be.false();
+  });
+
+  it('propagates spawn failures and render deadlines to pg-boss', async () => {
+    const render = stubRender();
+    const job = [{ data: { fileId: file.id } }];
+    render.rejects(
+      Object.assign(new Error('spawn failed'), { code: 'ENOENT' })
+    );
+    await should(queue.processJob(job)).be.rejectedWith({ code: 'ENOENT' });
+    render.rejects(new DOMException('render deadline', 'TimeoutError'));
+    await should(queue.processJob(job)).be.rejectedWith({
+      name: 'TimeoutError',
+    });
+    should(upload.called).be.false();
+  });
+
+  it('warns about invalid media and removes the entire workspace without retrying', async () => {
+    const warn = sinon.stub(sails.log, 'warn');
+    const render = stubRender().rejects(
+      new media.InvalidMediaError('protected')
+    );
     await queue.processFile(file.id);
+    should(warn.calledWithMatch(sinon.match.string, 'protected')).be.true();
     should(render.calledOnce).be.true();
     await should(fs.stat(render.firstCall.args[0])).be.rejectedWith({
       code: 'ENOENT',

@@ -94,6 +94,8 @@ module.exports = {
     )
       return;
     await boss.createQueue(QUEUE_NAME, QUEUE_OPTIONS);
+    // Bootstrap logs startup failures without taking the upload API offline.
+    await media.checkRenderers();
     await boss.work(
       QUEUE_NAME,
       { batchSize: 1, localConcurrency: 1 },
@@ -168,10 +170,12 @@ module.exports = {
         return await media.render(dir, mime, { signal: job });
       } catch (error) {
         job.throwIfAborted();
+        const skip = error instanceof media.InvalidMediaError;
         sails.log.warn(
-          `Media thumbnail file=${fileId} render skipped:`,
+          `Media thumbnail file=${fileId} render ${skip ? 'skipped' : 'failed'}:`,
           error.message
         );
+        if (!skip) throw error;
         return null;
       }
     });

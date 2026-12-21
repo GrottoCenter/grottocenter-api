@@ -13,6 +13,9 @@ const FORMATS = new Map([
 const MAX_SOURCE_BYTES = 100 * 1024 * 1024;
 const MAX_FRAME_BYTES = 48 * 1024 * 1024;
 const MAX_RSS_KIB = 512 * 1024;
+const MAX_STDERR_BYTES = 2048;
+class InvalidMediaError extends Error {}
+
 const ROOT = path.resolve(__dirname, '../../..');
 const FFMPEG = process.env.FFMPEG_PATH || path.join(ROOT, 'bin', 'ffmpeg');
 const enabled = (mime) => {
@@ -27,7 +30,7 @@ const enabled = (mime) => {
 
 // Only the supervisor touches Azure and the database. Start each child directly
 // so cancellation can kill it and wait for close before removing its directory.
-async function run(command, args, cwd, signal, stdio = 'ignore') {
+async function run(command, args, cwd, signal, stdio = ['ignore', 'ignore']) {
   signal.throwIfAborted();
   // prlimit execs the target in place. The PID we watch and kill remains
   // the renderer's. Fail closed on Linux hosts missing util-linux.
@@ -45,13 +48,19 @@ async function run(command, args, cwd, signal, stdio = 'ignore') {
       : [command, ...args];
   const child = spawn(executable, argv, {
     cwd,
-    stdio,
+    stdio: [...stdio, 'pipe'],
     windowsHide: true,
     env: {
       SystemRoot: process.env.SystemRoot,
       MALLOC_ARENA_MAX: '2',
       UV_THREADPOOL_SIZE: '2',
     },
+  });
+  // Drain the pipe even after reaching the cap so a noisy decoder cannot block.
+  const stderr = Buffer.alloc(MAX_STDERR_BYTES);
+  let length = 0;
+  child.stderr.on('data', (chunk) => {
+    length += chunk.copy(stderr, length);
   });
   const stop = () => child.kill('SIGKILL');
   signal.addEventListener('abort', stop, { once: true });
@@ -75,17 +84,40 @@ async function run(command, args, cwd, signal, stdio = 'ignore') {
     }, 100);
   }
   try {
-    const code = await new Promise((resolve, reject) => {
+    const [code, killedBy] = await new Promise((resolve, reject) => {
       child.once('error', reject);
-      child.once('close', resolve);
+      child.once('close', (...result) => resolve(result));
     });
     signal.throwIfAborted();
-    if (exceeded) throw new Error('Renderer exceeded memory limit');
-    if (code !== 0) throw new Error(`Renderer exited with code ${code}`);
+    if (exceeded) throw new InvalidMediaError('Renderer exceeded memory limit');
+    if (code !== 0) {
+      const detail = stderr
+        .toString('utf8', 0, length)
+        .trim()
+        .replace(/\s+/g, ' ');
+      const video = command === FFMPEG;
+      const name = video ? FFMPEG : 'encode.js';
+      const reason = killedBy || `code ${code}`;
+      const message = `${name} exited with ${reason}: ${detail}`;
+      // prlimit itself can fail to exec the binary. The dynamic loader also
+      // reports a missing library via stderr and exit status 127.
+      if (code === null || code === 127 || detail.startsWith('prlimit:'))
+        throw new Error(message);
+      if (video || code === 2) throw new InvalidMediaError(message);
+      throw new Error(message);
+    }
   } finally {
     clearInterval(monitor);
     signal.removeEventListener('abort', stop);
   }
+}
+
+// Exercise the actual Linux prlimit wrapper and loader before accepting jobs.
+async function checkRenderers() {
+  const signal = AbortSignal.timeout(5000);
+  if (enabled('application/pdf'))
+    await run(process.execPath, ['--version'], ROOT, signal);
+  if (enabled('video/mp4')) await run(FFMPEG, ['-version'], ROOT, signal);
 }
 
 // A regular descriptor supports seeking without granting the demuxer file or
@@ -107,9 +139,10 @@ async function extractFrame(dir, format, signal, seek) {
         '-threads', '1', '-fs', String(MAX_FRAME_BYTES),
         '-c:v', 'png', '-f', 'image2pipe', 'pipe:1',
       ];
-      await run(FFMPEG, args, dir, signal, [input.fd, output.fd, 'ignore']);
+      await run(FFMPEG, args, dir, signal, [input.fd, output.fd]);
       const { size } = await output.stat();
-      if (size > MAX_FRAME_BYTES) throw new Error('Frame too large');
+      if (size > MAX_FRAME_BYTES)
+        throw new InvalidMediaError('Frame too large');
       return size > 0;
     } finally {
       await output.close();
@@ -126,7 +159,7 @@ async function render(dir, mime, { signal, timeoutMs = 30000 } = {}) {
   const deadline = signal ? AbortSignal.any([signal, timeout]) : timeout;
   if (format !== 'pdf' && !(await extractFrame(dir, format, deadline, '1'))) {
     if (!(await extractFrame(dir, format, deadline, '0')))
-      throw new Error('No video frame');
+      throw new InvalidMediaError('No video frame');
   }
   await run(
     process.execPath,
@@ -155,7 +188,7 @@ async function render(dir, mime, { signal, timeoutMs = 30000 } = {}) {
       });
     if (buffer) buffers[name] = buffer;
   }
-  if (!buffers.small) throw new Error('No poster generated');
+  if (!buffers.small) throw new InvalidMediaError('No poster generated');
   return buffers;
 }
 
@@ -168,6 +201,8 @@ async function withTemporaryDirectory(fn) {
   }
 }
 module.exports = {
+  InvalidMediaError,
+  checkRenderers,
   FORMATS,
   MAX_SOURCE_BYTES,
   enabled,

@@ -173,6 +173,62 @@ describe('Document delete', () => {
       });
     });
 
+    it('permanently merges after a refused update and removes its file and thumbnails', async () => {
+      const base = { author: 1, type: 1, license: 1, isValidated: true };
+      const source = await TDocument.create({ ...base }).fetch();
+      const target = await TDocument.create({ ...base }).fetch();
+      const remove = sinon.stub(storage, 'deleteStorage').resolves();
+      try {
+        const file = await TFile.create({
+          document: source.id,
+          fileFormat: 1,
+          fileName: 'refused.pdf',
+          path: 'refused.pdf',
+          dateInscription: new Date(),
+          isValidated: false,
+          thumbnailSmall: 'thumbnails/small/refused.webp',
+        }).fetch();
+        await sails.services.documentservice.updateDocument({
+          documentId: source.id,
+          reviewerId: 1,
+          documentData: { type: 17 },
+          descriptionData: { title: 'Updated', body: 'Updated body' },
+          newFiles: [file],
+        });
+        const response = await supertest(sails.hooks.http.app)
+          .put('/api/v1/documents/validate')
+          .set('Authorization', moderatorToken)
+          .send({
+            documents: [
+              { id: source.id, isValidated: false, validationComment: 'No' },
+            ],
+          })
+          .expect(200);
+        should(response.body[0].status).equal('rejected');
+        should((await TDocument.findOne(source.id)).modifiedDocJson).be.null();
+        should((await TFile.findOne(file.id)).isValidated).be.false();
+
+        await supertest(sails.hooks.http.app)
+          .delete(
+            `/api/v1/documents/${source.id}?isPermanent=true&entityId=${target.id}`
+          )
+          .set('Authorization', adminToken)
+          .expect(200);
+        should(await TDocument.findOne(source.id)).be.undefined();
+        should(await TFile.findOne(file.id)).be.undefined();
+        should(
+          remove.calledOnceWithMatch({
+            id: file.id,
+            thumbnailSmall: file.thumbnailSmall,
+          })
+        ).be.true();
+      } finally {
+        remove.restore();
+        await TFile.destroy({ document: [source.id, target.id] });
+        await TDocument.destroy({ id: [source.id, target.id] });
+      }
+    });
+
     it('permanently deletes pending attachments and their thumbnails', async () => {
       const doc = await TDocument.create({
         author: 1,
