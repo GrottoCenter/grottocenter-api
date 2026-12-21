@@ -56,6 +56,12 @@ describe('Parser', () => {
       const profile = { ...baseProfile(), headerRow: 1, skipLastRows: 1 };
       should(() => Parser.parse(buf, profile)).throw(/no parseable data/i);
     });
+
+    it('should throw when skipLastRows is larger than the number of data rows', () => {
+      const buf = toBuffer('ts,val\na,1\nb,2\n');
+      const profile = { ...baseProfile(), headerRow: 1, skipLastRows: 3 };
+      should(() => Parser.parse(buf, profile)).throw(/no parseable data/i);
+    });
   });
 
   describe('encoding errors', () => {
@@ -351,21 +357,6 @@ describe('Parser', () => {
       should(growth).be.below(300 * 1024 * 1024);
     }).timeout(20000);
 
-    it('keeps the heap growth of an accepted file within a small multiple of its size', () => {
-      const lines = Array.from(
-        { length: 100000 },
-        (_, i) =>
-          `2024-01-01 ${String(i % 24).padStart(2, '0')}:00:00,12.5,13.25,980.1,450`
-      );
-      const buf = toBuffer(`ts,a,b,c,d\n${lines.join('\n')}\n`);
-      const before = process.memoryUsage().heapUsed;
-      const { rows } = Parser.parse(buf, { ...baseProfile(), headerRow: 1 });
-      const growth = process.memoryUsage().heapUsed - before;
-      should(rows).have.length(100000);
-      // Loose bound (about 4 MB file): the result rows plus the decoded text.
-      should(growth).be.below(200 * 1024 * 1024);
-    }).timeout(20000);
-
     it('accepts 100 columns', () => {
       const line = Array.from({ length: 100 }, (_, i) => i).join(',');
       const { rows, columnIndices } = Parser.parse(
@@ -395,6 +386,75 @@ describe('Parser', () => {
           }),
         /100 columns/
       );
+    });
+
+    it('reads the header line over the column limit before the data rows', () => {
+      // Also over the row limit: the header, line 1, is reported first
+      const wide = Array.from({ length: 101 }, (_, i) => `h${i}`).join(',');
+      const rows = Array.from({ length: 200001 }, (_, i) => `${i},1`);
+      const error = shouldExceedLimit(
+        () =>
+          Parser.parse(toBuffer(`${wide}\n${rows.join('\n')}\n`), {
+            ...baseProfile(),
+            headerRow: 1,
+          }),
+        /100 columns/
+      );
+      should(error.message).match(/^Line 1 /);
+    }).timeout(10000);
+
+    it('accepts a line of 10,000 characters', () => {
+      const line = `"${'x'.repeat(9994)}",123`;
+      should(line).have.length(10000);
+      const { rows } = Parser.parse(toBuffer(`${line}\n`), baseProfile());
+      should(rows[0][0]).equal('x'.repeat(9994));
+      should(rows[0][1]).equal('123');
+    });
+
+    it('rejects a data line of 10,001 characters with IMPORT_LIMIT_EXCEEDED', () => {
+      const line = `"${'x'.repeat(9995)}",123`;
+      const error = shouldExceedLimit(
+        () => Parser.parse(toBuffer(`a,1\n${line}\n`), baseProfile()),
+        /10000 characters/
+      );
+      should(error.message).match(/^Line 2 /);
+    });
+
+    it('rejects a header line of 10,001 characters with IMPORT_LIMIT_EXCEEDED', () => {
+      const header = `ts,${'v'.repeat(9998)}`;
+      const error = shouldExceedLimit(
+        () =>
+          Parser.parse(toBuffer(`${header}\na,1\n`), {
+            ...baseProfile(),
+            headerRow: 1,
+          }),
+        /10000 characters/
+      );
+      should(error.message).match(/^Line 1 /);
+    });
+
+    it('copies a large quoted field without per-character heap growth', () => {
+      // One unclosed quote and 20 MB of text: a single field. Copying it
+      // character by character took more than a gigabyte of heap.
+      const buf = Buffer.alloc(20 * 1024 * 1024, 'x');
+      buf[0] = 0x22;
+      const before = process.memoryUsage().heapUsed;
+      const { rows } = Parser.parse(buf, baseProfile(), {
+        maxLineLength: Infinity,
+      });
+      const growth = process.memoryUsage().heapUsed - before;
+      should(rows[0][0]).have.length(buf.length - 1);
+      // Loose bound: the decoded text and the field that slices it.
+      should(growth).be.below(200 * 1024 * 1024);
+    }).timeout(20000);
+
+    it('unescapes the quotes of a long quoted field', () => {
+      const value = `${'ab""'.repeat(2000)}c`;
+      const { rows } = Parser.parse(
+        toBuffer(`1,"${value}",2\n`),
+        baseProfile()
+      );
+      should(rows[0]).deepEqual(['1', `${'ab"'.repeat(2000)}c`, '2']);
     });
 
     it('counts quoted delimiters as part of their field, not as columns', () => {

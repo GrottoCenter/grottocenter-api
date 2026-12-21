@@ -2,6 +2,9 @@ const http = require('http');
 const supertest = require('supertest');
 const should = require('should');
 const AuthTokenService = require('../AuthTokenService');
+const {
+  MAX_FILE_SIZE_BYTES,
+} = require('../../../api/services/observation-import/limits');
 
 // Multipart bodies are parsed only by the routes that accept files, after
 // authentication, and within each route's limits (sails.config.multipartUploads).
@@ -256,6 +259,16 @@ describe('Multipart upload scope', () => {
         );
       }
     );
+  });
+
+  it('bounds the observation import body just above the file size it accepts', () => {
+    const { fileSize, fieldSize, maxBytes } =
+      sails.config.multipartUploads['v1/observation/import'];
+    // Room for an accepted file and its profile
+    should(maxBytes).be.above(MAX_FILE_SIZE_BYTES + fieldSize);
+    should(maxBytes).be.belowOrEqual(MAX_FILE_SIZE_BYTES + 2 * 1024 * 1024);
+    // A file cannot reach multer's limit before the body reaches maxBytes
+    should(fileSize).be.aboveOrEqual(maxBytes);
   });
 
   it('configures limits for every action that parses multipart bodies', () => {

@@ -12,7 +12,12 @@
  * This is a pure synchronous function — no DB access, no side effects.
  */
 
-const { MAX_DATA_ROWS, MAX_COLUMNS, MAX_CELLS } = require('./limits');
+const {
+  MAX_DATA_ROWS,
+  MAX_COLUMNS,
+  MAX_CELLS,
+  MAX_LINE_LENGTH,
+} = require('./limits');
 
 // Node.js encodings supported by Buffer.toString()
 const SUPPORTED_ENCODINGS = new Set([
@@ -48,11 +53,23 @@ const limitError = (message) =>
   });
 
 /**
+ * Joins the pieces of one field. Array#join returns a flat string, so a field
+ * built from many pieces does not keep a chain of concatenations alive.
+ *
+ * @param {string[]} parts
+ * @returns {string}
+ */
+const joinParts = (parts) => (parts.length === 1 ? parts[0] : parts.join(''));
+
+/**
  * Splits a raw CSV line into an array of field values, respecting
  * RFC 4180 quoting rules:
  *   - A field may be enclosed in double-quotes.
  *   - Inside a quoted field, "" represents a literal ".
  *   - A quoted field may contain the delimiter character.
+ *
+ * Text is copied in whole segments (between delimiters and quotes), never
+ * character by character.
  *
  * @param {string} line - A single CSV line.
  * @param {string} delimiter - Single-character delimiter.
@@ -77,44 +94,42 @@ function splitLine(line, delimiter, maxFields = Infinity) {
     return fields;
   }
 
-  let current = '';
-  let inQuotes = false;
+  // With quotes, a field is a sequence of unquoted segments and quoted
+  // sections, ended by a delimiter outside the quotes.
+  let parts = [];
   let i = 0;
+  let delim = line.indexOf(delimiter);
+  for (;;) {
+    // A delimiter skipped inside a quoted section is not one: search again.
+    if (delim !== -1 && delim < i) delim = line.indexOf(delimiter, i);
+    const quote = line.indexOf(QUOTE, i);
 
-  while (i < line.length) {
-    const ch = line[i];
-
-    if (inQuotes) {
-      if (ch === QUOTE) {
-        // Peek ahead — "" is an escaped quote inside a quoted field
-        if (i + 1 < line.length && line[i + 1] === QUOTE) {
-          current += QUOTE;
-          i += 2;
-        } else {
-          // Closing quote
-          inQuotes = false;
-          i += 1;
-        }
-      } else {
-        current += ch;
-        i += 1;
-      }
-    } else if (ch === QUOTE) {
-      inQuotes = true;
-      i += 1;
-    } else if (ch === delimiter) {
-      fields.push(current);
+    if (delim !== -1 && (quote === -1 || delim < quote)) {
+      parts.push(line.slice(i, delim));
+      fields.push(joinParts(parts));
       if (fields.length >= maxFields) return null;
-      current = '';
-      i += 1;
+      parts = [];
+      i = delim + 1;
+    } else if (quote === -1) {
+      parts.push(line.slice(i));
+      fields.push(joinParts(parts));
+      return fields;
     } else {
-      current += ch;
-      i += 1;
+      // Quoted section: up to the closing quote, "" being an escaped quote.
+      // An unclosed quote runs to the end of the line.
+      parts.push(line.slice(i, quote));
+      let close = line.indexOf(QUOTE, quote + 1);
+      while (close !== -1 && line[close + 1] === QUOTE) {
+        close = line.indexOf(QUOTE, close + 2);
+      }
+      const end = close === -1 ? line.length : close;
+      const quoted = line.slice(quote + 1, end);
+      parts.push(
+        quoted.indexOf('""') === -1 ? quoted : quoted.replace(/""/g, QUOTE)
+      );
+      i = close === -1 ? line.length : close + 1;
     }
   }
-
-  fields.push(current);
-  return fields;
 }
 
 /**
@@ -203,6 +218,7 @@ const toSkipCount = (value) => (value > 0 ? Math.trunc(Number(value)) : 0);
  * @param {number} [limits.maxRows] - Maximum number of data rows.
  * @param {number} [limits.maxColumns] - Maximum number of fields per line.
  * @param {number} [limits.maxCells] - Maximum of data rows × kept columns.
+ * @param {number} [limits.maxLineLength] - Maximum characters per line read.
  * @returns {{
  *   rows: string[][],
  *   headerLabels: string[]|null,
@@ -224,6 +240,7 @@ const parse = (buffer, profile, limits = {}) => {
     maxRows = MAX_DATA_ROWS,
     maxColumns = MAX_COLUMNS,
     maxCells = MAX_CELLS,
+    maxLineLength = MAX_LINE_LENGTH,
   } = limits;
 
   // -------------------------------------------------------------------------
@@ -292,6 +309,11 @@ const parse = (buffer, profile, limits = {}) => {
       : fields;
 
   const splitWithinLimit = (line, delimiter, lineIndex) => {
+    if (line.length > maxLineLength) {
+      throw limitError(
+        `Line ${lineIndex + 1} has more than ${maxLineLength} characters; the import accepts at most ${maxLineLength} characters per line.`
+      );
+    }
     const fields = splitLine(line, delimiter, maxColumns);
     if (fields === null) {
       throw limitError(
@@ -306,13 +328,15 @@ const parse = (buffer, profile, limits = {}) => {
   //
   // 2.4 — Delimiter detection (single computation for the whole file), on
   //        the first non-empty data line (rows skipped by skipFirstRows
-  //        included), falling back to the header line when there are no data
-  //        lines. numberLocale does NOT influence delimiter choice — a
+  //        included). The header is split at that point. Without any data
+  //        line, the header is not read and 2.9 throws. numberLocale does
+  //        NOT influence delimiter choice — a
   //        French-locale file can use any delimiter (comma, semicolon, tab)
   //        because the RFC 4180 parser handles quoted fields containing
   //        commas. numberLocale only affects decimal parsing in SIConverter.
   // -------------------------------------------------------------------------
   let headerLine = null;
+  let headerLabels = null;
   let delimiter = null;
   let totalColumns = 0;
   let cellCount = 0;
@@ -323,7 +347,16 @@ const parse = (buffer, profile, limits = {}) => {
     if (lineIndex === headerLineIndex) headerLine = line;
     if (lineIndex < dataStart || isBlankLine(line)) return true;
 
-    if (delimiter === null) delimiter = detectDelimiter(line);
+    if (delimiter === null) {
+      delimiter = detectDelimiter(line);
+      // Parse the header with the detected delimiter, before any data row,
+      // and filter its labels to the kept column indices
+      if (headerLine !== null) {
+        headerLabels = keepColumns(
+          splitWithinLimit(headerLine, delimiter, headerLineIndex)
+        );
+      }
+    }
     if (lineIndex < rowStart) return true;
 
     if (rows.length >= maxRows) {
@@ -351,15 +384,6 @@ const parse = (buffer, profile, limits = {}) => {
   if (rows.length === 0) {
     throw new Error(
       'The file contains no parseable data rows after applying header and skip-row rules.'
-    );
-  }
-
-  // Parse the header with the detected delimiter, and filter its labels to
-  // the kept column indices
-  let headerLabels = null;
-  if (headerLine !== null) {
-    headerLabels = keepColumns(
-      splitWithinLimit(headerLine, delimiter, headerLineIndex)
     );
   }
 

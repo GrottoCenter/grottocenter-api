@@ -11495,9 +11495,9 @@ paths:
         **Limits.** A file is accepted up to 20 MB, 200,000 data rows (blank
         lines, the header, and the rows removed by `skipFirstRows` /
         `skipLastRows` are not counted), 100 columns per line (excluded
-        columns and the header line included) and 1,000,000 cells (data
-        rows × non-excluded columns). Split a longer series into several
-        imports.
+        columns and the header line included), 10,000 characters per line
+        (header and data rows) and 1,000,000 cells (data rows ×
+        non-excluded columns). Split a longer series into several imports.
       security:
         - bearerAuth: []
       requestBody:
@@ -11513,7 +11513,7 @@ paths:
                 file:
                   type: string
                   format: binary
-                  description: The raw CSV/TSV/TXT data file (max 20 MB, 200,000 data rows, 100 columns, 1,000,000 cells)
+                  description: The raw CSV/TSV/TXT data file (max 20 MB, 200,000 data rows, 100 columns and 10,000 characters per line, 1,000,000 cells)
                 profile:
                   type: string
                   description: |
@@ -11575,15 +11575,15 @@ paths:
             - IMPORT_MISSING_FILE: No file in the `file` form field
             - IMPORT_MISSING_PROFILE: No `profile` form field
             - IMPORT_MALFORMED_PROFILE: The `profile` field is not valid JSON
-            - IMPORT_FILE_TOO_LARGE: The file is over 20 MB
-            - IMPORT_LIMIT_EXCEEDED: The file has more than 200,000 data rows, a line of more than 100 columns, or more than 1,000,000 cells; reading stops at the first line over the limit, which the message names
+            - IMPORT_FILE_TOO_LARGE: The file is over 20 MB (a request body over 22 MB is answered 413 instead)
+            - IMPORT_LIMIT_EXCEEDED: The file has more than 200,000 data rows, a line of more than 100 columns or 10,000 characters, or more than 1,000,000 cells; reading stops at the first line over the limit, which the message names
             - IMPORT_VALIDATION_ERROR: Invalid profile, conflicting locations, legacy label without an ID, or invalid newPoint fields
             - IMPORT_REFERENCE_ERROR: Missing or deleted reference, point/cave mismatch, or a point moved or cave removed during import
             - IMPORT_PARSE_ERROR: File cannot be parsed (encoding, delimiter, empty)
             - IMPORT_TIMESTAMP_ERROR: Timestamp columns missing, unpaired, format mismatch, or epoch value out of range (1900–2100)
             - IMPORT_CONVERSION_ERROR: SI unit conversion failure or measurement column index not found in parsed data
 
-            A file over 100 MB, more than one file, a file in another field than
+            More than one file, a file in another field than
             `file`, more than 10 text fields, a text field over 1 MB or a
             malformed multipart body answers `{ message }` starting with
             `Malformed multipart body: ` instead.
