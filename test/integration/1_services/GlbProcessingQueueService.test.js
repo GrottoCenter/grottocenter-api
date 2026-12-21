@@ -75,7 +75,7 @@ describe('GlbProcessingQueueService', () => {
     it('keeps backfill upserts separate from a pending upload for the same file', async () => {
       const boss = { upsert: sinon.stub().resolves({ inserted: 1 }) };
       await GlbProcessingQueueService.enqueue(42, { boss });
-      await GlbProcessingQueueService.enqueue(42, { boss, priority: -1 });
+      await GlbProcessingQueueService.enqueue(42, { boss, backfill: true });
 
       should(boss.upsert.args.map(([, , options]) => options)).eql([
         { singletonKey: 'file-42', priority: 0 },
@@ -357,9 +357,10 @@ describe('GlbProcessingQueueService', () => {
       should((await run()).skipped).equal(1);
       should((await run({ force: true })).enqueued).equal(1);
       should(boss.upsert.lastCall.args[1].replacePath).equal(file.path);
-      should(boss.upsert.lastCall.args[2].singletonKey).equal(
-        `file-${file.id}-replace`
-      );
+      should(boss.upsert.lastCall.args[2]).eql({
+        singletonKey: `file-${file.id}-replace`,
+        priority: -1,
+      });
       await TFile.updateOne(file.id).set({ isValidated: false });
       should((await run({ force: true })).eligible).equal(0);
     });

@@ -89,7 +89,7 @@ module.exports = {
 
   async enqueue(
     fileId,
-    { boss = sails.enrichmentBoss, priority = 0, replacePath } = {}
+    { boss = sails.enrichmentBoss, backfill = false, replacePath } = {}
   ) {
     if (!boss) {
       sails.log.warn(
@@ -99,13 +99,15 @@ module.exports = {
     }
     // Upsert rewrites both priority and payload. Keep backfills from demoting
     // pending uploads or overwriting the path targeted by a forced replacement.
+    // Two instances can process the same file concurrently and duplicate work,
+    // but the conditional update publishes only one preview.
     let singletonKey = `file-${fileId}`;
     if (replacePath) singletonKey += '-replace';
-    else if (priority < 0) singletonKey += '-backfill';
+    else if (backfill) singletonKey += '-backfill';
     const { inserted } = await boss.upsert(
       QUEUE_NAME,
       replacePath ? { fileId, replacePath } : { fileId },
-      { singletonKey, priority }
+      { singletonKey, priority: backfill ? -1 : 0 }
     );
     return Boolean(inserted);
   },
@@ -191,7 +193,7 @@ module.exports = {
             // eslint-disable-next-line no-await-in-loop
             const added = await module.exports.enqueue(file.id, {
               boss,
-              priority: -1,
+              backfill: true,
               replacePath: force ? file.modelPreviewPath : undefined,
             });
             if (added) stats.enqueued += 1;
