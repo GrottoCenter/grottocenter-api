@@ -171,6 +171,13 @@ describe('CaverService', () => {
     it('should return false when email is empty string', () => {
       should(CaverService.isARealCaver('')).equal(false);
     });
+
+    it('should return false when email is not a string', () => {
+      should(CaverService.isARealCaver({ mail: 'caver@test.com' })).equal(
+        false
+      );
+      should(CaverService.isARealCaver(['caver@test.com'])).equal(false);
+    });
   });
 
   describe('countDistinctUsers()', () => {

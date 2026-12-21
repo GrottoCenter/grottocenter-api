@@ -4,7 +4,9 @@ const NameService = require('./NameService');
 
 module.exports = {
   isARealCaver: (email) =>
-    Boolean(email) && !email.toLowerCase().endsWith('@mail.no'),
+    typeof email === 'string' &&
+    email !== '' &&
+    !email.toLowerCase().endsWith('@mail.no'),
 
   getCaverType: (email) =>
     module.exports.isARealCaver(email) ? 'CAVER' : 'AUTHOR',

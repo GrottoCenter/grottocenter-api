@@ -1,13 +1,15 @@
 const util = require('util');
 const AuthService = require('../../../services/AuthService');
 const LanguageService = require('../../../services/LanguageService');
+const readStringParam = require('../../../utils/readStringParam');
 
 const setTimeoutP = util.promisify(setTimeout);
 
 module.exports = async (req, res) => {
   await setTimeoutP(500); // Basic brute force prevention
 
-  const email = req.param('email');
+  const { value: email, error } = readStringParam(req, 'email');
+  if (error) return res.badRequest(error);
 
   if (!email) {
     return res.badRequest('You must provide an email address.');
