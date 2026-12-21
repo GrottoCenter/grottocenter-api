@@ -198,11 +198,14 @@ module.exports.custom = {
   // Reaching adminLoginFailureThreshold (password) or adminTotpFailureThreshold
   // (TOTP) locks admin login for adminLoginLockoutBase, doubled for each further
   // failure and capped at adminLoginLockoutMax. Attempts made while locked are
-  // refused without being counted. Failures are forgotten once
-  // adminLoginFailureWindow has passed since the last one (or since the end of
-  // the lockout it caused). Unban, a password reset or a successful login
-  // clears the counters.
+  // refused without being counted. Failed passwords are forgotten once
+  // adminLoginFailureWindow has passed since the last failed password (or since
+  // the end of the lockout they caused), failed TOTP codes once
+  // adminTotpFailureWindow has passed since the last failed TOTP code. Unban
+  // or a successful login clears both counters; a password reset clears only
+  // the password counter.
   adminLoginFailureWindow: 900000, // 15 minutes
+  adminTotpFailureWindow: 86400000, // 24 hours
   adminLoginLockoutBase: 900000, // 15 minutes
   adminLoginLockoutMax: 3600000, // 1 hour
 

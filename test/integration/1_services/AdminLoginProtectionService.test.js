@@ -51,6 +51,7 @@ describe('AdminLoginProtectionService - Email Notifications', () => {
       loginFailedAttempts: 0,
       totpFailedAttempts: 0,
       lastFailedLoginAt: null,
+      lastFailedTotpAt: null,
       lastSuspiciousEmailAt: null,
       banned: false,
     });
@@ -65,6 +66,7 @@ describe('AdminLoginProtectionService - Email Notifications', () => {
       loginFailedAttempts: 0,
       totpFailedAttempts: 0,
       lastFailedLoginAt: null,
+      lastFailedTotpAt: null,
       lastSuspiciousEmailAt: null,
     });
     if (sendEmailStub) {
@@ -230,6 +232,7 @@ describe('AdminLoginProtectionService - Lockout', () => {
       loginFailedAttempts: 0,
       totpFailedAttempts: 0,
       lastFailedLoginAt: null,
+      lastFailedTotpAt: null,
       lastSuspiciousEmailAt: null,
       banned: false,
     });
@@ -244,6 +247,7 @@ describe('AdminLoginProtectionService - Lockout', () => {
       loginFailedAttempts: 0,
       totpFailedAttempts: 0,
       lastFailedLoginAt: null,
+      lastFailedTotpAt: null,
       lastSuspiciousEmailAt: null,
     });
   });
@@ -276,6 +280,7 @@ describe('AdminLoginProtectionService - Lockout', () => {
           loginFailedAttempts: 0,
           totpFailedAttempts: 0,
           lastFailedLoginAt: null,
+          lastFailedTotpAt: null,
           ...fields,
         },
         now
@@ -295,6 +300,7 @@ describe('AdminLoginProtectionService - Lockout', () => {
           loginFailedAttempts: 4,
           totpFailedAttempts: 4,
           lastFailedLoginAt: minutesAgo(0),
+          lastFailedTotpAt: minutesAgo(0),
         }).locked
       ).be.false();
     });
@@ -307,8 +313,55 @@ describe('AdminLoginProtectionService - Lockout', () => {
 
     it('should lock once the TOTP threshold is reached', () => {
       should(
-        lockoutAt({ totpFailedAttempts: 6, lastFailedLoginAt: minutesAgo(5) })
+        lockoutAt({ totpFailedAttempts: 6, lastFailedTotpAt: minutesAgo(5) })
       ).deepEqual({ locked: true, retryAfterSeconds: 25 * 60 });
+    });
+
+    it('should measure the TOTP lockout from the TOTP timestamp only', () => {
+      // A recent failed password does not restart a TOTP lockout that is over
+      should(
+        lockoutAt({
+          loginFailedAttempts: 1,
+          lastFailedLoginAt: minutesAgo(0),
+          totpFailedAttempts: 5,
+          lastFailedTotpAt: minutesAgo(120),
+        }).locked
+      ).be.false();
+      // A TOTP count without its own timestamp is not in effect
+      should(
+        lockoutAt({ totpFailedAttempts: 5, lastFailedLoginAt: minutesAgo(5) })
+          .locked
+      ).be.false();
+    });
+
+    it('should measure the password lockout from the password timestamp only', () => {
+      should(
+        lockoutAt({
+          loginFailedAttempts: 5,
+          lastFailedLoginAt: minutesAgo(20),
+          totpFailedAttempts: 1,
+          lastFailedTotpAt: minutesAgo(0),
+        }).locked
+      ).be.false();
+      should(
+        lockoutAt({
+          loginFailedAttempts: 5,
+          lastFailedLoginAt: minutesAgo(5),
+          totpFailedAttempts: 1,
+          lastFailedTotpAt: minutesAgo(0),
+        })
+      ).deepEqual({ locked: true, retryAfterSeconds: 10 * 60 });
+    });
+
+    it('should use the longer of the password and TOTP lockouts', () => {
+      should(
+        lockoutAt({
+          loginFailedAttempts: 5,
+          lastFailedLoginAt: minutesAgo(5),
+          totpFailedAttempts: 6,
+          lastFailedTotpAt: minutesAgo(10),
+        })
+      ).deepEqual({ locked: true, retryAfterSeconds: 20 * 60 });
     });
 
     it('should unlock when the lockout has elapsed', () => {
@@ -339,11 +392,12 @@ describe('AdminLoginProtectionService - Lockout', () => {
       should(caver.loginFailedAttempts).equal(11);
     });
 
-    it('should restart from one when the previous failures have expired', async () => {
+    it('should restart the password count from one when its failures have expired, keeping recent TOTP failures', async () => {
       await TCaver.updateOne({ id: adminCaver.id }).set({
         loginFailedAttempts: 4,
         totpFailedAttempts: 3,
         lastFailedLoginAt: new Date(Date.now() - 16 * MINUTE_MS),
+        lastFailedTotpAt: new Date(Date.now() - 16 * MINUTE_MS),
       });
       adminCaver = await TCaver.findOne({ id: adminCaver.id });
 
@@ -355,7 +409,70 @@ describe('AdminLoginProtectionService - Lockout', () => {
 
       should(result).deepEqual({ locked: false, retryAfterSeconds: 0 });
       should(caver.loginFailedAttempts).equal(1);
-      should(caver.totpFailedAttempts).equal(0);
+      should(caver.totpFailedAttempts).equal(3);
+    });
+
+    it('should not restart an expired TOTP lockout on a wrong password', async () => {
+      const ip = '10.0.0.1';
+      for (let i = 0; i < 5; i += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        await AdminLoginProtectionService.recordFailedTotp(adminCaver, ip);
+      }
+      // Move the TOTP lockout two hours into the past: over, but the five
+      // failures stay within the 24-hour TOTP window
+      await TCaver.getDatastore().sendNativeQuery(
+        `UPDATE t_caver
+         SET last_failed_totp_at = last_failed_totp_at - interval '2 hours'
+         WHERE id = $1`,
+        [adminCaver.id]
+      );
+
+      const result = await AdminLoginProtectionService.recordFailedLogin(
+        adminCaver,
+        ip
+      );
+      const caver = await TCaver.findOne({ id: adminCaver.id });
+
+      should(result).deepEqual({ locked: false, retryAfterSeconds: 0 });
+      should(caver.loginFailedAttempts).equal(1);
+      should(caver.totpFailedAttempts).equal(5);
+      should(caver.lastFailedLoginAt).not.be.null();
+      should(Date.now() - new Date(caver.lastFailedTotpAt).getTime()).be.above(
+        2 * 60 * MINUTE_MS - 60 * 1000
+      );
+      should(AdminLoginProtectionService.getLockout(caver).locked).be.false();
+    });
+
+    it('should count every one of concurrent failures made from the same stale record', async () => {
+      const stale = { ...adminCaver };
+
+      const results = await Promise.all(
+        [1, 2, 3, 4, 5].map(() =>
+          AdminLoginProtectionService.recordFailedLogin(stale, '10.0.0.1')
+        )
+      );
+      const caver = await TCaver.findOne({ id: adminCaver.id });
+
+      should(caver.loginFailedAttempts).equal(5);
+      should(results.filter((r) => r.locked)).have.length(1);
+    });
+
+    it('should neither count nor lower the counter when the account is already locked', async () => {
+      const stale = { ...adminCaver, loginFailedAttempts: 0 };
+      await TCaver.updateOne({ id: adminCaver.id }).set({
+        loginFailedAttempts: 5,
+        lastFailedLoginAt: new Date(),
+      });
+
+      const result = await AdminLoginProtectionService.recordFailedLogin(
+        stale,
+        '10.0.0.1'
+      );
+      const caver = await TCaver.findOne({ id: adminCaver.id });
+
+      should(result.locked).be.true();
+      should(caver.loginFailedAttempts).equal(5);
+      should(sails.helpers.sendEmail.with.called).be.false();
     });
   });
 
@@ -363,13 +480,16 @@ describe('AdminLoginProtectionService - Lockout', () => {
     it('should lock at the TOTP threshold without setting banned, keeping the password counter', async () => {
       await TCaver.updateOne({ id: adminCaver.id }).set({
         loginFailedAttempts: 2,
-        totpFailedAttempts: 4,
         lastFailedLoginAt: new Date(),
+        totpFailedAttempts: 4,
+        lastFailedTotpAt: new Date(),
       });
       adminCaver = await TCaver.findOne({ id: adminCaver.id });
 
-      const result =
-        await AdminLoginProtectionService.recordFailedTotp(adminCaver);
+      const result = await AdminLoginProtectionService.recordFailedTotp(
+        adminCaver,
+        '10.0.0.2'
+      );
       const caver = await TCaver.findOne({ id: adminCaver.id });
 
       should(result.locked).be.true();
@@ -377,6 +497,97 @@ describe('AdminLoginProtectionService - Lockout', () => {
       should(caver.banned).be.false();
       should(caver.totpFailedAttempts).equal(5);
       should(caver.loginFailedAttempts).equal(2);
+    });
+
+    it('should move only the TOTP timestamp, so a password lockout that is over stays over', async () => {
+      const lastFailedLoginAt = new Date(Date.now() - 20 * MINUTE_MS);
+      await TCaver.updateOne({ id: adminCaver.id }).set({
+        loginFailedAttempts: 5,
+        lastFailedLoginAt,
+      });
+
+      const result = await AdminLoginProtectionService.recordFailedTotp(
+        adminCaver,
+        '10.0.0.2'
+      );
+      const caver = await TCaver.findOne({ id: adminCaver.id });
+
+      should(result).deepEqual({ locked: false, retryAfterSeconds: 0 });
+      should(caver.totpFailedAttempts).equal(1);
+      should(caver.loginFailedAttempts).equal(5);
+      should(new Date(caver.lastFailedLoginAt).getTime()).equal(
+        lastFailedLoginAt.getTime()
+      );
+      should(caver.lastFailedTotpAt).not.be.null();
+    });
+
+    it('should send the suspicious-activity email when a TOTP failure starts a lockout', async () => {
+      await TCaver.updateOne({ id: adminCaver.id }).set({
+        totpFailedAttempts: 4,
+        lastFailedTotpAt: new Date(),
+        lastSuspiciousEmailAt: new Date(),
+      });
+
+      await AdminLoginProtectionService.recordFailedTotp(
+        adminCaver,
+        '10.0.0.2'
+      );
+      await tick();
+
+      should(sails.helpers.sendEmail.with.calledOnce).be.true();
+      const { viewName, viewValues } =
+        sails.helpers.sendEmail.with.firstCall.args[0];
+      should(viewName).equal('suspiciousLogin');
+      should(viewValues.failedAttempts).equal(5);
+      should(viewValues.sourceIp).equal('10.0.0.2');
+    });
+
+    it('should not send an email for a TOTP failure below the threshold', async () => {
+      await TCaver.updateOne({ id: adminCaver.id }).set({
+        totpFailedAttempts: 3,
+        lastFailedTotpAt: new Date(),
+      });
+
+      const result = await AdminLoginProtectionService.recordFailedTotp(
+        adminCaver,
+        '10.0.0.2'
+      );
+      await tick();
+
+      should(result.locked).be.false();
+      should(sails.helpers.sendEmail.with.called).be.false();
+    });
+
+    it('should keep TOTP failures for 24 hours, so paced failures still lock', async () => {
+      await TCaver.updateOne({ id: adminCaver.id }).set({
+        totpFailedAttempts: 4,
+        lastFailedTotpAt: new Date(Date.now() - 23 * 60 * MINUTE_MS),
+      });
+
+      const result = await AdminLoginProtectionService.recordFailedTotp(
+        adminCaver,
+        '10.0.0.2'
+      );
+      const caver = await TCaver.findOne({ id: adminCaver.id });
+
+      should(result.locked).be.true();
+      should(caver.totpFailedAttempts).equal(5);
+    });
+
+    it('should forget TOTP failures 24 hours after the last one', async () => {
+      await TCaver.updateOne({ id: adminCaver.id }).set({
+        totpFailedAttempts: 4,
+        lastFailedTotpAt: new Date(Date.now() - 24 * 60 * MINUTE_MS - 1000),
+      });
+
+      const result = await AdminLoginProtectionService.recordFailedTotp(
+        adminCaver,
+        '10.0.0.2'
+      );
+      const caver = await TCaver.findOne({ id: adminCaver.id });
+
+      should(result.locked).be.false();
+      should(caver.totpFailedAttempts).equal(1);
     });
   });
 });

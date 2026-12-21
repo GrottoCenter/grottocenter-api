@@ -61,6 +61,7 @@ describe('Auth features', () => {
         lastUsedTotp: null,
         lastUsedTotpAt: null,
         lastFailedLoginAt: null,
+        lastFailedTotpAt: null,
       });
 
     beforeEach(resetAdmin);
@@ -282,9 +283,9 @@ describe('Auth features', () => {
       should(caver.totpFailedAttempts).equal(0);
     });
 
-    it('should clear the lockout after a password reset', async () => {
-      await failLogins(5, (i) => (i < 4 ? 401 : 429));
+    const NEW_PASSWORD = 'New_password1!';
 
+    const resetPassword = async () => {
       const caver = await TCaver.findOne({ id: ADMIN_ID });
       const resetToken = TokenService.issue(
         { userId: caver.id },
@@ -292,7 +293,6 @@ describe('Auth features', () => {
         'Reset password',
         TokenService.getResetPasswordTokenSalt(caver)
       );
-      const newPassword = 'New_password1!';
       // Keep the shared admin token valid for the other tests
       const revokeStub = sinon
         .stub(sails.services.blacklistservice, 'revoke')
@@ -300,19 +300,84 @@ describe('Auth features', () => {
 
       await supertest(sails.hooks.http.app)
         .patch('/api/v1/account/password')
-        .send({ password: newPassword, token: resetToken })
+        .send({ password: NEW_PASSWORD, token: resetToken })
         .set('Content-Type', 'application/json')
         .set('Accept', 'application/json')
         .expect(204);
 
       should(revokeStub.calledOnce).be.true();
+    };
+
+    it('should clear a lockout caused by failed passwords after a password reset', async () => {
+      await failLogins(5, (i) => (i < 4 ? 401 : 429));
+
+      await resetPassword();
+
       const updated = await TCaver.findOne({ id: ADMIN_ID });
       should(updated.loginFailedAttempts).equal(0);
-      should(updated.totpFailedAttempts).equal(0);
 
-      const res = await login({ email: ADMIN_EMAIL, password: newPassword });
+      const res = await login({ email: ADMIN_EMAIL, password: NEW_PASSWORD });
       should(res.status).equal(401);
       should(res.body).have.property('status', 'MfaEnrollmentRequired');
+    });
+
+    it('should keep a lockout caused by failed TOTP codes after a password reset', async () => {
+      await TCaver.updateOne({ id: ADMIN_ID }).set({
+        mfaEnabled: true,
+        totpSecret: MfaService.encryptSecret(DEV_SECRET),
+      });
+      for (let i = 0; i < 5; i += 1) {
+        await login({
+          email: ADMIN_EMAIL,
+          password: ADMIN_PASSWORD,
+          totpCode: '000000',
+        });
+      }
+
+      await resetPassword();
+
+      const updated = await TCaver.findOne({ id: ADMIN_ID });
+      should(updated.totpFailedAttempts).equal(5);
+
+      const res = await login({
+        email: ADMIN_EMAIL,
+        password: NEW_PASSWORD,
+        totpCode: await generateCode(),
+      });
+      shouldBeLockedOut(res);
+    });
+
+    it('should refuse the login when a lockout started while the password was being checked', async () => {
+      await TCaver.updateOne({ id: ADMIN_ID }).set({
+        mfaEnabled: true,
+        totpSecret: MfaService.encryptSecret(DEV_SECRET),
+      });
+      // Required here, after Sails has lifted: the controller's copy
+      // eslint-disable-next-line global-require
+      const authService = require('../../../../api/services/AuthService');
+      const { authenticate } = authService;
+      // Another request starts a lockout during this one's password check
+      const authenticateStub = sinon
+        .stub(authService, 'authenticate')
+        .callsFake(async (...args) => {
+          await TCaver.updateOne({ id: ADMIN_ID }).set({
+            loginFailedAttempts: 5,
+            lastFailedLoginAt: new Date(),
+          });
+          return authenticate(...args);
+        });
+
+      const res = await login({
+        email: ADMIN_EMAIL,
+        password: ADMIN_PASSWORD,
+        totpCode: await generateCode(),
+      });
+
+      should(authenticateStub.callCount).equal(1);
+      shouldBeLockedOut(res);
+      const caver = await TCaver.findOne({ id: ADMIN_ID });
+      should(caver.loginFailedAttempts).equal(5);
+      should(caver.lastUsedTotp).be.null();
     });
   });
 });

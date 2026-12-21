@@ -69,6 +69,7 @@ describe('TCaverModel', () => {
       'totpFailedAttempts',
       'loginFailedAttempts',
       'lastFailedLoginAt',
+      'lastFailedTotpAt',
       'lastSuspiciousEmailAt',
     ];
 

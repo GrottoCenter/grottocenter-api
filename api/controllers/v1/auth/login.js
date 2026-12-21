@@ -139,6 +139,11 @@ module.exports = async (req, res) => {
       });
     }
 
+    // Check the lockout again on the fresh record: another request may have
+    // started one while this one was verifying the password.
+    const currentLockout = AdminLoginProtectionService.getLockout(caver);
+    if (currentLockout.locked) return lockedOut(res, currentLockout);
+
     if (!caver.mfaEnabled) {
       // Admin without MFA enrolled → reset counters and issue restricted enrollment token
       await AdminLoginProtectionService.resetCounters(caver.id);
@@ -170,7 +175,10 @@ module.exports = async (req, res) => {
 
     // Check replay
     if (MfaService.isReplay(totpCode, caver)) {
-      const lockout = await AdminLoginProtectionService.recordFailedTotp(caver);
+      const lockout = await AdminLoginProtectionService.recordFailedTotp(
+        caver,
+        normalizeClientIp(req.ip)
+      );
       if (lockout.locked) return lockedOut(res, lockout);
       return res.unauthorized({
         status: 'TotpAlreadyUsed',
@@ -189,7 +197,10 @@ module.exports = async (req, res) => {
     const isValid = await MfaService.verifyCode(totpCode, secret);
 
     if (!isValid) {
-      const lockout = await AdminLoginProtectionService.recordFailedTotp(caver);
+      const lockout = await AdminLoginProtectionService.recordFailedTotp(
+        caver,
+        normalizeClientIp(req.ip)
+      );
       if (lockout.locked) return lockedOut(res, lockout);
       return res.unauthorized({
         status: 'InvalidTotpCode',

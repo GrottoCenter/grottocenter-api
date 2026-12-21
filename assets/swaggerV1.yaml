@@ -6369,7 +6369,7 @@ paths:
       security:
         - {}
         - bearerAuth: []
-      description: Update the user password by using a reset password token issued by the /forgotPassword route. A reset also clears the failed login and TOTP counters, which lifts a temporary administrator login lockout.
+      description: Update the user password by using a reset password token issued by the /forgotPassword route. A reset also clears the failed password counter, which lifts a temporary administrator login lockout caused by failed passwords. The failed TOTP counter is kept, so a lockout caused by failed TOTP codes stays in effect.
       parameters:
         - name: password
           in: query
@@ -6689,7 +6689,7 @@ paths:
                   - $ref: '#/components/schemas/Auth-totp-already-used'
         '429':
           description: |
-            Login is temporarily locked for this administrator account after too many failed password or TOTP attempts (status `TooManyAttempts`). The credentials sent are not checked while the account is locked, so the response is the same whether they are right or not. The lockout starts at 5 failed password attempts or 5 failed TOTP codes, lasts 15 minutes, doubles for each further failure after it ends (up to 1 hour), and is lifted early by a password reset or when an administrator unbans the account. Failures are forgotten 15 minutes after the last one (or after the end of the lockout it caused). Attempts made while locked are not counted.
+            Login is temporarily locked for this administrator account after too many failed password or TOTP attempts (status `TooManyAttempts`). The credentials sent are not checked while the account is locked, so the response is the same whether they are right or not. The lockout starts at 5 failed password attempts or 5 failed TOTP codes, lasts 15 minutes, doubles for each further failure after it ends (up to 1 hour), and is lifted early when an administrator unbans the account. A password reset lifts only a lockout caused by failed passwords. Failed passwords are forgotten 15 minutes after the last failed password, failed TOTP codes 24 hours after the last failed TOTP code (both counted from the end of the lockout they caused), so a failure of one kind never extends or restarts a lockout caused by the other. Attempts made while locked are not counted.
 
             The per-IP rate limit on authentication endpoints can also answer `429`, with a plain-text body.
           headers:
