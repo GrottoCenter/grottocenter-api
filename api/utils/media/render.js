@@ -1,4 +1,5 @@
 const { spawn } = require('node:child_process');
+const { once } = require('node:events');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
@@ -56,10 +57,12 @@ async function run(command, args, cwd, signal, stdio = ['ignore', 'ignore']) {
       UV_THREADPOOL_SIZE: '2',
     },
   });
+  // once also rejects on 'error'. EMFILE/ENFILE can leave stderr unset.
+  const closed = once(child, 'close');
   // Drain the pipe even after reaching the cap so a noisy decoder cannot block.
   const stderr = Buffer.alloc(MAX_STDERR_BYTES);
   let length = 0;
-  child.stderr.on('data', (chunk) => {
+  child.stderr?.on('data', (chunk) => {
     length += chunk.copy(stderr, length);
   });
   const stop = () => child.kill('SIGKILL');
@@ -84,10 +87,7 @@ async function run(command, args, cwd, signal, stdio = ['ignore', 'ignore']) {
     }, 100);
   }
   try {
-    const [code, killedBy] = await new Promise((resolve, reject) => {
-      child.once('error', reject);
-      child.once('close', (...result) => resolve(result));
-    });
+    const [code, killedBy] = await closed;
     signal.throwIfAborted();
     if (exceeded) throw new InvalidMediaError('Renderer exceeded memory limit');
     if (code !== 0) {

@@ -1,7 +1,11 @@
+const assert = require('node:assert/strict');
+const childProcess = require('node:child_process');
+const { EventEmitter } = require('node:events');
 const path = require('node:path');
 const fs = require('node:fs/promises');
 const { existsSync } = require('node:fs');
 const should = require('should');
+const sinon = require('sinon');
 const sharp = require('sharp');
 const media = require('../../../api/utils/media/render');
 
@@ -13,6 +17,78 @@ const processFixture = (name, mime = 'application/pdf') =>
   });
 
 describe('Media thumbnail renderers', () => {
+  describe('renderer launch failures', () => {
+    // Both spawn and FFMPEG_PATH are captured when the module loads.
+    const loadRenderer = () => {
+      const id = require.resolve('../../../api/utils/media/render');
+      const cached = require.cache[id];
+      delete require.cache[id];
+      try {
+        // eslint-disable-next-line global-require
+        return require('../../../api/utils/media/render');
+      } finally {
+        if (cached) require.cache[id] = cached;
+        else delete require.cache[id];
+      }
+    };
+
+    afterEach(() => sinon.restore());
+
+    it('propagates EMFILE when spawn fails before creating stderr', async () => {
+      const error = Object.assign(new Error('spawn EMFILE'), {
+        code: 'EMFILE',
+      });
+      sinon.stub(childProcess, 'spawn').callsFake(() => {
+        const child = new EventEmitter();
+        process.nextTick(() => child.emit('error', error));
+        return child;
+      });
+      const renderer = loadRenderer();
+      await assert.rejects(
+        renderer.render(__dirname, 'application/pdf'),
+        (err) => err === error
+      );
+    });
+
+    it('treats a missing FFmpeg as a host failure at startup and during rendering', async () => {
+      await media.withTemporaryDirectory(async (dir) => {
+        const missing = path.join(dir, 'missing-ffmpeg');
+        sinon.replace(process, 'env', {
+          ...process.env,
+          FFMPEG_PATH: missing,
+          PDF_THUMBNAILS_ENABLED: 'false',
+          VIDEO_THUMBNAILS_ENABLED: 'true',
+        });
+        const renderer = loadRenderer();
+        const isMissing = (error) =>
+          !(error instanceof renderer.InvalidMediaError) &&
+          error.message.includes(missing);
+        await assert.rejects(renderer.checkRenderers(), isMissing);
+        await fs.copyFile(fixture('short.mp4'), path.join(dir, 'source'));
+        await assert.rejects(renderer.render(dir, 'video/mp4'), isMissing);
+      });
+    });
+
+    it('propagates a video decoder killed by a signal for retry', async () => {
+      sinon.stub(childProcess, 'spawn').callsFake(() => {
+        const child = new EventEmitter();
+        child.stderr = new EventEmitter();
+        process.nextTick(() => child.emit('close', null, 'SIGKILL'));
+        return child;
+      });
+      const renderer = loadRenderer();
+      await media.withTemporaryDirectory(async (dir) => {
+        await fs.copyFile(fixture('short.mp4'), path.join(dir, 'source'));
+        await assert.rejects(
+          renderer.render(dir, 'video/mp4'),
+          (error) =>
+            !(error instanceof renderer.InvalidMediaError) &&
+            error.message.includes('SIGKILL')
+        );
+      });
+    });
+  });
+
   it('only renders the first page of a multipage survey at all three widths', async () => {
     const result = await processFixture('multi.pdf');
     const variants = await Promise.all(
