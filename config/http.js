@@ -9,10 +9,11 @@
  * http://sailsjs.org/#/documentation/reference/sails.config/sails.config.http.html
  */
 const { v7: uuidv7, validate: isUuid, version: uuidVersion } = require('uuid');
-const multer = require('multer');
+const { createRequire } = require('module');
 const responseTime = require('response-time');
 const path = require('path');
 const fs = require('fs');
+const util = require('util');
 const rateLimiter = require('./rateLimit/rateLimiter');
 const { EXPOSED_RESPONSE_HEADERS_VALUE } = require('./constants/cors');
 const { version: packageVersion } = require('../package.json');
@@ -25,7 +26,6 @@ const sanitize = require('../api/utils/sanitize');
 const isPersonalMarkerRequest = require('../api/utils/isPersonalMarkerRequest');
 const accessLogEntry = require('../api/utils/accessLogEntry');
 const { toScrubSafeJson } = require('../api/utils/redactLogArgs');
-const isMultipartClientError = require('../api/utils/isMultipartClientError');
 const normalizeRoutePath = require('../api/utils/normalizeRoutePath');
 const { isAuthPath, isLoginPath } = require('../api/utils/authPaths');
 
@@ -34,6 +34,10 @@ const { isAuthPath, isLoginPath } = require('../api/utils/authPaths');
 // so it cannot be bypassed via chunked transfer encoding or a spoofed
 // Content-Length header.
 const AUTH_BODY_LIMIT = 1024;
+
+// Sails' default body parser, resolved from Sails (it is not a direct
+// dependency) so the version stays the one Sails ships with.
+const skipper = createRequire(require.resolve('sails'))('skipper');
 
 // The bibliographic search is public and its cost grows with the size of the
 // query tree (#2058). Real queries are a few hundred bytes (the Z39.50 server
@@ -96,7 +100,6 @@ module.exports.http = {
       'deleteRateLimit',
       'authRateLimit',
       'requestLogger',
-      'fileMiddleware',
       'searchContentLengthLimit',
       'bodyParser',
       'authBodyLimit',
@@ -361,53 +364,31 @@ module.exports.http = {
       });
     },
 
-    /** *************************************************************************
-     *                                                                          *
-     * The body parser that will handle incoming multipart HTTP requests.       *
-     *                                                                          *
-     * https://sailsjs.com/config/http#?customizing-the-body-parser             *
-     *                                                                          *
-     ************************************************************************** */
-
-    // bodyParser: (function _configureBodyParser(){
-    //   var skipper = require('skipper');
-    //   var middlewareFn = skipper({ strict: true });
-    //   return middlewareFn;
-    // })(),
-
-    // eslint-disable-next-line func-names
-    fileMiddleware: (function () {
-      const inMemoryStorage = multer.memoryStorage();
-      // File size is 100 Mo (Mb)
-      //
-      // defParamCharset: 'utf8' fixes mojibake for non-ASCII filenames.
-      // It only affects the legacy `filename=` parameter in Content-Disposition
-      // headers (RFC 2047). Modern browsers using RFC 5987 `filename*=UTF-8''…`
-      // are already decoded correctly by busboy regardless of this setting.
-      const upload = multer({
-        storage: inMemoryStorage,
-        limits: { fileSize: 100 * 1024 * 1024 },
-        defParamCharset: 'utf8',
+    // Sails' body parser (skipper), except for multipart bodies: only the
+    // actions that accept files read one, in the parseMultipart policy, within
+    // the limits of config/multipartUploads.js and once the caller is
+    // authenticated. Elsewhere the body is left unread and `req.body` is empty.
+    bodyParser: (() => {
+      const parseBody = skipper({
+        // Same answer as Sails' default body parser
+        onBodyParserError(err, req, res) {
+          const message = `Unable to parse HTTP body- error occurred :: ${util.inspect(
+            err && err.stack ? err.stack : err,
+            false,
+            null
+          )}`;
+          sails.log.error(message);
+          if (process.env.NODE_ENV === 'production') {
+            return res.status(400).send();
+          }
+          return res.status(400).send(message);
+        },
       });
-      const parseFiles = upload.fields([
-        { name: 'files' },
-        { name: 'file', maxCount: 1 },
-      ]);
-      // A malformed or truncated multipart body is the client's fault. Left
-      // to next(err), it reaches Sails' catch-all as a bare 500 (#1809).
-      // res.badRequest is not attached yet: Sails adds it in the router.
-      return (req, res, next) =>
-        parseFiles(req, res, (err) => {
-          if (!err) return next();
-          // The client disconnected mid-upload (#1808): there is no one left
-          // to answer, and responseTimeLogger already logs it as a 499.
-          if (req.socket.destroyed) return undefined;
-          if (!isMultipartClientError(err)) return next(err);
-          sails.log.warn('Rejected multipart body:', err.message);
-          return res.status(400).json({
-            message: `Malformed multipart body: ${err.message}`,
-          });
-        });
+      return (req, res, next) => {
+        if (!req.is('multipart')) return parseBody(req, res, next);
+        req.body = {};
+        return next();
+      };
     })(),
 
     // Logs each request to the console.
