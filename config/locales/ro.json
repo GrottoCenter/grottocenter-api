@@ -21,7 +21,6 @@
 	"Failures": "Eșecuri",
 	"history": "istorie",
 	"If you did not make these login attempts, please change your password immediately and contact an administrator at %s.": "Dacă nu ați efectuat aceste încercări de autentificare, vă rugăm să vă schimbați parola imediat și să contactați un administrator la %s.",
-	"If you did not make these login attempts, your credentials may be compromised. Please contact an administrator immediately at %s.": "Dacă nu ați efectuat aceste încercări de autentificare, credențialele dvs. ar putea fi compromise. Vă rugăm să contactați imediat un administrator la %s.",
 	"If you did not make this change, please contact an administrator immediately at %s.": "Dacă nu ați efectuat această modificare, vă rugăm să contactați imediat un administrator la %s.",
 	"If you didn't create an account, you can ignore this email.": "Dacă nu ați creat un cont, puteți ignora acest email.",
 	"If you didn't make this request, you can ignore this email.": "Dacă nu ați făcut această cerere, puteți ignora acest email.",
@@ -64,7 +63,5 @@
 	"You are receiving this email because of your subscription to the country %s.": "Primești acest email din cauza abonamentului tău la țara %s.",
 	"You are receiving this email because of your subscription to the massif %s.": "Primești acest email din cauza abonamentului tău la masivul %s.",
 	"You are receiving this email because you are the author of this document.": "Primiți acest email deoarece sunteți autorul acestui document.",
-	"Your account is now locked and cannot be used to log in. Another administrator must manually unban your account before access can be restored.": "Contul dvs. este acum blocat și nu poate fi utilizat pentru autentificare. Un alt administrator trebuie să deblocheze manual contul dvs. înainte ca accesul să poată fi restabilit.",
-	"Your CSV entrance import has finished processing.": "Importul CSV al intrărilor s-a finalizat.",
-	"Your Grottocenter administrator account has been banned due to too many consecutive failed login attempts.": "Contul dvs. de administrator Grottocenter a fost blocat din cauza prea multor încercări consecutive de autentificare eșuate."
+	"Your CSV entrance import has finished processing.": "Importul CSV al intrărilor s-a finalizat."
 }

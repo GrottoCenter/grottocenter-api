@@ -194,6 +194,18 @@ module.exports.custom = {
   // --- Cooldowns (milliseconds) ---
   suspiciousActivityEmailCooldown: 900000, // 15 minutes in milliseconds
 
+  // --- Admin login lockout (milliseconds) ---
+  // Reaching adminLoginFailureThreshold (password) or adminTotpFailureThreshold
+  // (TOTP) locks admin login for adminLoginLockoutBase, doubled for each further
+  // failure and capped at adminLoginLockoutMax. Attempts made while locked are
+  // refused without being counted. Failures are forgotten once
+  // adminLoginFailureWindow has passed since the last one (or since the end of
+  // the lockout it caused). Unban, a password reset or a successful login
+  // clears the counters.
+  adminLoginFailureWindow: 900000, // 15 minutes
+  adminLoginLockoutBase: 900000, // 15 minutes
+  adminLoginLockoutMax: 3600000, // 1 hour
+
   /** *************************************************************************
    *                                                                          *
    * Heartbeat monitors of the scheduled jobs (docs/agents/scheduled-jobs.md).*

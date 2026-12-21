@@ -59,7 +59,14 @@ describe('AdminLoginProtectionService - Email Notifications', () => {
     adminCaver = await TCaver.findOne({ id: adminCaver.id });
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    // Leave admin 1 unlocked: other tests log in as admin 1 to get a token
+    await TCaver.updateOne({ id: adminCaver.id }).set({
+      loginFailedAttempts: 0,
+      totpFailedAttempts: 0,
+      lastFailedLoginAt: null,
+      lastSuspiciousEmailAt: null,
+    });
     if (sendEmailStub) {
       sendEmailStub.restore();
       sendEmailStub = null;
@@ -111,7 +118,7 @@ describe('AdminLoginProtectionService - Email Notifications', () => {
 
       should(sails.helpers.sendEmail.with.calledOnce).be.true();
 
-      // Reset counter to simulate continued failures (but not ban)
+      // Reset counter to simulate continued failures (but no lockout)
       await TCaver.updateOne({ id: adminCaver.id }).set({
         loginFailedAttempts: 2,
       });
@@ -151,24 +158,27 @@ describe('AdminLoginProtectionService - Email Notifications', () => {
     });
   });
 
-  describe('Ban email', () => {
-    it('should send a distinct ban email (accountBanned) when account is banned', async () => {
+  describe('Lockout email', () => {
+    it('should send the suspicious-activity email when a lockout starts, even within the cooldown', async () => {
       sendEmailStub = sinon.stub(sails.helpers, 'sendEmail').value({
         with: sinon.stub().resolves(),
       });
 
       const ip = '10.20.30.40';
 
-      // Trigger 5 failures to reach ban threshold
-      await simulateFailures(adminCaver, ip, 5);
+      // 3rd failure sends the first email, 5th starts the lockout
+      const { result, caver } = await simulateFailures(adminCaver, ip, 5);
       await tick();
 
-      // Should have sent suspicious email at 3 failures AND ban email at 5
+      should(result.locked).be.true();
+      should(caver.banned).be.false();
       const calls = sails.helpers.sendEmail.with.getCalls();
-      const banCall = calls.find((c) => c.args[0].viewName === 'accountBanned');
-      should.exist(banCall, 'Expected an accountBanned email to be sent');
-      should(banCall.args[0].viewName).equal('accountBanned');
-      should(banCall.args[0].viewValues.sourceIp).equal('10.20.30.40');
+      should(calls.map((c) => c.args[0].viewName)).deepEqual([
+        'suspiciousLogin',
+        'suspiciousLogin',
+      ]);
+      should(calls[1].args[0].viewValues.failedAttempts).equal(5);
+      should(calls[1].args[0].viewValues.sourceIp).equal('10.20.30.40');
     });
   });
 
@@ -182,7 +192,7 @@ describe('AdminLoginProtectionService - Email Notifications', () => {
 
       // Trigger 3 failures — email will fail but recordFailedLogin resolves
       const { result } = await simulateFailures(adminCaver, ip, 3);
-      should(result).have.property('banned');
+      should(result).have.property('locked', false);
 
       await tick();
 
@@ -195,6 +205,178 @@ describe('AdminLoginProtectionService - Email Notifications', () => {
         errorCall,
         'Expected error log containing "SES delivery failure"'
       );
+    });
+  });
+});
+
+describe('AdminLoginProtectionService - Lockout', () => {
+  const MINUTE_MS = 60 * 1000;
+  const now = new Date('2026-06-01T12:00:00Z');
+  const minutesAgo = (minutes) => new Date(now.getTime() - minutes * MINUTE_MS);
+  let adminCaver;
+  let logWarnStub;
+  let sendEmailStub;
+
+  before(async () => {
+    adminCaver = await TCaver.findOne({ id: 1 });
+  });
+
+  beforeEach(async () => {
+    logWarnStub = sinon.stub(sails.log, 'warn');
+    sendEmailStub = sinon.stub(sails.helpers, 'sendEmail').value({
+      with: sinon.stub().resolves(),
+    });
+    await TCaver.updateOne({ id: adminCaver.id }).set({
+      loginFailedAttempts: 0,
+      totpFailedAttempts: 0,
+      lastFailedLoginAt: null,
+      lastSuspiciousEmailAt: null,
+      banned: false,
+    });
+    adminCaver = await TCaver.findOne({ id: adminCaver.id });
+  });
+
+  afterEach(async () => {
+    logWarnStub.restore();
+    sendEmailStub.restore();
+    // Leave admin 1 unlocked: other tests log in as admin 1 to get a token
+    await TCaver.updateOne({ id: adminCaver.id }).set({
+      loginFailedAttempts: 0,
+      totpFailedAttempts: 0,
+      lastFailedLoginAt: null,
+      lastSuspiciousEmailAt: null,
+    });
+  });
+
+  describe('lockoutDurationMs()', () => {
+    const settings = {
+      lockoutBaseMs: 15 * MINUTE_MS,
+      lockoutMaxMs: 60 * MINUTE_MS,
+    };
+
+    it('should not lock below the threshold', () => {
+      should(
+        AdminLoginProtectionService.lockoutDurationMs(4, 5, settings)
+      ).equal(0);
+    });
+
+    it('should double the lockout per failure past the threshold, up to the cap', () => {
+      should(
+        [5, 6, 7, 8, 50].map((count) =>
+          AdminLoginProtectionService.lockoutDurationMs(count, 5, settings)
+        )
+      ).deepEqual([15, 30, 60, 60, 60].map((m) => m * MINUTE_MS));
+    });
+  });
+
+  describe('getLockout()', () => {
+    const lockoutAt = (fields) =>
+      AdminLoginProtectionService.getLockout(
+        {
+          loginFailedAttempts: 0,
+          totpFailedAttempts: 0,
+          lastFailedLoginAt: null,
+          ...fields,
+        },
+        now
+      );
+
+    it('should not lock without failures or without a failure timestamp', () => {
+      should(lockoutAt({})).deepEqual({ locked: false, retryAfterSeconds: 0 });
+      should(lockoutAt({ loginFailedAttempts: 9 })).deepEqual({
+        locked: false,
+        retryAfterSeconds: 0,
+      });
+    });
+
+    it('should not lock below the password and TOTP thresholds', () => {
+      should(
+        lockoutAt({
+          loginFailedAttempts: 4,
+          totpFailedAttempts: 4,
+          lastFailedLoginAt: minutesAgo(0),
+        }).locked
+      ).be.false();
+    });
+
+    it('should lock for the remaining time once the password threshold is reached', () => {
+      should(
+        lockoutAt({ loginFailedAttempts: 5, lastFailedLoginAt: minutesAgo(5) })
+      ).deepEqual({ locked: true, retryAfterSeconds: 10 * 60 });
+    });
+
+    it('should lock once the TOTP threshold is reached', () => {
+      should(
+        lockoutAt({ totpFailedAttempts: 6, lastFailedLoginAt: minutesAgo(5) })
+      ).deepEqual({ locked: true, retryAfterSeconds: 25 * 60 });
+    });
+
+    it('should unlock when the lockout has elapsed', () => {
+      should(
+        lockoutAt({ loginFailedAttempts: 5, lastFailedLoginAt: minutesAgo(15) })
+          .locked
+      ).be.false();
+    });
+  });
+
+  describe('recordFailedLogin()', () => {
+    it('should never set banned', async () => {
+      await TCaver.updateOne({ id: adminCaver.id }).set({
+        // 1-hour lockout over, still within the 15-minute failure window
+        loginFailedAttempts: 10,
+        lastFailedLoginAt: new Date(Date.now() - 70 * MINUTE_MS),
+      });
+      adminCaver = await TCaver.findOne({ id: adminCaver.id });
+
+      const result = await AdminLoginProtectionService.recordFailedLogin(
+        adminCaver,
+        '10.0.0.1'
+      );
+      const caver = await TCaver.findOne({ id: adminCaver.id });
+
+      should(result.locked).be.true();
+      should(caver.banned).be.false();
+      should(caver.loginFailedAttempts).equal(11);
+    });
+
+    it('should restart from one when the previous failures have expired', async () => {
+      await TCaver.updateOne({ id: adminCaver.id }).set({
+        loginFailedAttempts: 4,
+        totpFailedAttempts: 3,
+        lastFailedLoginAt: new Date(Date.now() - 16 * MINUTE_MS),
+      });
+      adminCaver = await TCaver.findOne({ id: adminCaver.id });
+
+      const result = await AdminLoginProtectionService.recordFailedLogin(
+        adminCaver,
+        '10.0.0.1'
+      );
+      const caver = await TCaver.findOne({ id: adminCaver.id });
+
+      should(result).deepEqual({ locked: false, retryAfterSeconds: 0 });
+      should(caver.loginFailedAttempts).equal(1);
+      should(caver.totpFailedAttempts).equal(0);
+    });
+  });
+
+  describe('recordFailedTotp()', () => {
+    it('should lock at the TOTP threshold without setting banned, keeping the password counter', async () => {
+      await TCaver.updateOne({ id: adminCaver.id }).set({
+        loginFailedAttempts: 2,
+        totpFailedAttempts: 4,
+        lastFailedLoginAt: new Date(),
+      });
+      adminCaver = await TCaver.findOne({ id: adminCaver.id });
+
+      const result =
+        await AdminLoginProtectionService.recordFailedTotp(adminCaver);
+      const caver = await TCaver.findOne({ id: adminCaver.id });
+
+      should(result.locked).be.true();
+      should(result.retryAfterSeconds).be.within(15 * 60 - 1, 15 * 60);
+      should(caver.banned).be.false();
+      should(caver.totpFailedAttempts).equal(5);
+      should(caver.loginFailedAttempts).equal(2);
     });
   });
 });

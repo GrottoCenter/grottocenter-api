@@ -21,7 +21,6 @@
 	"Failures": "Errors",
 	"history": "història",
 	"If you did not make these login attempts, please change your password immediately and contact an administrator at %s.": "Si no heu fet aquests intents d'inici de sessió, canvieu la vostra contrasenya immediatament i contacteu un administrador a %s.",
-	"If you did not make these login attempts, your credentials may be compromised. Please contact an administrator immediately at %s.": "Si no heu fet aquests intents d'inici de sessió, les vostres credencials poden estar compromeses. Contacteu un administrador immediatament a %s.",
 	"If you did not make this change, please contact an administrator immediately at %s.": "Si no heu fet aquest canvi, poseu-vos en contacte immediatament amb un administrador a %s.",
 	"If you didn't create an account, you can ignore this email.": "Si no heu creat un compte, podeu ignorar aquest correu electrònic.",
 	"If you didn't make this request, you can ignore this email.": "Si no heu fet aquesta sol·licitud, podeu ignorar aquest correu electrònic.",
@@ -64,7 +63,5 @@
 	"You are receiving this email because of your subscription to the country %s.": "Rebeu aquest correu electrònic a causa de la vostra subscripció al país %s.",
 	"You are receiving this email because of your subscription to the massif %s.": "Rebeu aquest correu electrònic a causa de la vostra subscripció al massís %s.",
 	"You are receiving this email because you are the author of this document.": "Rebeu aquest correu electrònic perquè sou l'autor d'aquest document.",
-	"Your account is now locked and cannot be used to log in. Another administrator must manually unban your account before access can be restored.": "El vostre compte està ara bloquejat i no es pot utilitzar per iniciar sessió. Un altre administrador ha de desbloquejar manualment el vostre compte abans que es pugui restaurar l'accés.",
-	"Your CSV entrance import has finished processing.": "La importació CSV d'entrades ha finalitzat.",
-	"Your Grottocenter administrator account has been banned due to too many consecutive failed login attempts.": "El vostre compte d'administrador de Grottocenter ha estat bloquejat a causa de massa intents d'inici de sessió fallits consecutius."
+	"Your CSV entrance import has finished processing.": "La importació CSV d'entrades ha finalitzat."
 }

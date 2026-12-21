@@ -21,7 +21,6 @@
 	"Failures": "כשלונות",
 	"history": "היסטוריה",
 	"If you did not make these login attempts, please change your password immediately and contact an administrator at %s.": "אם לא ביצעת ניסיונות התחברות אלה, אנא שנה את הסיסמה שלך מיד וצור קשר עם מנהל בכתובת %s.",
-	"If you did not make these login attempts, your credentials may be compromised. Please contact an administrator immediately at %s.": "אם לא ביצעת ניסיונות התחברות אלה, פרטי הגישה שלך עלולים להיות חשופים. אנא צור קשר עם מנהל מיד בכתובת %s.",
 	"If you did not make this change, please contact an administrator immediately at %s.": "אם לא ביצעת שינוי זה, אנא צור קשר עם מנהל מערכת מיד בכתובת %s.",
 	"If you didn't create an account, you can ignore this email.": "אם לא יצרת חשבון, אתה יכול להתעלם מהאימייל הזה.",
 	"If you didn't make this request, you can ignore this email.": "אם לא עשית את הבקשה הזו, אתה יכול להתעלם מהאימייל הזה.",
@@ -64,7 +63,5 @@
 	"You are receiving this email because of your subscription to the country %s.": "אתה מקבל את האימייל הזה בשל המנוי שלך למדינה %s.",
 	"You are receiving this email because of your subscription to the massif %s.": "אתה מקבל את האימייל הזה בשל המנוי שלך למסיף הרים %s.",
 	"You are receiving this email because you are the author of this document.": "אתה מקבל את האימייל הזה כי אתה מחבר המסמך הזה.",
-	"Your account is now locked and cannot be used to log in. Another administrator must manually unban your account before access can be restored.": "החשבון שלך נעול כעת ולא ניתן להשתמש בו להתחברות. מנהל אחר צריך לבטל את החסימה של החשבון שלך באופן ידני לפני שניתן יהיה לשחזר את הגישה.",
-	"Your CSV entrance import has finished processing.": "ייבוא הכניסות מ-CSV הסתיים.",
-	"Your Grottocenter administrator account has been banned due to too many consecutive failed login attempts.": "חשבון המנהל שלך ב-Grottocenter נחסם עקב ניסיונות התחברות כושלים רצופים רבים מדי."
+	"Your CSV entrance import has finished processing.": "ייבוא הכניסות מ-CSV הסתיים."
 }

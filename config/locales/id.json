@@ -21,7 +21,6 @@
 	"Failures": "Gagal",
 	"history": "sejarah",
 	"If you did not make these login attempts, please change your password immediately and contact an administrator at %s.": "Jika Anda tidak melakukan percobaan login ini, segera ubah kata sandi Anda dan hubungi administrator di %s.",
-	"If you did not make these login attempts, your credentials may be compromised. Please contact an administrator immediately at %s.": "Jika Anda tidak melakukan percobaan login ini, kredensial Anda mungkin telah disusupi. Segera hubungi administrator di %s.",
 	"If you did not make this change, please contact an administrator immediately at %s.": "Jika Anda tidak melakukan perubahan ini, segera hubungi administrator di %s.",
 	"If you didn't create an account, you can ignore this email.": "Jika Anda tidak membuat akun, Anda dapat mengabaikan email ini.",
 	"If you didn't make this request, you can ignore this email.": "Jika Anda tidak membuat permintaan ini, Anda dapat mengabaikan email ini.",
@@ -64,7 +63,5 @@
 	"You are receiving this email because of your subscription to the country %s.": "Anda menerima email ini karena langganan Anda ke negara %s.",
 	"You are receiving this email because of your subscription to the massif %s.": "Anda menerima email ini karena langganan Anda ke massif %s.",
 	"You are receiving this email because you are the author of this document.": "Anda menerima email ini karena Anda adalah penulis dokumen ini.",
-	"Your account is now locked and cannot be used to log in. Another administrator must manually unban your account before access can be restored.": "Akun Anda sekarang terkunci dan tidak dapat digunakan untuk login. Administrator lain harus membuka blokir akun Anda secara manual sebelum akses dapat dipulihkan.",
-	"Your CSV entrance import has finished processing.": "Impor CSV pintu masuk Anda telah selesai diproses.",
-	"Your Grottocenter administrator account has been banned due to too many consecutive failed login attempts.": "Akun administrator Grottocenter Anda telah diblokir karena terlalu banyak percobaan login gagal berturut-turut."
+	"Your CSV entrance import has finished processing.": "Impor CSV pintu masuk Anda telah selesai diproses."
 }

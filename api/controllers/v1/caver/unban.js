@@ -16,11 +16,13 @@ module.exports = async (req, res) => {
     return res.notFound(`Caver with id ${caverId} not found.`);
   }
 
-  if (!caver.banned) {
-    return res.ok({ banned: false });
-  }
-
-  await TCaver.updateOne({ id: caverId }).set({ banned: false });
+  // Also clears the admin login failure counters, which lifts any temporary
+  // login lockout (see AdminLoginProtectionService).
+  await TCaver.updateOne({ id: caverId }).set({
+    banned: false,
+    loginFailedAttempts: 0,
+    totpFailedAttempts: 0,
+  });
 
   return res.ok({ banned: false });
 };

@@ -21,7 +21,6 @@
 	"Failures": "Échecs",
 	"history": "historique",
 	"If you did not make these login attempts, please change your password immediately and contact an administrator at %s.": "Si vous n'êtes pas à l'origine de ces tentatives de connexion, veuillez changer votre mot de passe immédiatement et contacter un administrateur à %s.",
-	"If you did not make these login attempts, your credentials may be compromised. Please contact an administrator immediately at %s.": "Si vous n'êtes pas à l'origine de ces tentatives de connexion, vos identifiants sont peut-être compromis. Veuillez contacter un administrateur immédiatement à %s.",
 	"If you did not make this change, please contact an administrator immediately at %s.": "Si vous n'êtes pas à l'origine de cette modification, veuillez contacter immédiatement un administrateur à %s.",
 	"If you didn't create an account, you can ignore this email.": "Si vous n'avez pas créé de compte, vous pouvez ignorer cet mail.",
 	"If you didn't make this request, you can ignore this email.": "Si vous n'avez pas fait cette demande, vous pouvez ignorer cet email.",
@@ -64,7 +63,5 @@
 	"You are receiving this email because of your subscription to the country %s.": "Vous recevez cet email car vous êtes abonné au pays %s.",
 	"You are receiving this email because of your subscription to the massif %s.": "Vous recevez cet email car vous êtes abonné au massif %s.",
 	"You are receiving this email because you are the author of this document.": "Vous recevez cet email car vous êtes l'auteur de ce document.",
-	"Your account is now locked and cannot be used to log in. Another administrator must manually unban your account before access can be restored.": "Votre compte est maintenant verrouillé et ne peut plus être utilisé pour se connecter. Un autre administrateur doit débloquer manuellement votre compte avant que l'accès puisse être rétabli.",
-	"Your CSV entrance import has finished processing.": "Votre import CSV d'entrées est terminé.",
-	"Your Grottocenter administrator account has been banned due to too many consecutive failed login attempts.": "Votre compte administrateur Grottocenter a été banni en raison d'un trop grand nombre de tentatives de connexion échouées consécutives."
+	"Your CSV entrance import has finished processing.": "Votre import CSV d'entrées est terminé."
 }
