@@ -2,10 +2,15 @@
 const should = require('should');
 const sinon = require('sinon');
 const fc = require('fast-check');
-const TurnstileService = require('../../../api/services/TurnstileService');
 
-// Require the controller directly to test defense ordering logic
-const signUpController = require('../../../api/controllers/v1/auth/sign-up');
+// Resolved after the lift (see the `before` hook below). A top-level require
+// caches the controller and its services before Sails loads them; Sails then
+// flushes that cached controller together with every module it required, so
+// other controllers end up holding other copies of those services, and stubs
+// in other test files (AuthService in change-password-reset-token.test.js)
+// never reach them.
+let TurnstileService;
+let signUpController;
 
 // --- Shared arbitraries ---
 
@@ -23,6 +28,14 @@ const arbitraryCaptchaToken = fc.oneof(
 );
 
 describe('signup-anti-bot-protection', () => {
+  before(() => {
+    /* eslint-disable global-require */
+    TurnstileService = require('../../../api/services/TurnstileService');
+    // Require the controller directly to test defense ordering logic
+    signUpController = require('../../../api/controllers/v1/auth/sign-up');
+    /* eslint-enable global-require */
+  });
+
   /**
    * Property 5: Honeypot rejection short-circuits Turnstile verification
    *
