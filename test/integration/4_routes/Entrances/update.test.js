@@ -265,6 +265,9 @@ describe('Entrance features', () => {
         let resolveStub;
         let enqueueStub;
         try {
+          // An earlier test marks it sensitive, and only an administrator may
+          // move a sensitive entrance.
+          await TEntrance.updateOne(entranceId).set({ isSensitive: false });
           resolveStub = sinon
             .stub(CountryResolverService, 'resolve')
             .returns('FR');
@@ -373,6 +376,19 @@ describe('Entrance features', () => {
 
         const entrance = await TEntrance.findOne(lockedEntranceId);
         should(entrance.isSensitiveLocked).be.true();
+      });
+
+      it('should keep the coordinates of a sensitive entrance when a non-admin omits isSensitive', async () => {
+        await supertest(sails.hooks.http.app)
+          .put(`/api/v1/entrances/${lockedEntranceId}`)
+          .set('Authorization', userToken)
+          .set('Content-type', 'application/json')
+          .send({ latitude: 46.0, longitude: 7.0 })
+          .expect(200);
+
+        const entrance = await TEntrance.findOne(lockedEntranceId);
+        should(entrance.latitude).be.approximately(12.3, 0.0001);
+        should(entrance.longitude).be.approximately(45.6, 0.0001);
       });
 
       it('should let an admin unlock the entrance', async () => {

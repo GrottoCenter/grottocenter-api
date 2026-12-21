@@ -1,6 +1,10 @@
+const crypto = require('crypto');
 const CommonService = require('./CommonService');
 const EntrancePracticeService = require('./EntrancePracticeService');
 const NameService = require('./NameService');
+
+// TCaver.nickname maxLength
+const NICKNAME_MAX_LENGTH = 68;
 
 module.exports = {
   isARealCaver: (email) =>
@@ -39,26 +43,30 @@ module.exports = {
   },
 
   /**
+   * Whether client data names a non-user caver: at least one of `name`,
+   * `surname` and `nickname` is a non-blank string.
    * @param {Object} caverData
-   * @param {string} caverData.nickname
-   * @param {string} [caverData.name]
-   * @param {string} [caverData.surname]
-   * @throws Sails ORM errors (see https://sailsjs.com/documentation/concepts/models-and-orm/errors)
-   * @returns {TCaver} the created caver
+   * @returns {boolean}
    */
+  hasNonUserCaverName: (caverData) =>
+    ['name', 'surname', 'nickname'].some(
+      (field) =>
+        typeof caverData?.[field] === 'string' && caverData[field].trim() !== ''
+    ),
+
   /**
    * Build the record of a non-user caver (an author without an account) from
    * client data. Only `name`, `surname` and `nickname` are read: every account
    * field (mail, password, groups, activation, MFA...) is set here, never taken
    * from the client.
    * @param {Object} caverData
-   * @param {string} [mailSuffix=''] keeps placeholder mails unique when several
-   * records are built in the same millisecond
    * @returns {Object} the values to pass to TCaver.create
    */
-  buildNonUserCaver: (caverData, mailSuffix = '') => {
+  buildNonUserCaver: (caverData) => {
+    // Blank means missing, as in hasNonUserCaverName: a nickname of spaces
+    // would display as a blank credit.
     const readString = (value) =>
-      typeof value === 'string' ? value : undefined;
+      typeof value === 'string' ? value.trim() || undefined : undefined;
     let nickname = readString(caverData?.nickname) ?? '';
     const name = readString(caverData?.name);
     const surname = readString(caverData?.surname);
@@ -70,11 +78,17 @@ module.exports = {
         const space = name ? ' ' : '';
         nickname += space + surname;
       }
+      // name and surname fit their own columns, but not always side by side
+      // in the nickname one
+      nickname = nickname.slice(0, NICKNAME_MAX_LENGTH);
     }
 
+    // The random part keeps placeholder mails unique (t_caver_mail_key) when
+    // several are built in the same millisecond, in one request or several.
+    const randomPart = String(crypto.randomInt(1e9)).padStart(9, '0');
     return {
       dateInscription: new Date(),
-      mail: `${+new Date()}${mailSuffix}@mail.no`, // default mail for non-user caver
+      mail: `${Date.now()}${randomPart}@mail.no`, // default mail for non-user caver
       mailIsValid: false,
       name,
       nickname,
@@ -83,6 +97,14 @@ module.exports = {
     };
   },
 
+  /**
+   * @param {Object} caverData
+   * @param {string} caverData.nickname
+   * @param {string} [caverData.name]
+   * @param {string} [caverData.surname]
+   * @throws Sails ORM errors (see https://sailsjs.com/documentation/concepts/models-and-orm/errors)
+   * @returns {TCaver} the created caver
+   */
   createNonUserCaver: async (caverData) =>
     TCaver.create(module.exports.buildNonUserCaver(caverData)).fetch(),
 

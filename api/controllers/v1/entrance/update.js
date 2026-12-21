@@ -9,9 +9,6 @@ const { toEntrance } = require('../../../services/mapping/converters');
 const { validateNameLength } = require('../../../utils/nameValidation');
 const readBoolParam = require('../../../utils/readBoolParam');
 
-// Below this change (about a centimetre) a coordinate is the same point
-const POSITION_EPSILON = 1e-7;
-
 // Returns the updated entrance, populated as GET returns it.
 const respondWithEntrance = async (req, res, entranceId) => {
   const populatedEntrance =
@@ -93,49 +90,21 @@ module.exports = async (req, res) => {
     req.token.groups,
     RightService.G.ADMINISTRATOR
   );
+  const sensitivityError = await EntranceService.applySensitivityRules(
+    cleanedData,
+    currentEntrance,
+    isAdmin
+  );
+  if (sensitivityError) return res.forbidden(sensitivityError);
 
-  // Check if sensitive change is permitted
-  const newIsSensitiveValue = cleanedData.isSensitive;
-
-  if (!isAdmin) {
-    // Non-admins cannot change the sensitivity lock
-    delete cleanedData.isSensitiveLocked;
-
-    // When sensitivity is locked, only admins may change isSensitive (either way)
-    const wantsSensitiveChange =
-      newIsSensitiveValue !== undefined &&
-      newIsSensitiveValue !== currentEntrance.isSensitive;
-    if (currentEntrance.isSensitiveLocked && wantsSensitiveChange) {
-      return res.forbidden(
-        'The sensitivity of this entrance is locked. Only an administrator can change it.'
-      );
-    }
-  }
-
-  if (
-    !isAdmin &&
-    newIsSensitiveValue === false &&
-    newIsSensitiveValue !== currentEntrance.isSensitive
-  ) {
-    // Only administrator can remove the sensitive property of an entrance
-    return res.forbidden(
-      `You are not authorized to unmark an entrance as sensitive.`
-    );
-  }
-
-  if (!isAdmin && newIsSensitiveValue) {
-    delete cleanedData.latitude;
-    delete cleanedData.longitude;
-  }
-
-  const isValidCoordinate = cleanedData.latitude && cleanedData.longitude;
-  const movedBy = (threshold) =>
-    isValidCoordinate &&
-    (Math.abs(currentEntrance.latitude - cleanedData.latitude) > threshold ||
-      Math.abs(currentEntrance.longitude - cleanedData.longitude) > threshold);
   // Update reverse geocoding if the position has changed
+  const isValidCoordinate = cleanedData.latitude && cleanedData.longitude;
   let coordinatesChanged = false;
-  if (movedBy(0.001)) {
+  if (
+    isValidCoordinate &&
+    (Math.abs(currentEntrance.latitude - cleanedData.latitude) > 0.001 ||
+      Math.abs(currentEntrance.longitude - cleanedData.longitude) > 0.001)
+  ) {
     cleanedData.country = CountryResolverService.resolve(
       cleanedData.latitude,
       cleanedData.longitude
@@ -146,28 +115,6 @@ module.exports = async (req, res) => {
     cleanedData.city = null;
     cleanedData.iso_3166_2 = null;
     coordinatesChanged = true;
-  }
-
-  // A moved entrance inherits the sensitivity of the massif it now lies in,
-  // as a new entrance does. Whatever the request says about isSensitive: only
-  // the lock exempts it. Tested on any move, however small, since the geocoding
-  // threshold above is wider than a polygon edge.
-  if (
-    movedBy(POSITION_EPSILON) &&
-    (await EntranceService.shouldInheritMassifSensitivity(
-      {
-        isSensitive: cleanedData.isSensitive ?? currentEntrance.isSensitive,
-        isSensitiveLocked:
-          cleanedData.isSensitiveLocked ?? currentEntrance.isSensitiveLocked,
-      },
-      cleanedData.latitude,
-      cleanedData.longitude
-    ))
-  ) {
-    cleanedData.isSensitive = true;
-    sails.log.info(
-      `Entrance ${entranceId} moved into a sensitive massif: marked sensitive.`
-    );
   }
 
   // Handle name manually

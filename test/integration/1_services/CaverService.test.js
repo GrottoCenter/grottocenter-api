@@ -227,6 +227,99 @@ describe('CaverService', () => {
     });
   });
 
+  describe('buildNonUserCaver()', () => {
+    it('should build distinct placeholder mails for two batches built in the same millisecond', async () => {
+      const clock = sinon.useFakeTimers({
+        now: new Date('2026-12-21T12:00:00Z'),
+        toFake: ['Date'],
+      });
+      let first;
+      let second;
+      try {
+        first = CaverService.buildNonUserCaver({ name: 'FrozenClockA' });
+        second = CaverService.buildNonUserCaver({ name: 'FrozenClockB' });
+      } finally {
+        clock.restore();
+      }
+
+      should(first.mail).match(/^\d+@mail\.no$/);
+      should(second.mail).match(/^\d+@mail\.no$/);
+      should(first.mail).not.equal(second.mail);
+      const created = await TCaver.createEach([first, second]).fetch();
+      try {
+        should(created).have.length(2);
+      } finally {
+        await TCaver.destroy({ id: created.map((c) => c.id) });
+      }
+    });
+
+    it('should bound a nickname built from a long name and surname to 68 characters, keeping both', async () => {
+      const name = 'N'.repeat(36);
+      const surname = 'S'.repeat(32);
+
+      const built = CaverService.buildNonUserCaver({ name, surname });
+
+      should(built.nickname).equal(`${name} ${'S'.repeat(31)}`);
+      should(built.nickname).have.length(68);
+      should(built).match({ name, surname });
+      const created = await TCaver.create(built).fetch();
+      await TCaver.destroyOne({ id: created.id });
+    });
+
+    it('should build the nickname from the name and surname when the nickname is blank', () => {
+      const built = CaverService.buildNonUserCaver({
+        name: 'Jane',
+        surname: 'Doe',
+        nickname: ' ',
+      });
+
+      should(built).match({
+        name: 'Jane',
+        surname: 'Doe',
+        nickname: 'Jane Doe',
+      });
+    });
+
+    it('should build the nickname from the surname alone, without a leading space, when the name is blank', () => {
+      const built = CaverService.buildNonUserCaver({
+        name: '  ',
+        surname: 'Doe',
+      });
+
+      should(built.nickname).equal('Doe');
+      should(built.name).be.undefined();
+    });
+
+    it('should keep a nickname built from a name and surname of 68 characters in all', () => {
+      const built = CaverService.buildNonUserCaver({
+        name: 'N'.repeat(35),
+        surname: 'S'.repeat(32),
+      });
+
+      should(built.nickname).equal(`${'N'.repeat(35)} ${'S'.repeat(32)}`);
+    });
+  });
+
+  describe('hasNonUserCaverName()', () => {
+    it('should accept data with a single non-blank name, surname or nickname', () => {
+      should(CaverService.hasNonUserCaverName({ name: 'A' })).be.true();
+      should(CaverService.hasNonUserCaverName({ surname: 'B' })).be.true();
+      should(CaverService.hasNonUserCaverName({ nickname: 'C' })).be.true();
+    });
+
+    it('should reject data whose names are missing, blank or not strings', () => {
+      should(CaverService.hasNonUserCaverName(null)).be.false();
+      should(CaverService.hasNonUserCaverName({})).be.false();
+      should(
+        CaverService.hasNonUserCaverName({
+          name: ' ',
+          surname: '',
+          nickname: 3,
+        })
+      ).be.false();
+    });
+  });
+
   describe('mergeCollection()', () => {
     let target;
     let addStub;

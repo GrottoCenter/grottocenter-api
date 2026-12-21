@@ -1,9 +1,11 @@
 const ControllerService = require('../../../services/ControllerService');
+const EntranceService = require('../../../services/EntranceService');
 const EntranceFeaturedFileService = require('../../../services/EntranceFeaturedFileService');
 const NameService = require('../../../services/NameService');
 const NotificationService = require('../../../services/NotificationService');
 const RightService = require('../../../services/RightService');
 const { toEntranceDuplicate } = require('../../../services/mapping/converters');
+const parseBool = require('../../../utils/parseBool');
 
 // eslint-disable-next-line consistent-return
 module.exports = async (req, res) => {
@@ -38,33 +40,28 @@ module.exports = async (req, res) => {
     id: entranceId,
   };
 
-  // Same sensitivity rules as PUT /entrances/:id: only an administrator may
-  // unmark an entrance, change a locked sensitivity, change the lock itself,
-  // or move a sensitive entrance.
+  // Waterline coerces "false" or 0 to false when it writes a boolean, so the
+  // sensitivity rules must compare parsed values, as PUT /entrances/:id does.
+  for (const field of ['isSensitive', 'isSensitiveLocked']) {
+    const value = parseBool(cleanedData[field]);
+    if (value === parseBool.INVALID) {
+      return res.badRequest(`Invalid boolean value for ${field}.`);
+    }
+    if (value === undefined) delete cleanedData[field];
+    else cleanedData[field] = value;
+  }
+
+  // Same sensitivity rules as PUT /entrances/:id, massif inheritance included.
   const isAdmin = RightService.hasGroup(
     req.token.groups,
     RightService.G.ADMINISTRATOR
   );
-  if (!isAdmin) {
-    delete cleanedData.isSensitiveLocked;
-    const wantsSensitiveChange =
-      cleanedData.isSensitive !== undefined &&
-      cleanedData.isSensitive !== dbEntrance.isSensitive;
-    if (wantsSensitiveChange && dbEntrance.isSensitiveLocked) {
-      return res.forbidden(
-        'The sensitivity of this entrance is locked. Only an administrator can change it.'
-      );
-    }
-    if (wantsSensitiveChange && cleanedData.isSensitive === false) {
-      return res.forbidden(
-        'You are not authorized to unmark an entrance as sensitive.'
-      );
-    }
-    if (dbEntrance.isSensitive) {
-      delete cleanedData.latitude;
-      delete cleanedData.longitude;
-    }
-  }
+  const sensitivityError = await EntranceService.applySensitivityRules(
+    cleanedData,
+    dbEntrance,
+    isAdmin
+  );
+  if (sensitivityError) return res.forbidden(sensitivityError);
 
   // featuredFile (#1701) goes through the same checks as on
   // PUT /entrances/:id, before any write: a refused selection never replaces

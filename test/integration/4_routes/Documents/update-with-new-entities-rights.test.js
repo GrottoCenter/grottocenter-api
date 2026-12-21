@@ -4,11 +4,13 @@ const AuthTokenService = require('../../AuthTokenService');
 
 describe('Document update-with-new-entities rights', () => {
   let userToken;
+  let adminToken;
   let moderatorToken;
   let documentId;
 
   before(async () => {
     userToken = await AuthTokenService.getRawBearerUserToken();
+    adminToken = await AuthTokenService.getRawBearerAdminToken();
     moderatorToken = await AuthTokenService.getRawBearerModeratorToken();
   });
 
@@ -50,6 +52,30 @@ describe('Document update-with-new-entities rights', () => {
     should(
       await TCaver.findOne({ name: 'Refused', surname: 'Author' })
     ).be.undefined();
+  });
+
+  it('refuses an Administrator who is not a Moderator and writes nothing', async () => {
+    await put({ document: { pages: '20' } }, adminToken).expect(403);
+
+    should(await TDocument.findOne(documentId)).match({ pages: '10' });
+  });
+
+  it('rejects a batch holding an author without any name and writes nothing', async () => {
+    await put(
+      {
+        document: { pages: '20' },
+        newAuthors: [
+          { name: 'Valid', surname: 'BlankBatch' },
+          { name: ' ', surname: '', nickname: null },
+        ],
+      },
+      moderatorToken
+    ).expect(400);
+
+    const document = await TDocument.findOne(documentId).populate('authors');
+    should(document.pages).equal('10');
+    should(document.authors).have.length(0);
+    should(await TCaver.findOne({ surname: 'BlankBatch' })).be.undefined();
   });
 
   it('creates new authors as credit-only persons, ignoring account fields', async () => {
