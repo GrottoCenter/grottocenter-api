@@ -32,10 +32,16 @@ node scripts/backfill-glb-previews.js
 ```
 
 The script pages through validated GLB files on active documents and submits
-low-priority jobs. It does not start a worker. Its totals describe queueing,
-not completed conversions. Repeat it after queue outages. Files without a
-preview, including incompatible inputs, will be considered again. Inspect
-the API logs for the file ID and failure reason.
+low-priority jobs. Pending uploads keep their original priority. The script
+does not start a worker. It reports eligible files, skipped files and newly
+queued jobs. Check the API logs to confirm processing.
+
+After a queue outage, run `--dry-run` to check the eligible count and use
+`--ids` to target the affected files. A full rerun retries every eligible
+file without a preview, including previously rejected models. Each retry
+can download up to 100 MiB and start a worker even if the same unsupported
+extension or invalid scene will fail again. Check the API logs for file IDs
+and rejection reasons before repeating a large batch.
 
 Use `--force --ids 14680,14831` to replace current previews. The previous
 URL stays available until the new upload is published. Only generated blobs
@@ -47,8 +53,12 @@ changing the output policy. Use `--force` to revalidate reused originals.
 
 V1 handles self-contained GLB 2.0 files with dense accessors, non-overlapping
 buffer views and embedded JPEG or PNG images. It skips extensions and external
-resources. The input limit is 100 MiB, the manifest limit is 4 MiB, and the
-declared accessor budget is 64 MiB. The longest input edge is 8192 pixels.
+resources. The 100 MiB download limit applies to both the poster and the
+interactive preview. For legacy files above this limit, the worker skips
+both steps. Existing posters and original downloads remain available.
+
+The manifest limit is 4 MiB and the declared accessor budget is 64 MiB.
+The longest input edge is 8192 pixels.
 The worker reduces images to fit a 1024-pixel edge and a combined 128 MiB
 RGBA8 texture budget with mipmaps. Those estimates exclude browser decoding,
 framebuffers and other application resources. They do not predict whether

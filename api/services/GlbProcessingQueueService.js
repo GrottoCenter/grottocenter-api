@@ -87,8 +87,6 @@ module.exports = {
     await boss.work(QUEUE_NAME, module.exports.processJob);
   },
 
-  // A forced regeneration targets one published version. Regular backfill
-  // upserts must not overwrite it, nor should retries redo a successful swap.
   async enqueue(
     fileId,
     { boss = sails.enrichmentBoss, priority = 0, replacePath } = {}
@@ -99,13 +97,15 @@ module.exports = {
       );
       return false;
     }
+    // Upsert rewrites both priority and payload. Keep backfills from demoting
+    // pending uploads or overwriting the path targeted by a forced replacement.
+    let singletonKey = `file-${fileId}`;
+    if (replacePath) singletonKey += '-replace';
+    else if (priority < 0) singletonKey += '-backfill';
     const { inserted } = await boss.upsert(
       QUEUE_NAME,
       replacePath ? { fileId, replacePath } : { fileId },
-      {
-        singletonKey: `file-${fileId}${replacePath ? '-replace' : ''}`,
-        priority,
-      }
+      { singletonKey, priority }
     );
     return Boolean(inserted);
   },
