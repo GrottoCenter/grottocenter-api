@@ -22,6 +22,7 @@ const sendReset = (body) =>
 describe('Account change-password with a reset token', () => {
   let TokenService;
   let AuthService;
+  let AccountNotificationService;
   let originalPasswordHash;
 
   before(() => {
@@ -29,6 +30,8 @@ describe('Account change-password with a reset token', () => {
     TokenService = require('../../../../api/services/TokenService');
     // eslint-disable-next-line global-require
     AuthService = require('../../../../api/services/AuthService');
+    // eslint-disable-next-line global-require
+    AccountNotificationService = require('../../../../api/services/AccountNotificationService');
   });
 
   beforeEach(async () => {
@@ -159,10 +162,14 @@ describe('Account change-password with a reset token', () => {
   it('answers 403 and keeps the password when the caver is banned during hashing', async () => {
     const token = await issueResetToken();
     const hashStub = changeCaverDuringHashing({ banned: true });
+    const notifyStub = sinon
+      .stub(AccountNotificationService, 'notifyPasswordChanged')
+      .resolves();
 
     const res = await sendReset({ password: NEW_PASSWORD, token }).expect(403);
 
     should(hashStub.callCount).equal(1);
+    should(notifyStub.callCount).equal(0);
     should(res.body).have.property('message', REJECTED);
     await passwordIsUnchanged();
   });
@@ -171,10 +178,14 @@ describe('Account change-password with a reset token', () => {
     const token = await issueResetToken();
     const newerHash = 'newer-hash-set-meanwhile';
     const hashStub = changeCaverDuringHashing({ password: newerHash });
+    const notifyStub = sinon
+      .stub(AccountNotificationService, 'notifyPasswordChanged')
+      .resolves();
 
     const res = await sendReset({ password: NEW_PASSWORD, token }).expect(403);
 
     should(hashStub.callCount).equal(1);
+    should(notifyStub.callCount).equal(0);
     should(res.body).have.property('message', REJECTED);
     const caver = await TCaver.findOne({ id: targetCaverId });
     should(caver.password).equal(newerHash);
