@@ -3,9 +3,9 @@ const should = require('should');
 const AuthTokenService = require('../../AuthTokenService');
 
 describe('Entrance features', () => {
-  let userToken;
+  let moderatorToken;
   before(async () => {
-    userToken = await AuthTokenService.getRawBearerUserToken();
+    moderatorToken = await AuthTokenService.getRawBearerModeratorToken();
   });
 
   describe('Update with new entities', () => {
@@ -20,7 +20,7 @@ describe('Entrance features', () => {
           newRiggings: [],
           newComments: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(404, done);
@@ -43,7 +43,7 @@ describe('Entrance features', () => {
           newRiggings: [],
           newComments: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(404);
@@ -63,7 +63,7 @@ describe('Entrance features', () => {
           newRiggings: [],
           newComments: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(200)
@@ -85,7 +85,7 @@ describe('Entrance features', () => {
           newRiggings: [],
           newComments: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(200)
@@ -116,7 +116,7 @@ describe('Entrance features', () => {
           newRiggings: [],
           newComments: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(200)
@@ -142,7 +142,7 @@ describe('Entrance features', () => {
           newRiggings: [],
           newComments: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(200)
@@ -178,7 +178,7 @@ describe('Entrance features', () => {
             },
           ],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(200)
@@ -228,7 +228,7 @@ describe('Entrance features', () => {
             },
           ],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(200)

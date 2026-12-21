@@ -11,6 +11,7 @@ const SVG = 103;
 
 describe('Entrance featured file (#1701)', () => {
   let userToken;
+  let moderatorToken;
   let entranceId;
   const documentIds = [];
   const files = {};
@@ -68,6 +69,7 @@ describe('Entrance featured file (#1701)', () => {
 
   before(async () => {
     userToken = await AuthTokenService.getRawBearerUserToken();
+    moderatorToken = await AuthTokenService.getRawBearerModeratorToken();
     const entrance = await TEntrance.create({
       latitude: 0,
       longitude: 0,
@@ -300,7 +302,7 @@ describe('Entrance featured file (#1701)', () => {
         .put(`/api/v1/entrances/${entranceId}/new-entities`)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .send({ entrance, newNames: [] });
 
     it('keeps the selection when the field is omitted', async () => {
@@ -379,7 +381,7 @@ describe('Entrance featured file (#1701)', () => {
           .put(`/api/v1/entrances/${entranceId}/new-entities`)
           .set('Content-type', 'application/json')
           .set('Accept', 'application/json')
-          .set('Authorization', userToken)
+          .set('Authorization', moderatorToken)
           .send({
             entrance: { featuredFile: files.pdf },
             newNames: [

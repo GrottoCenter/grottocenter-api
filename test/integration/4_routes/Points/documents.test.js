@@ -115,7 +115,7 @@ describe('Point documents features', () => {
       await json(
         supertest(sails.hooks.http.app)
           .put(`/api/v1/documents/${photoId}/new-entities`)
-          .set('Authorization', userToken)
+          .set('Authorization', moderatorToken)
           .send({
             document: { point: null },
             newAuthors: [],
@@ -125,7 +125,7 @@ describe('Point documents features', () => {
       await json(
         supertest(sails.hooks.http.app)
           .put(`/api/v1/documents/${photoId}/new-entities`)
-          .set('Authorization', userToken)
+          .set('Authorization', moderatorToken)
           .send({
             document: { point: otherPointId },
             newAuthors: [],

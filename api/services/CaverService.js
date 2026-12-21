@@ -46,10 +46,22 @@ module.exports = {
    * @throws Sails ORM errors (see https://sailsjs.com/documentation/concepts/models-and-orm/errors)
    * @returns {TCaver} the created caver
    */
-  createNonUserCaver: async (caverData) => {
-    let nickname = caverData?.nickname ?? '';
-    const name = caverData?.name ?? undefined;
-    const surname = caverData?.surname ?? undefined;
+  /**
+   * Build the record of a non-user caver (an author without an account) from
+   * client data. Only `name`, `surname` and `nickname` are read: every account
+   * field (mail, password, groups, activation, MFA...) is set here, never taken
+   * from the client.
+   * @param {Object} caverData
+   * @param {string} [mailSuffix=''] keeps placeholder mails unique when several
+   * records are built in the same millisecond
+   * @returns {Object} the values to pass to TCaver.create
+   */
+  buildNonUserCaver: (caverData, mailSuffix = '') => {
+    const readString = (value) =>
+      typeof value === 'string' ? value : undefined;
+    let nickname = readString(caverData?.nickname) ?? '';
+    const name = readString(caverData?.name);
+    const surname = readString(caverData?.surname);
     if (nickname === '') {
       if (name) {
         nickname += name;
@@ -60,18 +72,19 @@ module.exports = {
       }
     }
 
-    const newCaver = await TCaver.create({
+    return {
       dateInscription: new Date(),
-      mail: `${+new Date()}@mail.no`, // default mail for non-user caver
+      mail: `${+new Date()}${mailSuffix}@mail.no`, // default mail for non-user caver
       mailIsValid: false,
       name,
       nickname,
       surname,
       language: '000', // default null language id
-    }).fetch();
-
-    return newCaver;
+    };
   },
+
+  createNonUserCaver: async (caverData) =>
+    TCaver.create(module.exports.buildNonUserCaver(caverData)).fetch(),
 
   /**
    * @param {Integer} caverId

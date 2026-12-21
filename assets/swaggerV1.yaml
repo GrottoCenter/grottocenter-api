@@ -3001,8 +3001,9 @@ paths:
         - documents
       summary: Update a document and create new entities
       description: >-
-        Update a document and optionally create new cavers or descriptions as
-        part of the same operation. This endpoint accepts JSON only.
+        Update a document and optionally create new authors or descriptions as
+        part of the same operation, to merge a document duplicate. Moderator
+        only. This endpoint accepts JSON only.
         The previous document version is saved in its history.
 
 
@@ -3063,9 +3064,10 @@ paths:
                 newAuthors:
                   type: array
                   description: >-
-                    New caver records to create and link as authors. Each
-                    object is passed directly to `TCaver.createEach`. The
-                    junction-table row linking each new caver to the document
+                    New authors to create and link to the document. They are
+                    credit-only persons without an account: only `name`,
+                    `surname` and `nickname` are read, every other field is
+                    ignored. The junction-table row linking each new caver to the document
                     is written at creation time. If `document.authors` is also
                     present, the new ids are merged into that list before
                     `replaceCollection` runs. If `document.authors` is absent,
@@ -3078,8 +3080,9 @@ paths:
                         type: string
                       surname:
                         type: string
-                      mail:
+                      nickname:
                         type: string
+                        description: Defaults to the name and surname.
                 newDescriptions:
                   type: array
                   description: >-
@@ -3120,6 +3123,8 @@ paths:
             saved; nothing is written in that case.
         '401':
           description: Unauthorized. A valid bearer token is required.
+        '403':
+          description: The caller is not a Moderator.
         '404':
           description: Document not found or has been deleted.
 
@@ -7541,8 +7546,17 @@ paths:
       description: >-
         Update an entrance and create, in the same request, the names,
         descriptions, locations, riggings and comments given in the `new*`
-        arrays. They are linked to the entrance. This endpoint accepts JSON
-        only.
+        arrays, to merge an entrance duplicate. They are linked to the
+        entrance. Moderator only. This endpoint accepts JSON only.
+
+
+        The sensitivity rules of `PUT /entrances/{id}` apply: only an
+        administrator may unmark an entrance as sensitive, change a locked
+        sensitivity or the lock itself (`isSensitiveLocked`, ignored
+        otherwise), or change the coordinates of a sensitive entrance
+        (`latitude` and `longitude` are ignored otherwise).
+      security:
+        - bearerAuth: []
       parameters:
         - name: id
           in: path
@@ -7606,6 +7620,10 @@ paths:
             or refused). Nothing is written.
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: >
+            The caller is not a Moderator, or a non-administrator tried to
+            unmark a sensitive entrance or to change a locked sensitivity.
         '404':
           description: >
             No entrance has this id, or it is deleted, or the file named by

@@ -253,13 +253,17 @@ describe('Changes - GET /api/v1/changes/recent', () => {
       await supertest(sails.hooks.http.app)
         .put(`/api/v1/documents/${document.id}/new-entities`)
         .send({ document: { pages: '20' } })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .expect(200);
 
       should((await TDocument.findOne(document.id)).pages).equal('20');
       const added = (await documentChanges(document.id)).slice(before.length);
       should(added).eql([
-        { type_change: 'update', id_author: userId, name: 'Edited #1781' },
+        {
+          type_change: 'update',
+          id_author: MODERATOR_ID,
+          name: 'Edited #1781',
+        },
       ]);
     });
 
@@ -274,7 +278,7 @@ describe('Changes - GET /api/v1/changes/recent', () => {
       await supertest(sails.hooks.http.app)
         .put(`/api/v1/documents/${document.id}/new-entities`)
         .send({ document: { pages: '20' } })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .expect(200);
 
       should((await TDocument.findOne(document.id)).pages).equal('20');
@@ -292,7 +296,7 @@ describe('Changes - GET /api/v1/changes/recent', () => {
       await supertest(sails.hooks.http.app)
         .put(`/api/v1/documents/${document.id}/new-entities`)
         .send({ document: { isValidated: true, pages: '20' } })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .expect(200);
 
       const updated = await TDocument.findOne(document.id);
