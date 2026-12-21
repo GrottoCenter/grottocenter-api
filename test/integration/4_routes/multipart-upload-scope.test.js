@@ -136,6 +136,9 @@ describe('Multipart upload scope', () => {
 
       before(() => {
         originalMaxBytes = upload().maxBytes;
+      });
+
+      beforeEach(() => {
         upload().maxBytes = 64 * 1024;
       });
 
@@ -156,6 +159,36 @@ describe('Multipart upload scope', () => {
         });
         should(res.status).equal(413);
       });
+
+      // Once multer has rejected the unexpected field, the rest of the body
+      // must still count towards the budget. The budget is set well above
+      // what the parser buffers before it stops reading.
+      it('answers 413 once a file in an unexpected field goes over the route budget', async () => {
+        upload().maxBytes = 512 * 1024;
+        const chunk = Buffer.alloc(16 * 1024);
+        const res = await sendMultipart(port, {
+          method: 'POST',
+          path: '/api/v1/documents',
+          token: userToken,
+          write: (req) => {
+            req.write(FILE_PART_HEADER('wrong', 'a.bin'));
+            for (let i = 0; i < 64; i += 1) req.write(chunk);
+          },
+        });
+        should(res.status).equal(413);
+        should(res.body.message).equal(
+          'Request body too large for this endpoint.'
+        );
+      });
+    });
+
+    it('answers 400 when a file is sent in an unexpected field', async () => {
+      const res = await supertest(sails.hooks.http.app)
+        .post('/api/v1/documents')
+        .set('Authorization', userToken)
+        .attach('file', Buffer.from('content'), 'a.txt');
+      should(res.status).equal(400);
+      should(res.body.message).startWith('Malformed multipart body: ');
     });
 
     it('answers 400 when a file is over the route file size', async () => {
