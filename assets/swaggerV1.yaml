@@ -2366,7 +2366,7 @@ paths:
       tags:
         - documents
       summary: Create a document
-      description: "Create a document. When submitting a new document, you must provide an authentification token (from the /login route) in the Authorization header. This token will be used to set the author of the submission. A lot of parameters are required but it depends a lot on the document type you are submitting (example: there is no publication date for a Collection but it's mandatory for an Issue. The type of the request must be a multipart/form-data if some files are uploaded. A multipart body is read only once the caller is authenticated, and carries at most 100 files of at most 100 MB each in the `files` field, 5000 text fields of at most 1 MB each, and 500 MB in total."
+      description: "Create a document. When submitting a new document, you must provide an authentification token (from the /login route) in the Authorization header. This token will be used to set the author of the submission. A lot of parameters are required but it depends a lot on the document type you are submitting (example: there is no publication date for a Collection but it's mandatory for an Issue. The type of the request must be a multipart/form-data if some files are uploaded. A multipart body is read only once the caller is authenticated, and carries at most 100 files of at most 100 MB each in the `files` field, 5000 text fields of at most 1 MB each, and 300 MB in total; a larger upload can be split into two saves."
       parameters:
         - name: authors
           in: query

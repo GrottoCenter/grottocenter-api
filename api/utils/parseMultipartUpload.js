@@ -1,4 +1,3 @@
-const { Transform } = require('stream');
 const multer = require('multer');
 const isMultipartClientError = require('./isMultipartClientError');
 
@@ -55,20 +54,21 @@ const parseMultipartUpload = (upload, req, res, next) => {
     // headers (RFC 2047). Modern browsers using RFC 5987 `filename*=UTF-8''…`
     // are already decoded correctly by busboy regardless of this setting.
     defParamCharset: 'utf8',
-    // Counts the bytes read, which a chunked body does not declare.
+    // Counts the bytes read, which a chunked body does not declare. The count
+    // is kept on the request itself, which stays piped straight into busboy:
+    // once multer rejects a body (an unexpected field, for instance) it
+    // unpipes busboy and drains the request, and those drained bytes must
+    // still count towards maxBytes.
     streamHandler: (request, busboy) => {
       let received = 0;
-      const counter = new Transform({
-        transform(chunk, encoding, callback) {
-          received += chunk.length;
-          if (received <= maxBytes) return callback(null, chunk);
-          request.unpipe(counter);
-          busboy.destroy(new Error(TOO_LARGE_MESSAGE));
-          tooLarge();
-          return callback();
-        },
+      request.on('data', (chunk) => {
+        received += chunk.length;
+        if (received <= maxBytes || settled) return;
+        request.unpipe(busboy);
+        busboy.destroy(new Error(TOO_LARGE_MESSAGE));
+        tooLarge();
       });
-      request.pipe(counter).pipe(busboy);
+      request.pipe(busboy);
     },
   }).fields([{ name: field, maxCount: maxFiles }]);
 

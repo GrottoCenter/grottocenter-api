@@ -31,14 +31,16 @@ const avatar = {
   maxBytes: AVATAR_FILE_SIZE + MB,
 };
 
-// Up to 90 files have been added to a document at once.
+// Up to 90 files have been added to a document at once. Since 2021, files
+// of 100 MB or less sent within one minute have totalled over 300 MB only 3
+// times; a larger upload can be split into two saves.
 const document = {
   field: 'files',
   maxFiles: 100,
   fileSize: 100 * MB,
   fields: 5000,
   fieldSize: MB,
-  maxBytes: 500 * MB,
+  maxBytes: 300 * MB,
 };
 
 // The data file and its JSON `profile`
