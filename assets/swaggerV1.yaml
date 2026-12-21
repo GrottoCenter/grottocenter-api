@@ -7028,11 +7028,6 @@ paths:
         any other field of the body (for example `isDeleted`, `redirectTo`,
         `idDbImport`, `nameDbImport`, `featuredFile`) is ignored.
       parameters:
-        - name: address
-          in: query
-          description: Address where the entrance is located
-          schema:
-            type: string
         - name: altitude
           in: query
           schema:
@@ -7480,11 +7475,8 @@ paths:
         (`latitude` and `longitude` are ignored otherwise).
 
 
-        Only an Administrator may change the coordinates of an entrance that
-        is sensitive or that the request marks sensitive: for anyone else,
-        `latitude` and `longitude` are ignored. Only an Administrator may
-        unmark an entrance, change a locked sensitivity, or change
-        `isSensitiveLocked` (ignored for anyone else).
+        Only an Administrator may unmark an entrance, change a locked
+        sensitivity, or change `isSensitiveLocked` (ignored for anyone else).
 
 
         `featuredFile` selects the entrance picture: omitted, the selection is
@@ -7637,14 +7629,27 @@ paths:
         entrance. Moderator only. This endpoint accepts JSON only.
 
 
-        The sensitivity rules of `PUT /entrances/{id}` apply: only an
-        administrator may unmark an entrance as sensitive, change a locked
-        sensitivity or the lock itself (`isSensitiveLocked`, ignored
-        otherwise), or change the coordinates of an entrance that is
-        sensitive or marked sensitive by the request (`latitude` and
-        `longitude` are ignored otherwise). When the
-        coordinates change and the new position lies in a sensitive massif,
-        the entrance becomes sensitive, unless its sensitivity is locked.
+        Only the properties listed under `entrance` are read; any other one
+        (for example `isDeleted`, `redirectTo`, `idDbImport`,
+        `isOfInterest`) is ignored. The sensitivity rules of
+        `PUT /entrances/{id}` apply: only an administrator may unmark an
+        entrance as sensitive, change a locked sensitivity or the lock itself
+        (`isSensitiveLocked`, ignored otherwise), or change the coordinates of
+        an entrance that is sensitive or marked sensitive by the request
+        (`latitude` and `longitude` are ignored otherwise). A refused change
+        answers 403 before any write. When the coordinates change and the new
+        position lies in a sensitive massif, the entrance becomes sensitive,
+        unless its sensitivity is locked.
+
+
+        The reviewer is always the caller. `geology` is written when sent and
+        left untouched otherwise. The `names`, `descriptions`, `locations`,
+        `riggings` and `comments` lists must hold ids of records of this
+        entrance; a listed record is kept, the others are detached, except
+        locations, which are soft-deleted (a location always belongs to an
+        entrance). For a non-administrator, `locations` is ignored on a
+        sensitive entrance (its locations are kept), as its locations are
+        hidden from them.
       security:
         - bearerAuth: []
       parameters:
@@ -7664,8 +7669,92 @@ paths:
                 entrance:
                   type: object
                   description: Entrance fields to update.
-                  additionalProperties: true
                   properties:
+                    cave:
+                      type: integer
+                    latitude:
+                      type: number
+                    longitude:
+                      type: number
+                    country:
+                      type: string
+                    region:
+                      type: string
+                    county:
+                      type: string
+                    city:
+                      type: string
+                    contact:
+                      type: string
+                    modalities:
+                      type: string
+                    isPublic:
+                      type: boolean
+                    altitude:
+                      type: integer
+                      nullable: true
+                    precision:
+                      type: integer
+                      nullable: true
+                    yearDiscovery:
+                      type: integer
+                      nullable: true
+                    geology:
+                      type: string
+                      description: Id of the geology (a Wikidata id).
+                    isSensitive:
+                      type: boolean
+                    isSensitiveLocked:
+                      type: boolean
+                      description: Read for Administrators only.
+                    hasBat:
+                      type: boolean
+                    dangerFlooding:
+                      type: boolean
+                    dangerCo2:
+                      type: boolean
+                    dangerRockfall:
+                      type: boolean
+                    dangerPollution:
+                      type: boolean
+                    needCleanGear:
+                      type: boolean
+                    needStayOnTrail:
+                      type: boolean
+                    hasRules:
+                      type: boolean
+                    isTouristic:
+                      type: boolean
+                    author:
+                      type: integer
+                      description: Id of the caver credited as author.
+                    names:
+                      type: array
+                      description: Ids of the names to keep.
+                      items:
+                        type: integer
+                    descriptions:
+                      type: array
+                      description: Ids of the descriptions to keep.
+                      items:
+                        type: integer
+                    locations:
+                      type: array
+                      description: >
+                        Ids of the locations to keep. Ignored for a
+                        non-administrator on a sensitive entrance.
+                      items:
+                        type: integer
+                    riggings:
+                      type: array
+                      description: Ids of the riggings to keep.
+                      items:
+                        type: integer
+                    comments:
+                      type: array
+                      description: Ids of the comments to keep.
+                      items:
+                        type: integer
                     featuredFile:
                       type: integer
                       nullable: true
@@ -7704,18 +7793,21 @@ paths:
                 type: object
         '400':
           description: >
-            `entrance.isSensitive` or `entrance.isSensitiveLocked` is not a
-            boolean (`true`, `false`, `"true"`, `"false"`, `"1"` or `"0"`), or
+            A boolean property of `entrance` is not a boolean (`true`,
+            `false`, `"true"`, `"false"`, `"1"` or `"0"`), or
             `entrance.featuredFile` is not a positive integer or null, or
             names a file that cannot be featured (not linked to the entrance,
             not validated, not a displayable image, document deleted, merged
-            or refused). Nothing is written.
+            or refused), or a list of `names`, `descriptions`, `locations`,
+            `riggings` or `comments` is not an array of ids of records of this
+            entrance. Nothing is written.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           description: >
             The caller is not a Moderator, or a non-administrator tried to
             unmark a sensitive entrance or to change a locked sensitivity.
+            Nothing is written.
         '404':
           description: >
             No entrance has this id, or it is deleted, or the file named by

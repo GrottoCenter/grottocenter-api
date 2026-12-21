@@ -153,17 +153,17 @@ Roles are **not hierarchical**; for instance, an Administrator does not automati
 | Create guidelines                                             | ❌ | ✅ | ✅ | ✅ | ✅ |
 | **Content Modification**                                      |
 | Update caves/entrances/documents/organisations/massifs        | ❌ | ✅ | ✅ | ✅ | ✅ |
-| Update descriptions/locations/riggings/histories              | ❌ | ✅ | ✅ | ✅ | ✅ |
+| Update descriptions/locations/riggings/histories (1)          | ❌ | ✅ | ✅ | ✅ | ✅ |
 | Update own comments                                           | ❌ | ✅ | ✅ | ✅ | ✅ |
 | Update any comment                                            | ❌ | ❌ | ❌ | ✅ | ❌ |
 | Update/rollback any guideline (ownership not checked)         | ❌ | ✅ | ✅ | ✅ | ✅ |
 | Set main name for entities                                    | ❌ | ✅ | ✅ | ✅ | ✅ |
 | Move entrance to another cave                                 | ❌ | ✅ | ✅ | ✅ | ✅ |
-| Reorder descriptions/locations/riggings/histories/comments    | ❌ | ✅ | ✅ | ✅ | ✅ |
+| Reorder descriptions/locations/riggings/histories/comments (1) | ❌ | ✅ | ✅ | ✅ | ✅ |
 | **Soft-deleted Content Management**                           |
-| Soft delete core content (caves/entrances/documents/etc.)     | ❌ | ❌ | ❌ | ✅ | ✅ |
+| Soft delete core content (caves/entrances/documents/etc.) (1) | ❌ | ❌ | ❌ | ✅ | ✅ |
 | List/view soft-deleted core content and guidelines            | ❌ | ❌ | ❌ | ✅ | ✅ |
-| Restore core content (caves/entrances/documents/etc.)         | ❌ | ❌ | ❌ | ✅ | ✅ |
+| Restore core content (caves/entrances/documents/etc.) (1)     | ❌ | ❌ | ❌ | ✅ | ✅ |
 | Soft delete/restore guidelines                                | ❌ | ❌ | ❌ | ✅ | ✅ |
 | Permanently delete core content (caves/entrances/docs/etc.)   | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Permanently delete guidelines                                 | ❌ | ❌ | ❌ | ❌ | ✅ |
@@ -210,6 +210,8 @@ Roles are **not hierarchical**; for instance, an Administrator does not automati
 | View sensitive entrance coordinates                           | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Modify sensitive entrance coordinates                         | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Remove sensitive flag from entrances                          | ❌ | ❌ | ❌ | ❌ | ✅ |
+| Change the sensitivity of an entrance whose sensitivity is locked | ❌ | ❌ | ❌ | ❌ | ✅ |
+| Update/reorder/soft delete/restore locations of a sensitive entrance | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Mark/unmark massif as sensitive                               | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Preview massif sensitivity impact                             | ❌ | ❌ | ❌ | ❌ | ✅ |
 | **User Management**                                           |
@@ -227,12 +229,18 @@ Roles are **not hierarchical**; for instance, an Administrator does not automati
 | Import data from CSV (documents/entrances)                    | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Download full database export                                 | ❌ | ❌ | ✅ | ❌ | ❌ |
 
+(1) Except the locations of a sensitive entrance: updating, reordering, soft-deleting and restoring them is reserved to
+Administrators (see [Sensitive Entrance Data](#sensitive-entrance-data)).
+
 ## Special Permission Cases
 
 ### Sensitive Entrance Data
 - **Coordinates**: Only Administrators can view coordinates of sensitive entrances
 - **Locations**: Sensitive entrance location descriptions are hidden from non-Administrators
-- **Modification**: Only Administrators can remove the sensitive flag or modify coordinates of sensitive entrances
+- **Modification**: Only Administrators can remove the sensitive flag or modify coordinates of sensitive entrances, on
+  `PUT /entrances/{id}` as on `PUT /entrances/{id}/new-entities`
+- **Location changes**: Only Administrators can update, reorder, soft-delete or restore the locations of a sensitive
+  entrance; a duplicate merge by a non-Administrator (`PUT /entrances/{id}/new-entities`) keeps them as they are
 - **Creation**: Any authenticated user can mark an entrance as sensitive, but coordinates are then hidden from their own
   view
 - **Restriction**: Once marked as sensitive, only Administrators can unmark an entrance (remove the sensitive flag)
