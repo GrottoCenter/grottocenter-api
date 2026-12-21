@@ -120,6 +120,13 @@ async function authenticate(email, password) {
 module.exports.authenticate = authenticate;
 
 /**
+ * Format of the codes returned by generateActivationCode (32 random bytes as
+ * lowercase hex). verify-email rejects any other value before the lookup.
+ */
+const ACTIVATION_CODE_PATTERN = /^[0-9a-f]{64}$/;
+module.exports.ACTIVATION_CODE_PATTERN = ACTIVATION_CODE_PATTERN;
+
+/**
  * Generate a cryptographically random activation code
  * @returns {String}
  */

@@ -1,6 +1,7 @@
 const supertest = require('supertest');
 const should = require('should');
 const AuthTokenService = require('../../AuthTokenService');
+const AuthService = require('../../../../api/services/AuthService');
 
 describe('Account change-email', () => {
   let userToken;
@@ -304,7 +305,7 @@ describe('Account change-email', () => {
 
     it('should handle signup verification (null pendingMail) correctly', async () => {
       const signupEmail = 'signup@example.com';
-      const signupCode = 'signup-code-123';
+      const signupCode = AuthService.generateActivationCode();
       await TCaver.create({
         mail: signupEmail,
         nickname: 'Newbie',
@@ -330,14 +331,15 @@ describe('Account change-email', () => {
     });
 
     it('should not return 409 when user own mail equals pendingMail', async () => {
+      const code = AuthService.generateActivationCode();
       await TCaver.updateOne({ id: userId }).set({
         pendingMail: userMail,
-        activationCode: 'own-mail-equal-pending-code',
+        activationCode: code,
         mailIsValid: false,
       });
 
       await supertest(sails.hooks.http.app)
-        .get('/api/v1/verify-email?token=own-mail-equal-pending-code')
+        .get(`/api/v1/verify-email?token=${code}`)
         .expect(200);
 
       const updatedUser = await TCaver.findOne({ id: userId });
@@ -358,15 +360,16 @@ describe('Account change-email', () => {
         pendingMail: pendingEmail,
       });
 
+      const code = AuthService.generateActivationCode();
       try {
         await TCaver.updateOne({ id: userId }).set({
           pendingMail: pendingEmail,
-          activationCode: 'conflict-pending-code',
+          activationCode: code,
           mailIsValid: false,
         });
 
         await supertest(sails.hooks.http.app)
-          .get('/api/v1/verify-email?token=conflict-pending-code')
+          .get(`/api/v1/verify-email?token=${code}`)
           .expect(409);
 
         const updatedUser = await TCaver.findOne({ id: userId });

@@ -1,7 +1,13 @@
 const AccountNotificationService = require('../../../services/AccountNotificationService');
+const AuthService = require('../../../services/AuthService');
+const readStringParam = require('../../../utils/readStringParam');
 
 module.exports = async (req, res) => {
-  const token = req.param('token');
+  const { value: token, error } = readStringParam(req, 'token', {
+    pattern: AuthService.ACTIVATION_CODE_PATTERN,
+    description: 'a 64-character hexadecimal activation code',
+  });
+  if (error) return res.badRequest(error);
 
   if (!token) {
     return res.badRequest('You must provide an activation token.');

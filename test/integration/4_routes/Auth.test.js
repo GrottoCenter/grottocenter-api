@@ -163,26 +163,50 @@ describe('Auth features', () => {
   });
 
   describe('Verify Email', () => {
+    const validCode = AuthService.generateActivationCode();
+    const alreadyVerifiedCode = AuthService.generateActivationCode();
+    const otherUnverifiedCode = AuthService.generateActivationCode();
+    const unverifiedMails = [
+      'verify_email@test.com',
+      'verify_email_other@test.com',
+    ];
+
     before(async () => {
       await TCaver.create({
         mail: 'verify_email@test.com',
         nickname: 'verify_email_test',
         password: await AuthService.createHashedPassword('test'),
         activated: false,
-        activationCode: 'valid_activation_code',
+        activationCode: validCode,
+      });
+      await TCaver.create({
+        mail: 'verify_email_other@test.com',
+        nickname: 'verify_email_other_test',
+        password: await AuthService.createHashedPassword('test'),
+        activated: false,
+        activationCode: otherUnverifiedCode,
       });
       await TCaver.create({
         mail: 'already_verified@test.com',
         nickname: 'already_verified_test',
         password: await AuthService.createHashedPassword('test'),
         activated: true,
-        activationCode: 'already_verified_code',
+        activationCode: alreadyVerifiedCode,
       });
     });
     after(async () => {
-      await TCaver.destroy({ mail: 'verify_email@test.com' });
+      await TCaver.destroy({ mail: unverifiedMails });
       await TCaver.destroy({ mail: 'already_verified@test.com' });
     });
+
+    const expectNoneVerified = async () => {
+      const cavers = await TCaver.find({ mail: unverifiedMails });
+      should(cavers).have.length(2);
+      cavers.forEach((caver) => {
+        should(caver.activated).be.false();
+        should(caver.activationCode).be.a.String().and.have.length(64);
+      });
+    };
 
     it('should return 400 if token is missing', (done) => {
       supertest(sails.hooks.http.app)
@@ -190,17 +214,56 @@ describe('Auth features', () => {
         .expect(400, done);
     });
 
-    it('should return 404 for invalid token', (done) => {
+    it('should return 400 if token is empty', (done) => {
       supertest(sails.hooks.http.app)
         .get('/api/v1/verify-email')
+        .query({ token: '' })
+        .expect(400, done);
+    });
+
+    it('should return 400 for a token that is not a 64-character hex string', async () => {
+      const res = await supertest(sails.hooks.http.app)
+        .get('/api/v1/verify-email')
         .query({ token: 'invalid_code' })
+        .expect(400);
+      should(res.body).have.properties({ code: 'E_BAD_REQUEST' });
+      should(res.body.metadata).deepEqual({ field: 'token' });
+    });
+
+    it('should return 404 for a well-formed unknown token', (done) => {
+      supertest(sails.hooks.http.app)
+        .get('/api/v1/verify-email')
+        .query({ token: 'f'.repeat(64) })
         .expect(404, done);
+    });
+
+    it('should return 400 for a token sent as an object matching one code, without verifying the account', async () => {
+      await supertest(sails.hooks.http.app)
+        .get('/api/v1/verify-email')
+        .query({ token: { startsWith: validCode.slice(0, 16) } })
+        .expect(400);
+      await expectNoneVerified();
+    });
+
+    it('should return 400 for a token sent as an object matching several codes, without verifying any account', async () => {
+      await supertest(sails.hooks.http.app)
+        .get('/api/v1/verify-email')
+        .query({ token: { '!=': 'f'.repeat(64) } })
+        .expect(400);
+      await expectNoneVerified();
+    });
+
+    it('should return 400 for a token sent as an array, without verifying the account', async () => {
+      await supertest(sails.hooks.http.app)
+        .get(`/api/v1/verify-email?token[]=${validCode}`)
+        .expect(400);
+      await expectNoneVerified();
     });
 
     it('should return 200 for valid token and activate the user', async () => {
       await supertest(sails.hooks.http.app)
         .get('/api/v1/verify-email')
-        .query({ token: 'valid_activation_code' })
+        .query({ token: validCode })
         .expect(200);
 
       const user = await TCaver.findOne({ mail: 'verify_email@test.com' });
@@ -212,7 +275,7 @@ describe('Auth features', () => {
     it('should return 200 with already verified message if user is already activated', (done) => {
       supertest(sails.hooks.http.app)
         .get('/api/v1/verify-email')
-        .query({ token: 'already_verified_code' })
+        .query({ token: alreadyVerifiedCode })
         .expect(200)
         .end((err, res) => {
           if (err) {
@@ -235,7 +298,7 @@ describe('Auth features', () => {
         password: await AuthService.createHashedPassword('testtest'),
         activated: false,
         mailIsValid: true,
-        activationCode: 'valid_activation_code',
+        activationCode: AuthService.generateActivationCode(),
       });
       await TCaver.create({
         mail: 'invalid_mail@test.com',
@@ -243,7 +306,7 @@ describe('Auth features', () => {
         password: await AuthService.createHashedPassword('testtest'),
         activated: false,
         mailIsValid: false,
-        activationCode: 'valid_activation_code',
+        activationCode: AuthService.generateActivationCode(),
       });
     });
     after(async () => {
@@ -254,6 +317,13 @@ describe('Auth features', () => {
     it('should return 400 if email is missing', (done) => {
       supertest(sails.hooks.http.app)
         .post('/api/v1/resend-verification-email')
+        .expect(400, done);
+    });
+
+    it('should return 400 if email is not a string', (done) => {
+      supertest(sails.hooks.http.app)
+        .post('/api/v1/resend-verification-email')
+        .send({ email: { mail: 'resend_verify@test.com' } })
         .expect(400, done);
     });
 

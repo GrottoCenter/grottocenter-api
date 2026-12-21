@@ -6864,10 +6864,11 @@ paths:
       parameters:
         - name: token
           in: query
-          description: The activation token for email verification
+          description: The activation token for email verification, as sent in the verification email (64 lowercase hexadecimal characters).
           required: true
           schema:
             type: string
+            pattern: '^[0-9a-f]{64}$'
       responses:
         '200':
           description: Account successfully verified, email change committed, or account was already verified.
@@ -6879,9 +6880,15 @@ paths:
                   message:
                     type: string
         '400':
-          description: You must provide an activation token.
+          description: The activation token is missing, or is not a single string of 64 lowercase hexadecimal characters (structured error with `metadata.field` = `token`).
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/StructuredError'
+                  - type: string
         '404':
-          description: Activation token is invalid or has already been used.
+          description: Activation token is well-formed but unknown or has already been used.
         '409':
           description: Conflict. The new email address is now taken by another account.
         '500':
@@ -6910,7 +6917,7 @@ paths:
         '204':
           description: Email resent successfully. If the user does not exist or is already verified, it returns success silently to prevent account enumeration.
         '400':
-          description: Missing email parameter or the email is marked as invalid.
+          description: Missing email parameter, email not sent as a string (structured error with `metadata.field` = `email`), or the email is marked as invalid.
 
   '/entrances':
     get:
