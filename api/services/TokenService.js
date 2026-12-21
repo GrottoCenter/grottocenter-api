@@ -12,6 +12,9 @@ const tokenSalt = process.env.TOKEN_SALT
   : 'aR4nd0mT0kenSalt';
 module.exports.tokenSalt = tokenSalt;
 
+// Subject of the tokens issued by forgot-password and checked by change-password.
+module.exports.RESET_PASSWORD_SUBJECT = 'Reset password';
+
 // Generates a token from supplied payload
 module.exports.issue = (
   payload,

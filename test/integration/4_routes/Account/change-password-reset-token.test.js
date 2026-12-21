@@ -38,11 +38,14 @@ describe('Account change-password with a reset token', () => {
     });
   });
 
-  const issueResetToken = async (subject = 'Reset password') => {
+  const issueResetToken = async ({
+    subject = TokenService.RESET_PASSWORD_SUBJECT,
+    ttl = sails.config.custom.passwordResetTokenTTL,
+  } = {}) => {
     const caver = await TCaver.findOne({ id: targetCaverId });
     return TokenService.issue(
       { userId: caver.id },
-      sails.config.custom.passwordResetTokenTTL,
+      ttl,
       subject,
       TokenService.getResetPasswordTokenSalt(caver)
     );
@@ -109,11 +112,29 @@ describe('Account change-password with a reset token', () => {
   });
 
   it('answers 403 for a correctly signed token with another subject', async () => {
-    const token = await issueResetToken('Authentication');
+    const token = await issueResetToken({ subject: 'Authentication' });
 
     const res = await sendReset({ password: NEW_PASSWORD, token }).expect(403);
 
     should(res.body).have.property('message', REJECTED);
+    await passwordIsUnchanged();
+  });
+
+  it('answers 403 for a correctly signed token that has expired', async () => {
+    const token = await issueResetToken({ ttl: -10 });
+
+    const res = await sendReset({ password: NEW_PASSWORD, token }).expect(403);
+
+    should(res.body).have.property('message', REJECTED);
+    await passwordIsUnchanged();
+  });
+
+  it('answers 400, not 500, for a token whose payload is not JSON', async () => {
+    const token = `${b64url({ alg: 'HS256', typ: 'JWT' })}.${Buffer.from(
+      'not json'
+    ).toString('base64url')}.AAAA`;
+
+    await sendReset({ password: NEW_PASSWORD, token }).expect(400);
     await passwordIsUnchanged();
   });
 

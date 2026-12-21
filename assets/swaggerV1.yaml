@@ -6360,7 +6360,7 @@ paths:
           description: Reset password token issued by the /forgotPassword route.
           required: true
           schema:
-            $ref: '#/components/schemas/ResetPasswordToken'
+            type: string
       responses:
         '204':
           description: Successful operation
@@ -6368,6 +6368,8 @@ paths:
           description: You must provide a password and a reset password token (a string whose payload holds a numeric userId) in the body of your request. The password must be at least 8 characters long.
         '403':
           description: The password reset token has expired, is invalid, was not issued for a password reset, names an unknown account, or the account is banned. The response is intentionally identical for all cases to prevent information leakage.
+        '500':
+          description: The password reset token could not be verified because of an unexpected error.
 
   '/account/notifications':
     get:
@@ -16478,19 +16480,6 @@ components:
               redirectTo:
                 type: integer
                 nullable: true
-
-    ResetPasswordToken:
-      properties:
-        action:
-          type: string
-        userId:
-          type: integer
-        iat:
-          type: string
-          description: Creation date (Unix time)
-        exp:
-          type: string
-          description: Expiration date (Unix time)
 
     Rigging:
       type: object

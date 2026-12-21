@@ -6,8 +6,6 @@ const RightService = require('../../../services/RightService');
 const TokenService = require('../../../services/TokenService');
 const parseId = require('../../../utils/parseId');
 
-// Subject set by forgot-password when it issues the token.
-const RESET_PASSWORD_SUBJECT = 'Reset password';
 const RESET_TOKEN_REJECTED = 'The password reset token has expired.';
 const JWT_ERRORS = new Set([
   'JsonWebTokenError',
@@ -67,7 +65,13 @@ module.exports = async (req, res) => {
   // The token is signed with a key derived from the caver's own record, so the
   // caver id has to be read before the signature can be checked. Only a plain
   // id may reach the query: any other value would act as Waterline criteria.
-  const decodedToken = jwt.decode(token);
+  let decodedToken = null;
+  try {
+    decodedToken = jwt.decode(token);
+  } catch (err) {
+    // Malformed payload (jws parses it without a try): handled below like any
+    // undecodable token.
+  }
   const userId = parseId(decodedToken?.userId);
   if (userId === null) {
     return res.badRequest("Invalid token, can't decode it.");
@@ -100,12 +104,13 @@ module.exports = async (req, res) => {
     if (JWT_ERRORS.has(err.name)) {
       return res.forbidden(RESET_TOKEN_REJECTED);
     }
+    sails.log.error('Password reset token verification failed:', err);
     return res.serverError(
       'An unexpected error occured when verifying the password reset token.'
     );
   }
   if (
-    verifiedToken.sub !== RESET_PASSWORD_SUBJECT ||
+    verifiedToken.sub !== TokenService.RESET_PASSWORD_SUBJECT ||
     parseId(verifiedToken.userId) !== userId
   ) {
     return res.forbidden(RESET_TOKEN_REJECTED);
