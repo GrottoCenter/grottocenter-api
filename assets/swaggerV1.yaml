@@ -913,7 +913,8 @@ paths:
                 password:
                   type: string
                   minLength: 12
-                  description: New password, at least 12 characters, with an uppercase letter, a lowercase letter, a digit and a special character
+                  description: >-
+                    New password, at least 12 characters, with an uppercase letter, a lowercase letter, a digit and a special character (one of !@#$%^&*()_+-=[]{}|;:'",.<>?/~`)
                 currentPassword:
                   type: string
                   description: Current password (required when changing password)
@@ -6352,7 +6353,8 @@ paths:
       parameters:
         - name: password
           in: query
-          description: New password of the account, at least 12 characters, with an uppercase letter, a lowercase letter, a digit and a special character
+          description: >-
+            New password of the account, at least 12 characters, with an uppercase letter, a lowercase letter, a digit and a special character (one of !@#$%^&*()_+-=[]{}|;:'",.<>?/~`)
           required: true
           schema:
             type: string
@@ -6367,7 +6369,8 @@ paths:
         '204':
           description: Successful operation
         '400':
-          description: You must provide a password and a reset password token (a string whose payload holds a numeric userId) in the body of your request. The password must have at least 12 characters, with an uppercase letter, a lowercase letter, a digit and a special character.
+          description: >-
+            You must provide a password and a reset password token (a string whose payload holds a numeric userId) in the body of your request. The password must have at least 12 characters, with an uppercase letter, a lowercase letter, a digit and a special character (one of !@#$%^&*()_+-=[]{}|;:'",.<>?/~`).
         '403':
           description: The password reset token has expired, is invalid, was not issued for a password reset, names an unknown account, the account is banned, or the account was banned or its password changed while the reset was processed. The response is intentionally identical for all cases to prevent information leakage.
         '500':
@@ -6813,7 +6816,8 @@ paths:
                 password:
                   type: string
                   minLength: 12
-                  description: Password of the account, at least 12 characters, with an uppercase letter, a lowercase letter, a digit and a special character
+                  description: >-
+                    Password of the account, at least 12 characters, with an uppercase letter, a lowercase letter, a digit and a special character (one of !@#$%^&*()_+-=[]{}|;:'",.<>?/~`)
                 language:
                   type: string
                   description: Preferred language as an ISO 639-3 code (e.g. "fra", "eng", "deu"). If omitted, defaults to unset.
