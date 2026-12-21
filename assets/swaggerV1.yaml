@@ -11491,6 +11491,13 @@ paths:
 
         Devices and sensor configurations must exist before import — they are not
         created by this endpoint.
+
+        **Limits.** A file is accepted up to 20 MB, 200,000 data rows (blank
+        lines, the header, and the rows removed by `skipFirstRows` /
+        `skipLastRows` are not counted), 100 columns per line (excluded
+        columns and the header line included) and 1,000,000 cells (data
+        rows × non-excluded columns). Split a longer series into several
+        imports.
       security:
         - bearerAuth: []
       requestBody:
@@ -11506,7 +11513,7 @@ paths:
                 file:
                   type: string
                   format: binary
-                  description: The raw CSV/TSV/TXT data file (max 100 MB)
+                  description: The raw CSV/TSV/TXT data file (max 20 MB, 200,000 data rows, 100 columns, 1,000,000 cells)
                 profile:
                   type: string
                   description: |
@@ -11565,6 +11572,11 @@ paths:
         '400':
           description: |
             Validation error. Possible error codes:
+            - IMPORT_MISSING_FILE: No file in the `file` form field
+            - IMPORT_MISSING_PROFILE: No `profile` form field
+            - IMPORT_MALFORMED_PROFILE: The `profile` field is not valid JSON
+            - IMPORT_FILE_TOO_LARGE: The file is over 20 MB
+            - IMPORT_LIMIT_EXCEEDED: The file has more than 200,000 data rows, a line of more than 100 columns, or more than 1,000,000 cells; reading stops at the first line over the limit, which the message names
             - IMPORT_VALIDATION_ERROR: Invalid profile, conflicting locations, legacy label without an ID, or invalid newPoint fields
             - IMPORT_REFERENCE_ERROR: Missing or deleted reference, point/cave mismatch, or a point moved or cave removed during import
             - IMPORT_PARSE_ERROR: File cannot be parsed (encoding, delimiter, empty)
@@ -15569,6 +15581,7 @@ components:
             - IMPORT_MISSING_PROFILE
             - IMPORT_MALFORMED_PROFILE
             - IMPORT_FILE_TOO_LARGE
+            - IMPORT_LIMIT_EXCEEDED
             - IMPORT_VALIDATION_ERROR
             - IMPORT_REFERENCE_ERROR
             - IMPORT_PARSE_ERROR

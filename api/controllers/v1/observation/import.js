@@ -4,7 +4,8 @@
  * POST /api/v1/observations/import
  *
  * Accepts a multipart/form-data request with:
- *   - `file`    — raw CSV/TSV/TXT data file (max 100 MB)
+ *   - `file`    — raw CSV/TSV/TXT data file (limits in
+ *                 api/services/observation-import/limits.js)
  *   - `profile` — JSON string describing how to parse the file
  *
  * On success returns HTTP 200 with a JSON import summary.
@@ -14,8 +15,11 @@
 const ObservationImportService = require('../../../services/ObservationImportService');
 const ControllerService = require('../../../services/ControllerService');
 const isBlank = require('../../../utils/isBlank');
+const {
+  MAX_FILE_SIZE_BYTES,
+} = require('../../../services/observation-import/limits');
 
-const MAX_FILE_SIZE = 100 * 1024 * 1024; // 100 MB in bytes
+const MAX_FILE_SIZE_MB = MAX_FILE_SIZE_BYTES / (1024 * 1024);
 
 // Error codes that map to HTTP 400
 const BAD_REQUEST_CODES = new Set([
@@ -24,6 +28,7 @@ const BAD_REQUEST_CODES = new Set([
   'IMPORT_PARSE_ERROR',
   'IMPORT_TIMESTAMP_ERROR',
   'IMPORT_CONVERSION_ERROR',
+  'IMPORT_LIMIT_EXCEEDED',
 ]);
 
 /**
@@ -98,13 +103,13 @@ module.exports = async (req, res) => {
   }
 
   // -------------------------------------------------------------------------
-  // 3. Check file size (> 100 MB → 400)
+  // 3. Check file size (> MAX_FILE_SIZE_BYTES → 400)
   // -------------------------------------------------------------------------
-  if (file.size > MAX_FILE_SIZE) {
+  if (file.size > MAX_FILE_SIZE_BYTES) {
     return res.badRequest(
       formatImportError(req, {
         code: 'IMPORT_FILE_TOO_LARGE',
-        message: `The uploaded file exceeds the maximum allowed size of 100 MB (received ${Math.round(file.size / (1024 * 1024))} MB).`,
+        message: `The uploaded file exceeds the maximum allowed size of ${MAX_FILE_SIZE_MB} MB (received ${(file.size / (1024 * 1024)).toFixed(1)} MB).`,
         details: [],
       })
     );
