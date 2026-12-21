@@ -4,8 +4,17 @@ const AccountNotificationService = require('../../../services/AccountNotificatio
 const AuthService = require('../../../services/AuthService');
 const RightService = require('../../../services/RightService');
 const TokenService = require('../../../services/TokenService');
+const parseId = require('../../../utils/parseId');
 
-// eslint-disable-next-line consistent-return
+// Subject set by forgot-password when it issues the token.
+const RESET_PASSWORD_SUBJECT = 'Reset password';
+const RESET_TOKEN_REJECTED = 'The password reset token has expired.';
+const JWT_ERRORS = new Set([
+  'JsonWebTokenError',
+  'TokenExpiredError',
+  'NotBeforeError',
+]);
+
 module.exports = async (req, res) => {
   const password = req.param('password');
 
@@ -51,86 +60,83 @@ module.exports = async (req, res) => {
     return res.ok();
   }
   const token = req.param('token');
-  if (!token) {
+  if (!token || typeof token !== 'string') {
     return res.badRequest('You must provide a reset password token.');
   }
 
-  // Get user
+  // The token is signed with a key derived from the caver's own record, so the
+  // caver id has to be read before the signature can be checked. Only a plain
+  // id may reach the query: any other value would act as Waterline criteria.
   const decodedToken = jwt.decode(token);
-  if (!decodedToken || decodedToken.userId === undefined) {
+  const userId = parseId(decodedToken?.userId);
+  if (userId === null) {
     return res.badRequest("Invalid token, can't decode it.");
   }
 
-  const userFound = await TCaver.findOne(decodedToken.userId);
-  if (!userFound) {
-    return res.notFound({
-      message: `User with id ${decodedToken.userId} not found.`,
-    });
-  }
+  // From here on every rejection gets the same answer, so that the response
+  // tells nothing about the account (existence, ban, or which check failed).
 
-  // Block banned cavers — return same response as expired token to hide ban status
+  const userFound = await TCaver.findOne({ id: userId });
+  if (!userFound) {
+    return res.forbidden(RESET_TOKEN_REJECTED);
+  }
   if (userFound.banned === true) {
     sails.log.warn(
       `Banned caver ${userFound.id} attempted password change via reset token`
     );
-    return res.forbidden('The password reset token has expired.');
+    return res.forbidden(RESET_TOKEN_REJECTED);
   }
 
-  // Check token
-  const verifyTokenCallback = async (err) => {
-    if (err) {
-      switch (err.name) {
-        case 'TokenExpiredError':
-          return res.forbidden('The password reset token has expired.');
-        case 'JsonWebTokenError':
-          return res.forbidden(
-            'The password reset token signature is invalid.'
-          );
-        default:
-          return res.serverError(
-            'An unexpected error occured when verifying the password reset token.'
-          );
-      }
-    }
-
-    // Update password request
-    await TCaver.updateOne({
-      id: decodedToken.userId,
-    }).set({
-      password: await AuthService.createHashedPassword(password),
+  let verifiedToken;
+  try {
+    verifiedToken = await new Promise((resolve, reject) => {
+      TokenService.verify(
+        token,
+        (err, decoded) => (err ? reject(err) : resolve(decoded)),
+        TokenService.getResetPasswordTokenSalt(userFound)
+      );
     });
-
-    // Revoke all existing tokens for admin users (fire-and-forget)
-    const caverWithGroups = await TCaver.findOne({
-      id: decodedToken.userId,
-    }).populate('groups');
-    if (
-      caverWithGroups &&
-      RightService.hasGroup(
-        caverWithGroups.groups,
-        RightService.G.ADMINISTRATOR
-      )
-    ) {
-      BlacklistService.revoke(decodedToken.userId).catch((revokeErr) => {
-        sails.log.error(
-          `Failed to revoke tokens for admin caver ${decodedToken.userId} after password reset:`,
-          revokeErr
-        );
-      });
+  } catch (err) {
+    if (JWT_ERRORS.has(err.name)) {
+      return res.forbidden(RESET_TOKEN_REJECTED);
     }
+    return res.serverError(
+      'An unexpected error occured when verifying the password reset token.'
+    );
+  }
+  if (
+    verifiedToken.sub !== RESET_PASSWORD_SUBJECT ||
+    parseId(verifiedToken.userId) !== userId
+  ) {
+    return res.forbidden(RESET_TOKEN_REJECTED);
+  }
 
-    AccountNotificationService.notifyPasswordChanged({
-      email: userFound.mail,
-      nickname: userFound.nickname,
-      languageId: userFound.language,
-    });
+  // Update password request
+  await TCaver.updateOne({ id: userId }).set({
+    password: await AuthService.createHashedPassword(password),
+  });
 
-    return res.ok();
-  };
-
-  TokenService.verify(
-    token,
-    verifyTokenCallback,
-    TokenService.getResetPasswordTokenSalt(userFound)
+  // Revoke all existing tokens for admin users (fire-and-forget)
+  const caverWithGroups = await TCaver.findOne({ id: userId }).populate(
+    'groups'
   );
+  if (
+    caverWithGroups &&
+    RightService.hasGroup(caverWithGroups.groups, RightService.G.ADMINISTRATOR)
+  ) {
+    BlacklistService.revoke(userId).catch((revokeErr) => {
+      sails.log.error(
+        `Failed to revoke tokens for admin caver ${userId} after password reset:`,
+        revokeErr
+      );
+    });
+  }
+
+  AccountNotificationService.notifyPasswordChanged({
+    email: userFound.mail,
+    nickname: userFound.nickname,
+    languageId: userFound.language,
+  });
+
+  return res.ok();
 };
