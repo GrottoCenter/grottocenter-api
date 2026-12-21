@@ -101,6 +101,14 @@ describe('Account change-password with a reset token', () => {
     }).expect(400);
   });
 
+  it('answers 400 for a userId of 0', async () => {
+    await sendReset({
+      password: NEW_PASSWORD,
+      token: unsignedToken({ userId: 0 }),
+    }).expect(400);
+    await passwordIsUnchanged();
+  });
+
   it('answers 403, not 404, for an unknown caver id', async () => {
     const res = await sendReset({
       password: NEW_PASSWORD,
