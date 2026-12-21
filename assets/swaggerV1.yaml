@@ -912,7 +912,8 @@ paths:
                   description: New email address
                 password:
                   type: string
-                  description: New password (minimum 8 characters)
+                  minLength: 12
+                  description: New password, at least 12 characters, with an uppercase letter, a lowercase letter, a digit and a special character
                 currentPassword:
                   type: string
                   description: Current password (required when changing password)
@@ -6358,10 +6359,11 @@ paths:
       parameters:
         - name: password
           in: query
-          description: New password of the account, must be at least 8 characters long
+          description: New password of the account, at least 12 characters, with an uppercase letter, a lowercase letter, a digit and a special character
           required: true
           schema:
             type: string
+            minLength: 12
         - name: token
           in: query
           description: Reset password token issued by the /forgotPassword route.
@@ -6372,9 +6374,9 @@ paths:
         '204':
           description: Successful operation
         '400':
-          description: You must provide a password and a reset password token (a string whose payload holds a numeric userId) in the body of your request. The password must be at least 8 characters long.
+          description: You must provide a password and a reset password token (a string whose payload holds a numeric userId) in the body of your request. The password must have at least 12 characters, with an uppercase letter, a lowercase letter, a digit and a special character.
         '403':
-          description: The password reset token has expired, is invalid, was not issued for a password reset, names an unknown account, or the account is banned. The response is intentionally identical for all cases to prevent information leakage.
+          description: The password reset token has expired, is invalid, was not issued for a password reset, names an unknown account, the account is banned, or the account was banned or its password changed while the reset was processed. The response is intentionally identical for all cases to prevent information leakage.
         '500':
           description: The password reset token could not be verified because of an unexpected error.
 
@@ -6817,7 +6819,8 @@ paths:
                   description: Real surname of the user
                 password:
                   type: string
-                  description: Password of the account
+                  minLength: 12
+                  description: Password of the account, at least 12 characters, with an uppercase letter, a lowercase letter, a digit and a special character
                 language:
                   type: string
                   description: Preferred language as an ISO 639-3 code (e.g. "fra", "eng", "deu"). If omitted, defaults to unset.

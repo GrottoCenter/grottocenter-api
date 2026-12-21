@@ -1,5 +1,6 @@
 const supertest = require('supertest');
 const should = require('should');
+const sinon = require('sinon');
 
 const NEW_PASSWORD = 'New_password1!';
 const REJECTED = 'The password reset token has expired.';
@@ -20,11 +21,14 @@ const sendReset = (body) =>
 
 describe('Account change-password with a reset token', () => {
   let TokenService;
+  let AuthService;
   let originalPasswordHash;
 
   before(() => {
     // eslint-disable-next-line global-require
     TokenService = require('../../../../api/services/TokenService');
+    // eslint-disable-next-line global-require
+    AuthService = require('../../../../api/services/AuthService');
   });
 
   beforeEach(async () => {
@@ -33,8 +37,10 @@ describe('Account change-password with a reset token', () => {
   });
 
   afterEach(async () => {
+    sinon.restore();
     await TCaver.updateOne({ id: targetCaverId }).set({
       password: originalPasswordHash,
+      banned: false,
     });
   });
 
@@ -136,6 +142,42 @@ describe('Account change-password with a reset token', () => {
 
     await sendReset({ password: NEW_PASSWORD, token }).expect(400);
     await passwordIsUnchanged();
+  });
+
+  // Runs `change` against the caver while the new password is being hashed,
+  // after every check on the token has passed.
+  const changeCaverDuringHashing = (change) => {
+    const { createHashedPassword } = AuthService;
+    return sinon
+      .stub(AuthService, 'createHashedPassword')
+      .callsFake(async (plain) => {
+        await TCaver.updateOne({ id: targetCaverId }).set(change);
+        return createHashedPassword(plain);
+      });
+  };
+
+  it('answers 403 and keeps the password when the caver is banned during hashing', async () => {
+    const token = await issueResetToken();
+    const hashStub = changeCaverDuringHashing({ banned: true });
+
+    const res = await sendReset({ password: NEW_PASSWORD, token }).expect(403);
+
+    should(hashStub.callCount).equal(1);
+    should(res.body).have.property('message', REJECTED);
+    await passwordIsUnchanged();
+  });
+
+  it('answers 403 and keeps the newer password when it changes during hashing', async () => {
+    const token = await issueResetToken();
+    const newerHash = 'newer-hash-set-meanwhile';
+    const hashStub = changeCaverDuringHashing({ password: newerHash });
+
+    const res = await sendReset({ password: NEW_PASSWORD, token }).expect(403);
+
+    should(hashStub.callCount).equal(1);
+    should(res.body).have.property('message', REJECTED);
+    const caver = await TCaver.findOne({ id: targetCaverId });
+    should(caver.password).equal(newerHash);
   });
 
   it('answers 400 when the token is not a string', async () => {
