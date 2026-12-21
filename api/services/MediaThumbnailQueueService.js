@@ -18,15 +18,17 @@ const isStored = (key) =>
 // Hold a short shared lock on the document so a concurrent soft delete
 // cannot commit between checking visibility and publishing the file row.
 // The file predicates also serialize competing attempts and hard deletes.
-async function publish(file, paths) {
+async function publish(file, paths, signal) {
   return sails.getDatastore().transaction(async (db) => {
+    signal.throwIfAborted();
     const { rows } = await CommonService.query(
       'SELECT id FROM t_document WHERE id = $1 AND is_deleted = false AND redirect_to IS NULL FOR SHARE',
       [file.document],
       db
     );
+    signal.throwIfAborted();
     if (!rows.length) return undefined;
-    return TFile.updateOne({
+    const updated = await TFile.updateOne({
       id: file.id,
       document: file.document,
       path: file.path,
@@ -41,6 +43,10 @@ async function publish(file, paths) {
         thumbnailLarge: paths.large ?? null,
       })
       .usingConnection(db);
+    // Either statement can wait on a lock. Throw inside the transaction
+    // so a cancelled replacement rolls back before blob cleanup.
+    signal.throwIfAborted();
+    return updated;
   });
 }
 
@@ -55,7 +61,7 @@ async function store(file, buffers, signal) {
   try {
     await storage.storeMediaThumbnails(buffers, paths, signal);
     signal.throwIfAborted();
-    updated = await publish(file, paths);
+    updated = await publish(file, paths, signal);
   } catch (error) {
     // A lost database response can hide a committed update. If the read
     // also fails, leave the blobs intact rather than break a published URL.

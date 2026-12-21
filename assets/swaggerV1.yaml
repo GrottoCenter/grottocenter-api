@@ -2580,6 +2580,8 @@ paths:
         even then. The positions of points on the document are removed, merge
         or not: their coordinates only make sense in that document's reference
         frame. The points keep their positions on other documents.
+        A permanent merge requires all source attachments to be validated.
+        A conflict leaves both documents unchanged.
       security:
         - bearerAuth: []
       parameters:
@@ -2625,6 +2627,8 @@ paths:
           description: You are not authorized to delete a document, or `isPermanent=true` without the Administrator role.
         '404':
           description: Document not found.
+        '409':
+          description: The source document has unvalidated attachments and cannot be permanently merged.
     get:
       tags:
         - documents
@@ -2649,7 +2653,10 @@ paths:
             type: string
         - name: requireUpdate
           in: query
-          description: Specify if you want to retrieve the current update (not validated) of the document
+          description: >-
+            Retrieve the proposed update. For a deleted document, only a moderator
+            or administrator can preview the update. Other callers receive the
+            same partial record as an ordinary read, without attachments.
           required: false
           schema:
             allOf:

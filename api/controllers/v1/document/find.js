@@ -8,9 +8,11 @@ const {
 } = require('../../../services/mapping/converters');
 const readBoolParam = require('../../../utils/readBoolParam');
 
-async function getModifiedDocumentData(documentId) {
+async function getModifiedDocumentData(documentId, canViewDeleted) {
   const source = await TDocument.findOne(documentId);
-  if (!source) return null;
+  // The pending snapshot predates deletion. Fall back to the ordinary
+  // redacted response before resolving any pending attachments.
+  if (!source || (source.isDeleted && !canViewDeleted)) return null;
   const { id, modifiedDocJson, identifierPdfPageOffset, cave } = source;
   if (modifiedDocJson === null) return null;
 
@@ -27,6 +29,7 @@ async function getModifiedDocumentData(documentId) {
     documentId,
     documentData
   );
+  populatedDoc.isDeleted = source.isDeleted;
   populatedDoc.descriptions = [descriptionData];
   // A document update leaves the cave to the cave linking endpoint, so the
   // pending change has none: keep the stored cave to resolve the link (#1735).
@@ -95,7 +98,7 @@ async function getModifiedDocumentData(documentId) {
 module.exports = async (req, res) => {
   const documentId = Number(req.param('id'));
 
-  const hasRight = RightService.canViewDeleted(req.token?.groups);
+  const canViewDeleted = RightService.canViewDeleted(req.token?.groups);
 
   const { value: requireUpdate, error: requireUpdateError } = readBoolParam(
     req,
@@ -106,7 +109,8 @@ module.exports = async (req, res) => {
 
   let document;
   // Get the modified document
-  if (requireUpdate) document = await getModifiedDocumentData(documentId);
+  if (requireUpdate)
+    document = await getModifiedDocumentData(documentId, canViewDeleted);
 
   // Get the base document
   if (!document)
@@ -131,6 +135,6 @@ module.exports = async (req, res) => {
     document,
     params,
     res,
-    document.isDeleted && !hasRight ? toDeletedEntity : toDocument
+    document.isDeleted && !canViewDeleted ? toDeletedEntity : toDocument
   );
 };

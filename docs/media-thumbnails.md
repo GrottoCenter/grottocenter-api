@@ -47,7 +47,7 @@ Queue outages leave uploads usable. Storage and database failures propagate to p
 
 Each attempt uploads to unique keys under `thumbnails/<size>/media/v1/`. The worker locks the active parent briefly and conditionally updates all three paths together. Competing attempts verify the original file, document, format, path and previous variants. Losers remove their uploads. A failed commit acknowledgment triggers a read before cleanup. If the database stays unavailable or the process crashes, unreferenced blobs may remain. Verify references and rule out in-flight work before any manual cleanup.
 
-Soft deletion preserves published derivatives and blocks new publication. A restored document can be backfilled. Permanent deletion includes pending files and removes their derivatives on a best-effort basis. A merge moves attachments to the target document.
+Soft deletion preserves published derivatives and blocks new publication. Only moderators and administrators can preview a deleted document's pending edits. A restored document can be backfilled. Permanent deletion includes pending files and removes their derivatives on a best-effort basis. A permanent merge returns HTTP 409 before changing either document if the source has unvalidated attachments. Once all attachments are validated, a merge moves them to the target document.
 
 ## Rollout and backfill
 

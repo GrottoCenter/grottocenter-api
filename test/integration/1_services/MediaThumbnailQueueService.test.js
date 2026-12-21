@@ -246,6 +246,47 @@ describe('MediaThumbnailQueueService', () => {
     should((await TFile.findOne(file.id)).thumbnailSmall).be.null();
   });
 
+  ['lock', 'update'].forEach((stage) => {
+    it(`rolls back a replacement cancelled during the publication ${stage}`, async () => {
+      stubRender();
+      const previous = `thumbnails/small/media/v1/${file.id}-old.webp`;
+      await TFile.updateOne(file.id).set({ thumbnailSmall: previous });
+      const controller = new AbortController();
+      const query = CommonService.query.bind(CommonService);
+      sinon.stub(CommonService, 'query').callsFake(async (...args) => {
+        const result = await query(...args);
+        if (stage === 'lock' && args[0].includes('FOR SHARE'))
+          controller.abort();
+        return result;
+      });
+      const update = TFile.updateOne.bind(TFile);
+      const write = sinon.stub(TFile, 'updateOne').callsFake((criteria) => ({
+        set: (values) => ({
+          usingConnection: async (db) => {
+            const result = await update(criteria)
+              .set(values)
+              .usingConnection(db);
+            if (stage === 'update') controller.abort();
+            return result;
+          },
+        }),
+      }));
+      await should(
+        queue.processFile(file.id, {
+          signal: controller.signal,
+          replace: [previous, null, null],
+        })
+      ).be.rejectedWith({ name: 'AbortError' });
+      should(write.called).equal(stage === 'update');
+      should((await TFile.findOne(file.id)).thumbnailSmall).equal(previous);
+      should(upload.callCount).equal(2);
+      should(remove.callCount).equal(2);
+      for (const call of upload.getCalls()) {
+        should(remove.calledWith(call.args[0])).be.true();
+      }
+    });
+  });
+
   it('removes all losing uploads when deleted during storage', async () => {
     stubRender();
     upload.onFirstCall().callsFake(() => TFile.destroyOne(file.id));

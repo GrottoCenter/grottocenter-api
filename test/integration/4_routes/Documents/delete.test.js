@@ -104,6 +104,75 @@ describe('Document delete', () => {
         .expect(200);
     });
 
+    [false, true].forEach((mixed) => {
+      const kind = mixed ? 'mixed' : 'pending-only';
+      it(`refuses a permanent merge of ${kind} attachments before changing either document`, async () => {
+        const base = { author: 1, type: 1, license: 1 };
+        const proposal = {
+          reviewerId: 2,
+          documentData: { type: 17 },
+          descriptionData: { title: 'Target proposal', body: 'Test' },
+        };
+        const target = await TDocument.create({
+          ...base,
+          modifiedDocJson: proposal,
+        }).fetch();
+        const source = await TDocument.create({
+          ...base,
+          isDeleted: mixed,
+        }).fetch();
+        try {
+          const attachment = {
+            document: source.id,
+            fileFormat: 1,
+            fileName: 'pending.pdf',
+            path: 'pending.pdf',
+            dateInscription: new Date(),
+            thumbnailSmall: 'thumbnails/small/pending.webp',
+          };
+          const pending = await TFile.create({
+            ...attachment,
+            isValidated: false,
+          }).fetch();
+          if (mixed) {
+            await TFile.create({
+              ...attachment,
+              fileName: 'accepted.pdf',
+              path: 'accepted.pdf',
+              isValidated: true,
+            });
+          }
+          await TDocument.updateOne(source.id).set({
+            modifiedDocJson: { ...proposal, newFiles: [pending] },
+          });
+          await supertest(sails.hooks.http.app)
+            .delete(
+              `/api/v1/documents/${source.id}?isPermanent=true&entityId=${target.id}`
+            )
+            .set('Authorization', adminToken)
+            .expect(409);
+          const saved = await TDocument.findOne(source.id);
+          should(saved.isDeleted).equal(mixed);
+          should(saved.redirectTo).be.null();
+          should(saved.modifiedDocJson.newFiles[0].id).equal(pending.id);
+          should((await TDocument.findOne(target.id)).modifiedDocJson).eql(
+            proposal
+          );
+          should(await TFile.count({ document: source.id })).equal(
+            mixed ? 2 : 1
+          );
+          should(await TFile.findOne(pending.id)).containDeep({
+            document: source.id,
+            isValidated: false,
+            thumbnailSmall: attachment.thumbnailSmall,
+          });
+        } finally {
+          await TFile.destroy({ document: [source.id, target.id] });
+          await TDocument.destroy({ id: [source.id, target.id] });
+        }
+      });
+    });
+
     it('permanently deletes pending attachments and their thumbnails', async () => {
       const doc = await TDocument.create({
         author: 1,
@@ -174,17 +243,35 @@ describe('Document delete', () => {
         isDeleted: true,
       }).fetch();
 
-      await supertest(sails.hooks.http.app)
-        .delete(
-          `/api/v1/documents/${doc.id}?isPermanent=true&entityId=${targetDoc.id}`
-        )
-        .set('Authorization', adminToken)
-        .set('Content-type', 'application/json')
-        .set('Accept', 'application/json')
-        .expect(200);
+      const file = await TFile.create({
+        document: doc.id,
+        fileFormat: 1,
+        fileName: 'accepted.pdf',
+        path: 'accepted.pdf',
+        dateInscription: new Date(),
+        thumbnailSmall: 'thumbnails/small/accepted.webp',
+        isValidated: true,
+      }).fetch();
+      try {
+        await supertest(sails.hooks.http.app)
+          .delete(
+            `/api/v1/documents/${doc.id}?isPermanent=true&entityId=${targetDoc.id}`
+          )
+          .set('Authorization', adminToken)
+          .set('Content-type', 'application/json')
+          .set('Accept', 'application/json')
+          .expect(200);
 
-      const deleted = await TDocument.findOne(doc.id);
-      should(deleted).be.undefined();
+        should(await TDocument.findOne(doc.id)).be.undefined();
+        should(await TFile.findOne(file.id)).containDeep({
+          document: targetDoc.id,
+          isValidated: true,
+          thumbnailSmall: file.thumbnailSmall,
+        });
+      } finally {
+        await TFile.destroy({ id: file.id });
+        await TDocument.destroy({ id: [doc.id, targetDoc.id] });
+      }
     });
 
     it('should permanently delete a document with entrance associations', async () => {

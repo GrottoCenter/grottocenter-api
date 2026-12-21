@@ -43,6 +43,20 @@ module.exports = async (req, res) => {
     return res.notFound({ message: `Document of id ${documentId} not found.` });
   }
 
+  // A merge moves files but discards the source's pending edit. Reject it
+  // before redirecting or soft-deleting the source so it can still be reviewed.
+  const mergeIntoId = parseInt(req.param('entityId'), 10);
+  const hasTarget = !Number.isNaN(mergeIntoId);
+  if (
+    deletePermanently &&
+    hasTarget &&
+    (await TFile.count({ document: documentId, isValidated: false }))
+  ) {
+    return res.conflict(
+      'Cannot merge a document with unvalidated attachments. Review the attachments first.'
+    );
+  }
+
   // Built before the document is touched: once it is gone, there is nothing
   // left to read it from. Nothing is written until the delete went through
   const pendingNotification =
@@ -56,11 +70,10 @@ module.exports = async (req, res) => {
     );
 
   if (!document.isDeleted) {
-    const redirectTo = parseInt(req.param('entityId'), 10);
-    if (!Number.isNaN(redirectTo)) {
-      document.redirectTo = redirectTo;
+    if (hasTarget) {
+      document.redirectTo = mergeIntoId;
       await TDocument.updateOne(documentId)
-        .set({ redirectTo })
+        .set({ redirectTo: mergeIntoId })
         .catch(() => {});
     }
 
@@ -75,8 +88,7 @@ module.exports = async (req, res) => {
     );
   }
 
-  const mergeIntoId = parseInt(req.param('entityId'), 10);
-  let shouldMergeInto = !Number.isNaN(mergeIntoId);
+  let shouldMergeInto = hasTarget;
   let mergeIntoEntity;
   if (shouldMergeInto) {
     mergeIntoEntity = await DocumentService.appendPopulateForFullDocument(
@@ -152,7 +164,7 @@ module.exports = async (req, res) => {
     // The public document only contains validated attachments. Pending files
     // reference the same document and can already have stored thumbnails.
     if (shouldMergeInto) {
-      await TFile.update({ document: documentId }).set({
+      await TFile.update({ document: documentId, isValidated: true }).set({
         document: mergeIntoId,
       });
     } else {
