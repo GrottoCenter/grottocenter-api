@@ -100,7 +100,8 @@ const execute = async (file, profile, requestAuthorId) => {
   try {
     parsedResult = Parser.parse(file.buffer, profile);
   } catch (err) {
-    // A file over the row, column or cell limit (IMPORT_LIMIT_EXCEEDED)
+    // A file over one of the limits of ./observation-import/limits.js
+    // (IMPORT_LIMIT_EXCEEDED)
     if (err.importCode) {
       throw new ImportError(err.importCode, err.message, err.details || []);
     }

@@ -18,6 +18,10 @@
  *   is answered 413 before anything is read, and so is a chunked body once it
  *   goes over it.
  */
+const {
+  MAX_FILE_SIZE_BYTES,
+} = require('../api/services/observation-import/limits');
+
 const MB = 1024 * 1024;
 
 // AvatarService.MAX_AVATAR_BYTES, checked by the avatar route tests
@@ -43,15 +47,19 @@ const document = {
   maxBytes: 300 * MB,
 };
 
-// The data file and its JSON `profile`
-const OBSERVATION_FILE_SIZE = 100 * MB;
+// The data file and its JSON `profile`. The import controller answers a file
+// over MAX_FILE_SIZE_BYTES with IMPORT_FILE_TOO_LARGE; the body may carry
+// 2 MB more for the profile and the multipart framing. The file limit equals
+// the body limit: a file cannot reach it before the body goes over maxBytes,
+// so a file too large for the controller check gets the 413, not multer's 400.
+const OBSERVATION_BODY_SIZE = MAX_FILE_SIZE_BYTES + 2 * MB;
 const observationImport = {
   field: 'file',
   maxFiles: 1,
-  fileSize: OBSERVATION_FILE_SIZE,
+  fileSize: OBSERVATION_BODY_SIZE,
   fields: 10,
   fieldSize: MB,
-  maxBytes: OBSERVATION_FILE_SIZE + 2 * MB,
+  maxBytes: OBSERVATION_BODY_SIZE,
 };
 
 module.exports.multipartUploads = {

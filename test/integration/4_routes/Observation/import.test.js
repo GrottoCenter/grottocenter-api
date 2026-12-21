@@ -245,6 +245,17 @@ describe('POST /api/v1/observations/import - size limits', () => {
     should(execute.callCount).equal(0);
   }).timeout(30000);
 
+  // The multipart limits of the route must leave the size check to the
+  // controller for any body the route accepts.
+  it('rejects a file just under the route body limit with IMPORT_FILE_TOO_LARGE', async () => {
+    const { maxBytes } = sails.config.multipartUploads['v1/observation/import'];
+    const content = Buffer.alloc(maxBytes - 64 * 1024, ' ');
+
+    const res = await post(content).expect(400);
+
+    should(res.body).have.property('code', 'IMPORT_FILE_TOO_LARGE');
+  }).timeout(30000);
+
   it('rejects more than 200,000 data rows with IMPORT_LIMIT_EXCEEDED', async () => {
     const lines = Array.from(
       { length: 200001 },

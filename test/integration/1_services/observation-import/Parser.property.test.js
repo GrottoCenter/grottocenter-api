@@ -449,6 +449,57 @@ describe('Parser - Property: line breaks and blank lines do not change the rows'
 });
 
 // ---------------------------------------------------------------------------
+// Property: quoted fields round-trip
+//
+// For any matrix of cells (commas, quotes and spaces included, no line
+// breaks), written with RFC 4180 quoting where a cell needs it and optionally
+// elsewhere, the parser SHALL return the cells unchanged.
+// ---------------------------------------------------------------------------
+
+const anyCellArb = fc
+  .array(fc.constantFrom('a', '1', ' ', '"', ',', '.'), { maxLength: 12 })
+  .map((chars) => chars.join(''));
+
+const quoteCell = (cell, forceQuotes) =>
+  forceQuotes || /[",]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
+
+describe('Parser - Property: quoted fields round-trip', () => {
+  it('returns the written cells for any mix of quoted and unquoted cells', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 2, max: 5 }).chain((numCols) =>
+          fc.array(
+            fc.array(fc.tuple(anyCellArb, fc.boolean()), {
+              minLength: numCols,
+              maxLength: numCols,
+            }),
+            { minLength: 1, maxLength: 20 }
+          )
+        ),
+        (matrix) => {
+          // Cells hold no semicolon or tab, so the comma is the detected
+          // delimiter
+          const header = matrix[0].map((_, i) => `c${i}`).join(',');
+          const csv = `${header}\n${matrix
+            .map((row) =>
+              row.map(([cell, force]) => quoteCell(cell, force)).join(',')
+            )
+            .join('\n')}\n`;
+          const { rows } = Parser.parse(Buffer.from(csv, 'utf8'), {
+            headerRow: 1,
+            columnMappings: [],
+          });
+          should(rows).deepEqual(
+            matrix.map((row) => row.map(([cell]) => cell))
+          );
+        }
+      ),
+      { numRuns: 300 }
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Property: the row limit is exact
 //
 // For any number of data rows N and row limit L, the parser SHALL return the
