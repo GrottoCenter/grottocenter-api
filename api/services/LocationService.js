@@ -1,4 +1,29 @@
+const RightService = require('./RightService');
+
 module.exports = {
+  /**
+   * Whether the locations of an entrance are hidden from the caller: those of
+   * a sensitive entrance are shown to Administrators only (GET
+   * /entrances/:id, GET /locations/:id/snapshots), so the other location
+   * actions refuse anyone else too. An entrance that cannot be found counts as
+   * sensitive, as in getHLocation.
+   *
+   * @param {number} entranceId id of the location's entrance
+   * @param {Array} groups req.token?.groups
+   * @returns {Promise<boolean>}
+   */
+  isHiddenFrom: async (entranceId, groups) => {
+    if (RightService.hasGroup(groups, RightService.G.ADMINISTRATOR)) {
+      return false;
+    }
+    if (entranceId == null) return false;
+    const entrance = await TEntrance.findOne({
+      where: { id: entranceId },
+      select: ['isSensitive'],
+    });
+    return !entrance || entrance.isSensitive === true;
+  },
+
   getEntranceLocations: async (entranceId, where = {}) => {
     if (!entranceId) return [];
     return TLocation.find({ ...where, entrance: entranceId })

@@ -42,14 +42,25 @@ const VALID_ORDERS = ['asc', 'desc'];
  * @param {Object} req - Sails request object
  * @param {Object} res - Sails response object
  * @param {string[]} [allowedColumns=SORTABLE_COLUMNS] - per-endpoint allow-list
+ * @param {Object} [options]
+ * @param {string} [options.sortParam='sort'] - name of the sort parameter
+ * @param {string} [options.orderParam='order'] - name of the order parameter
+ * @param {string} [options.defaultSort] - column used when no sort is given,
+ *   so that the order is still read and validated
  * @returns {{ sort: string, order: string } | null | symbol}
- *   - { sort, order } when a valid sort column is provided
+ *   - { sort, order } when a valid sort column is provided; `sort` is spelled
+ *     as in allowedColumns, `order` is lower case
  *   - null when no sort is provided (order is ignored)
  *   - VALIDATION_ERROR when a 400 response has already been sent
  */
-const validateSortParams = (req, res, allowedColumns = SORTABLE_COLUMNS) => {
-  const sort = req.param('sort');
-  const order = req.param('order');
+const validateSortParams = (
+  req,
+  res,
+  allowedColumns = SORTABLE_COLUMNS,
+  { sortParam = 'sort', orderParam = 'order', defaultSort } = {}
+) => {
+  const sort = req.param(sortParam) ?? defaultSort;
+  const order = req.param(orderParam);
 
   // No sort parameter — ignore order even if present
   if (sort === undefined || sort === null) {
@@ -58,7 +69,8 @@ const validateSortParams = (req, res, allowedColumns = SORTABLE_COLUMNS) => {
 
   // Validate sort column against allow-list (case-insensitive)
   const sortLower = sort.toString().toLowerCase();
-  if (!allowedColumns.includes(sortLower)) {
+  const column = allowedColumns.find((c) => c.toLowerCase() === sortLower);
+  if (column === undefined) {
     res.badRequest(
       `Invalid sort column '${sort}'. Valid columns: ${allowedColumns.join(', ')}`
     );
@@ -67,7 +79,7 @@ const validateSortParams = (req, res, allowedColumns = SORTABLE_COLUMNS) => {
 
   // Default order to 'asc' when absent
   if (order === undefined || order === null) {
-    return { sort: sortLower, order: 'asc' };
+    return { sort: column, order: 'asc' };
   }
 
   // Validate order direction (case-insensitive)
@@ -77,7 +89,7 @@ const validateSortParams = (req, res, allowedColumns = SORTABLE_COLUMNS) => {
     return VALIDATION_ERROR;
   }
 
-  return { sort: sortLower, order: orderLower };
+  return { sort: column, order: orderLower };
 };
 
 module.exports = {

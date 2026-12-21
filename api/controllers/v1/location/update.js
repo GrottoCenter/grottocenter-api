@@ -9,6 +9,13 @@ module.exports = async (req, res) => {
   if (!rawLocation || rawLocation.isDeleted) {
     return res.notFound({ message: `Location of id ${locationId} not found.` });
   }
+  if (
+    await LocationService.isHiddenFrom(rawLocation.entrance, req.token.groups)
+  ) {
+    return res.forbidden(
+      'You are not authorized to update the locations of a sensitive entrance.'
+    );
+  }
 
   const newTitle = req.param('title');
   const newBody = req.param('body');

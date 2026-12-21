@@ -3,12 +3,12 @@ const should = require('should');
 const AuthTokenService = require('../../AuthTokenService');
 
 describe('Entrance Duplicate features', () => {
-  let userToken;
+  let moderatorToken;
   let testEntranceId;
   let testDuplicateId;
 
   before(async () => {
-    userToken = await AuthTokenService.getRawBearerUserToken();
+    moderatorToken = await AuthTokenService.getRawBearerModeratorToken();
     testEntranceId = 1;
 
     const duplicate = await TEntranceDuplicate.create({
@@ -31,7 +31,7 @@ describe('Entrance Duplicate features', () => {
     it('should return bad request when duplicate not found', (done) => {
       supertest(sails.hooks.http.app)
         .get('/api/v1/entrance-duplicates/999999')
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Accept', 'application/json')
         .expect(400)
         .end((err, res) => {
@@ -44,7 +44,7 @@ describe('Entrance Duplicate features', () => {
     it('should return not found for entrance duplicate ID 0', (done) => {
       supertest(sails.hooks.http.app)
         .get('/api/v1/entrance-duplicates/0')
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Accept', 'application/json')
         .expect(404)
         .end((err, res) => {
@@ -57,7 +57,7 @@ describe('Entrance Duplicate features', () => {
     it('should return not found for negative entrance duplicate ID', (done) => {
       supertest(sails.hooks.http.app)
         .get('/api/v1/entrance-duplicates/-1')
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Accept', 'application/json')
         .expect(404)
         .end((err, res) => {
@@ -70,7 +70,7 @@ describe('Entrance Duplicate features', () => {
     it('should find entrance duplicate by id', (done) => {
       supertest(sails.hooks.http.app)
         .get(`/api/v1/entrance-duplicates/${testDuplicateId}`)
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Accept', 'application/json')
         .expect(200)
         .end((err, res) => {
@@ -86,7 +86,7 @@ describe('Entrance Duplicate features', () => {
     it('should populate entrance data', (done) => {
       supertest(sails.hooks.http.app)
         .get(`/api/v1/entrance-duplicates/${testDuplicateId}`)
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Accept', 'application/json')
         .expect(200)
         .end((err, res) => {
@@ -100,7 +100,7 @@ describe('Entrance Duplicate features', () => {
     it('should populate duplicate content', (done) => {
       supertest(sails.hooks.http.app)
         .get(`/api/v1/entrance-duplicates/${testDuplicateId}`)
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Accept', 'application/json')
         .expect(200)
         .end((err, res) => {

@@ -1,8 +1,19 @@
 const ControllerService = require('../../../services/ControllerService');
 const EntranceService = require('../../../services/EntranceService');
+const RightService = require('../../../services/RightService');
 const { toEntranceDuplicate } = require('../../../services/mapping/converters');
 
 module.exports = async (req, res) => {
+  const hasRight = RightService.hasGroup(
+    req.token.groups,
+    RightService.G.MODERATOR
+  );
+  if (!hasRight) {
+    return res.forbidden(
+      'You are not authorized to find an entrance duplicate.'
+    );
+  }
+
   const id = Number(req.param('id'));
 
   const duplicateFound =
@@ -22,10 +33,32 @@ module.exports = async (req, res) => {
     .populate('riggings')
     .populate('comments');
 
+  // Coordinates and location text of a sensitive entrance are for
+  // Administrators only, as on GET /entrances/:id.
+  const isHidden = EntranceService.isDuplicateContentHidden(
+    req.token.groups,
+    duplicateFound.entrance?.isSensitive,
+    duplicateFound.content
+  );
+  const content = isHidden
+    ? EntranceService.withoutDuplicateLocationData(duplicateFound.content)
+    : duplicateFound.content;
+
   // Populate the duplicate
-  const duplicateEntrance = duplicateFound.content.entrance;
-  const { description, location, name } = duplicateFound.content.nameDescLoc;
+  const duplicateEntrance = content.entrance;
+  const { description, location, name } = content.nameDescLoc;
   const popDuplicate = await EntranceService.populateJSON(duplicateEntrance);
+  if (isHidden) {
+    popDuplicate.locations = [];
+    // The cave's own (deprecated) coordinates are those of its entrances
+    if (popDuplicate.cave) {
+      popDuplicate.cave = {
+        ...popDuplicate.cave,
+        latitude: null,
+        longitude: null,
+      };
+    }
+  }
   if (description) {
     description.author = await TCaver.findOne(description.author);
     popDuplicate.descriptions = [description];

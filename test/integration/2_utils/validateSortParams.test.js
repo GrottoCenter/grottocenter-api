@@ -263,4 +263,42 @@ describe('validateSortParams - Unit Tests', () => {
       should(res.badRequest.called).be.false();
     });
   });
+  describe('options', () => {
+    const columns = ['id', 'dateInscription'];
+    const options = {
+      sortParam: 'sortBy',
+      orderParam: 'orderBy',
+      defaultSort: 'dateInscription',
+    };
+
+    it('reads the named parameters and returns the column as spelled in the allow-list', () => {
+      req.param.withArgs('sortBy').returns('DATEINSCRIPTION');
+      req.param.withArgs('orderBy').returns('DESC');
+      should(validateSortParams(req, res, columns, options)).eql({
+        sort: 'dateInscription',
+        order: 'desc',
+      });
+    });
+
+    it('uses the default column and still validates the order when no sort is given', () => {
+      req.param.withArgs('orderBy').returns('DESC');
+      should(validateSortParams(req, res, columns, options)).eql({
+        sort: 'dateInscription',
+        order: 'desc',
+      });
+
+      req.param.withArgs('orderBy').returns('sideways');
+      should(validateSortParams(req, res, columns, options)).equal(
+        VALIDATION_ERROR
+      );
+      should(res.badRequest.calledOnce).be.true();
+    });
+
+    it('rejects a column outside the allow-list', () => {
+      req.param.withArgs('sortBy').returns('content');
+      should(validateSortParams(req, res, columns, options)).equal(
+        VALIDATION_ERROR
+      );
+    });
+  });
 });

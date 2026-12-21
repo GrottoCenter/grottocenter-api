@@ -39,6 +39,11 @@ module.exports = async (req, res) => {
   if (!location) {
     return res.notFound({ message: `Location of id ${locationId} not found.` });
   }
+  if (await LocationService.isHiddenFrom(location.entrance, req.token.groups)) {
+    return res.forbidden(
+      'You are not authorized to delete the locations of a sensitive entrance.'
+    );
+  }
 
   // Built before the location is touched: once it is gone, there is nothing
   // left to read it from. Nothing is written until the delete went through
