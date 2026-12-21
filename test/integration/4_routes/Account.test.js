@@ -444,6 +444,16 @@ describe('Account features', () => {
           .expect(400, done);
       });
     });
+    describe('Email not a string', () => {
+      it('should return code 400', (done) => {
+        supertest(sails.hooks.http.app)
+          .post('/api/v1/forgotPassword')
+          .send({ email: { a: 1 } })
+          .set('Content-type', 'application/json')
+          .set('Accept', 'application/json')
+          .expect(400, done);
+      });
+    });
     describe('Account from email not found', () => {
       it('should return code 400', (done) => {
         supertest(sails.hooks.http.app)

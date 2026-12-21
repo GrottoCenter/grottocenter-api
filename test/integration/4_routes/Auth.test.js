@@ -39,6 +39,18 @@ describe('Auth features', () => {
       });
     });
 
+    describe('Email not a string', () => {
+      it('should return code 401', async () => {
+        const res = await supertest(sails.hooks.http.app)
+          .post('/api/v1/login')
+          .send({ email: { a: 1 }, password: 'x' })
+          .set('Content-type', 'application/json')
+          .set('Accept', 'application/json')
+          .expect(401);
+        should(res.body).have.property('message', 'Invalid email or password.');
+      });
+    });
+
     describe('Bad password', () => {
       it('should return code 401', (done) => {
         supertest(sails.hooks.http.app)
@@ -374,6 +386,20 @@ describe('Auth features', () => {
         supertest(sails.hooks.http.app)
           .post('/api/v1/signup')
           .send({
+            nickname: 'NewTest',
+            password: 'New_password1!',
+          })
+          .set('Content-type', 'application/json')
+          .set('Accept', 'application/json')
+          .expect(400, done);
+      });
+    });
+    describe('Email not a string', () => {
+      it('should return code 400', (done) => {
+        supertest(sails.hooks.http.app)
+          .post('/api/v1/signup')
+          .send({
+            email: { a: 1 },
             nickname: 'NewTest',
             password: 'New_password1!',
           })

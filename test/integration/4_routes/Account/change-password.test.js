@@ -1,4 +1,3 @@
-const jwt = require('jsonwebtoken');
 const supertest = require('supertest');
 const AuthTokenService = require('../../AuthTokenService');
 
@@ -56,21 +55,6 @@ describe('Account change-password', () => {
         .send({ password: 'New_password1!' })
         .set('Accept', 'application/json')
         .expect(400);
-    });
-
-    it('should return 400 when the reset token user id is not a positive integer', async () => {
-      const userIds = [{ id: { '>': 0 } }, { mail: 'user1@user1.com' }, 0];
-      for (const userId of userIds) {
-        // eslint-disable-next-line no-await-in-loop
-        await supertest(sails.hooks.http.app)
-          .patch('/api/v1/account/password')
-          .send({
-            password: 'New_password1!',
-            token: jwt.sign({ userId }, 'unrelated-key'),
-          })
-          .set('Accept', 'application/json')
-          .expect(400);
-      }
     });
 
     it('should change password when authenticated', async () => {

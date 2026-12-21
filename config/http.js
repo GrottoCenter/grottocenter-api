@@ -250,7 +250,8 @@ module.exports.http = {
       }
 
       const { email } = req.body || {};
-      if (!email) {
+      // Leave missing or non-string emails to the login controller.
+      if (typeof email !== 'string' || !email) {
         return next();
       }
 
