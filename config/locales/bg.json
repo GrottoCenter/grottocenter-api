@@ -21,7 +21,6 @@
 	"Failures": "Грешки",
 	"history": "история",
 	"If you did not make these login attempts, please change your password immediately and contact an administrator at %s.": "Ако не сте правили тези опити за влизане, моля, сменете паролата си незабавно и се свържете с администратор на %s.",
-	"If you did not make these login attempts, your credentials may be compromised. Please contact an administrator immediately at %s.": "Ако не сте правили тези опити за влизане, вашите данни за достъп може да са компрометирани. Моля, свържете се незабавно с администратор на %s.",
 	"If you did not make this change, please contact an administrator immediately at %s.": "Ако не сте направили тази промяна, моля свържете се незабавно с администратор на %s.",
 	"If you didn't create an account, you can ignore this email.": "Ако не сте създали акаунт, можете да игнорирате този имейл.",
 	"If you didn't make this request, you can ignore this email.": "Ако не сте направили тази заявка, можете да игнорирате този имейл.",
@@ -64,7 +63,5 @@
 	"You are receiving this email because of your subscription to the country %s.": "Получавате този имейл поради вашия абонамент за страната %s.",
 	"You are receiving this email because of your subscription to the massif %s.": "Получавате този имейл поради вашия абонамент за масива %s.",
 	"You are receiving this email because you are the author of this document.": "Получавате този имейл, защото сте автор на този документ.",
-	"Your account is now locked and cannot be used to log in. Another administrator must manually unban your account before access can be restored.": "Вашият акаунт вече е заключен и не може да се използва за влизане. Друг администратор трябва ръчно да отблокира акаунта ви, преди достъпът да бъде възстановен.",
-	"Your CSV entrance import has finished processing.": "Вашият CSV импорт на входове е завършен.",
-	"Your Grottocenter administrator account has been banned due to too many consecutive failed login attempts.": "Вашият администраторски акаунт в Grottocenter е блокиран поради твърде много последователни неуспешни опити за влизане."
+	"Your CSV entrance import has finished processing.": "Вашият CSV импорт на входове е завършен."
 }

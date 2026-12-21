@@ -1958,7 +1958,7 @@ paths:
       tags:
         - cavers
       summary: Unban a caver
-      description: Unbans a previously banned caver, allowing them to log in again. Requires Administrator role.
+      description: Unbans a previously banned caver, allowing them to log in again, and clears the failed login and TOTP counters, which lifts a temporary administrator login lockout. Answers 200 whether or not the caver was banned. Requires Administrator role.
       security:
         - bearerAuth: []
       parameters:
@@ -6369,7 +6369,7 @@ paths:
       security:
         - {}
         - bearerAuth: []
-      description: Update the user password by using a reset password token issued by the /forgotPassword route.
+      description: Update the user password by using a reset password token issued by the /forgotPassword route. A reset also clears the failed login and TOTP counters, which lifts a temporary administrator login lockout.
       parameters:
         - name: password
           in: query
@@ -6687,6 +6687,20 @@ paths:
                   - $ref: '#/components/schemas/Auth-mfa-required'
                   - $ref: '#/components/schemas/Auth-invalid-totp'
                   - $ref: '#/components/schemas/Auth-totp-already-used'
+        '429':
+          description: |
+            Login is temporarily locked for this administrator account after too many failed password or TOTP attempts (status `TooManyAttempts`). The credentials sent are not checked while the account is locked, so the response is the same whether they are right or not. The lockout starts at 5 failed password attempts or 5 failed TOTP codes, lasts 15 minutes, doubles for each further failure after it ends (up to 1 hour), and is lifted early by a password reset or when an administrator unbans the account. Failures are forgotten 15 minutes after the last one (or after the end of the lockout it caused). Attempts made while locked are not counted.
+
+            The per-IP rate limit on authentication endpoints can also answer `429`, with a plain-text body.
+          headers:
+            Retry-After:
+              description: Seconds until the lockout ends.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Auth-too-many-attempts'
 
   '/mfa/enroll':
     post:
@@ -13433,6 +13447,16 @@ components:
           enum: [Mismatch, MustReset, NotVerified]
         message:
           type: string
+
+    Auth-too-many-attempts:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [TooManyAttempts]
+        message:
+          type: string
+          example: 'Too many failed login attempts. Please try again later.'
 
     Auth-mfa-enrollment-required:
       type: object

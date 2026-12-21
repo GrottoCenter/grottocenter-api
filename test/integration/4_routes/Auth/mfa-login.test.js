@@ -34,6 +34,7 @@ describe('Auth features', () => {
           loginFailedAttempts: 0,
           lastUsedTotp: null,
           lastUsedTotpAt: null,
+          lastFailedLoginAt: null,
         });
       });
 
@@ -141,6 +142,7 @@ describe('Auth features', () => {
           loginFailedAttempts: 0,
           lastUsedTotp: null,
           lastUsedTotpAt: null,
+          lastFailedLoginAt: null,
         });
       });
 

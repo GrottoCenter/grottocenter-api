@@ -21,6 +21,36 @@ function constantDelay() {
   });
 }
 
+/**
+ * The admin account behind `email`, or null. Uses req.adminCaver (stashed by
+ * the adminAuthRateLimit middleware) to avoid a redundant DB lookup.
+ */
+async function findAdminCaver(req, email) {
+  if (req.adminCaver) return req.adminCaver;
+  const caver = await TCaver.findOne({ mail: email.toLowerCase() }).populate(
+    'groups'
+  );
+  return caver &&
+    RightService.hasGroup(caver.groups, RightService.G.ADMINISTRATOR)
+    ? caver
+    : null;
+}
+
+/**
+ * Response while admin login is locked after too many failures. Identical
+ * whatever the credentials sent, which are not checked.
+ */
+async function lockedOut(res, { retryAfterSeconds }) {
+  await constantDelay();
+  return res.tooManyRequests(
+    {
+      status: 'TooManyAttempts',
+      message: 'Too many failed login attempts. Please try again later.',
+    },
+    retryAfterSeconds
+  );
+}
+
 module.exports = async (req, res) => {
   const { email, password } = req.body;
 
@@ -31,32 +61,25 @@ module.exports = async (req, res) => {
     });
   }
 
+  // Admin login is refused while locked, before the password is checked.
+  const adminCaver = await findAdminCaver(req, email);
+  if (adminCaver) {
+    const lockout = AdminLoginProtectionService.getLockout(adminCaver);
+    if (lockout.locked) return lockedOut(res, lockout);
+  }
+
   const result = await AuthService.authenticate(email, password);
 
   if (result.status === AuthService.authenticateResult.MISMATCH) {
     // For admin accounts, record the failed login attempt.
     // The constant delay normalizes response timing regardless of whether
     // the email belongs to an admin (prevents timing-based enumeration).
-    // Use req.adminCaver (stashed by adminAuthRateLimit middleware) to avoid
-    // a redundant DB lookup.
-    if (email) {
-      const caverByEmail =
-        req.adminCaver ||
-        (await (async () => {
-          const c = await TCaver.findOne({
-            mail: email.toLowerCase(),
-          }).populate('groups');
-          return c &&
-            RightService.hasGroup(c.groups, RightService.G.ADMINISTRATOR)
-            ? c
-            : null;
-        })());
-      if (caverByEmail) {
-        await AdminLoginProtectionService.recordFailedLogin(
-          caverByEmail,
-          normalizeClientIp(req.ip)
-        );
-      }
+    if (adminCaver) {
+      const lockout = await AdminLoginProtectionService.recordFailedLogin(
+        adminCaver,
+        normalizeClientIp(req.ip)
+      );
+      if (lockout.locked) return lockedOut(res, lockout);
     }
     await constantDelay();
     return res.unauthorized({
@@ -108,7 +131,7 @@ module.exports = async (req, res) => {
     // Load full caver record to get MFA fields
     const caver = await TCaver.findOne({ id: result.user.id });
 
-    // Check if account is banned before proceeding with MFA flow
+    // Check if account is banned (by an administrator) before the MFA flow
     if (AdminLoginProtectionService.isAccountBanned(caver)) {
       return res.unauthorized({
         status: 'Mismatch',
@@ -147,14 +170,8 @@ module.exports = async (req, res) => {
 
     // Check replay
     if (MfaService.isReplay(totpCode, caver)) {
-      const totpResult =
-        await AdminLoginProtectionService.recordFailedTotp(caver);
-      if (totpResult.banned) {
-        return res.unauthorized({
-          status: 'Mismatch',
-          message: 'Invalid email or password.',
-        });
-      }
+      const lockout = await AdminLoginProtectionService.recordFailedTotp(caver);
+      if (lockout.locked) return lockedOut(res, lockout);
       return res.unauthorized({
         status: 'TotpAlreadyUsed',
         message: 'This code has already been used.',
@@ -172,14 +189,8 @@ module.exports = async (req, res) => {
     const isValid = await MfaService.verifyCode(totpCode, secret);
 
     if (!isValid) {
-      const totpResult =
-        await AdminLoginProtectionService.recordFailedTotp(caver);
-      if (totpResult.banned) {
-        return res.unauthorized({
-          status: 'Mismatch',
-          message: 'Invalid email or password.',
-        });
-      }
+      const lockout = await AdminLoginProtectionService.recordFailedTotp(caver);
+      if (lockout.locked) return lockedOut(res, lockout);
       return res.unauthorized({
         status: 'InvalidTotpCode',
         message: 'The TOTP code is invalid.',
