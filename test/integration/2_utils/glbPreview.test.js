@@ -115,7 +115,25 @@ describe('GLB interactive preview', () => {
     should(doc.getRoot().listTextures()[0].getSize()).eql([512, 512]);
   });
 
-  it('rejects invalid headers, truncated buffers, external resources and unsupported extensions', async () => {
+  it('reports declared extensions as unsupported', async () => {
+    const declared = changeManifest(await cubeGlb(), (j) =>
+      Object.assign(j, { extensionsUsed: ['EXT_unknown'] })
+    );
+    await should(generatePreview(declared)).be.rejectedWith(
+      'Unsupported GLB extension'
+    );
+  });
+
+  it('reports undeclared nested extensions as unsupported', async () => {
+    const nested = changeManifest(await cubeGlb(), (j) =>
+      Object.assign(j.nodes[0], { extensions: { EXT_unknown: {} } })
+    );
+    await should(generatePreview(nested)).be.rejectedWith(
+      'Unsupported GLB extension'
+    );
+  });
+
+  it('rejects invalid headers, truncated buffers and external resources', async () => {
     const glb = await cubeGlb();
     for (const source of [
       Buffer.from('not glb'),
@@ -127,13 +145,7 @@ describe('GLB interactive preview', () => {
         Object.assign(j, { images: [{ uri: 'https://example.invalid/a.png' }] })
       ),
       changeManifest(glb, (j) =>
-        Object.assign(j, { extensionsUsed: ['EXT_unknown'] })
-      ),
-      changeManifest(glb, (j) =>
         Object.assign(j.bufferViews[0], { byteLength: 999999 })
-      ),
-      changeManifest(glb, (j) =>
-        Object.assign(j.nodes[0], { extensions: { EXT_unknown: {} } })
       ),
       changeManifest(glb, (j) =>
         Object.assign(j.accessors[0], { byteOffset: 4 })

@@ -8,7 +8,7 @@ automatically open a large original when the preview is missing or fails.
 
 ## Deployment
 
-1. Apply `sql/9_54_2026_12_18_glb_model_preview.sql` manually before merging
+1. Apply `sql/9_56_2026_12_18_glb_model_preview.sql` manually before merging
    the API into `develop`. It adds a nullable column to `t_file`.
 2. Wait for the deployment to finish so that only the new workers consume
    the existing `glb-thumbnail` queue. Existing jobs containing only `fileId`

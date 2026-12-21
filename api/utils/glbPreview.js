@@ -22,12 +22,20 @@ function inspect(buffer) {
   if (buffer.length < 20 || buffer.readUInt32LE(12) > 4 * 1024 ** 2) {
     throw new Error('Invalid or oversized GLB manifest');
   }
-  // Also reject undeclared extensions, including resources nested inside
-  // them that a browser loader might understand but this optimizer cannot.
+  // Detect undeclared extensions at any depth. Reject them after parsing
+  // because readGlbJson treats a throwing reviver as malformed JSON.
+  let hasExtension = false;
   const json = readGlbJson(buffer, (key, value) => {
-    if (key === 'extensions') throw new Error('Unsupported GLB extension');
+    if (key === 'extensions') hasExtension = true;
     return value;
   });
+  if (
+    hasExtension ||
+    json?.extensionsUsed?.length ||
+    json?.extensionsRequired?.length
+  ) {
+    throw new Error('Unsupported GLB extension');
+  }
   if (
     !json ||
     json.asset?.version !== '2.0' ||
@@ -48,8 +56,6 @@ function inspect(buffer) {
     accessors,
   } = json;
   if (
-    json.extensionsUsed?.length ||
-    json.extensionsRequired?.length ||
     buffers.length !== 1 ||
     buffers[0].uri !== undefined ||
     images.some((i) => i.uri !== undefined) ||
