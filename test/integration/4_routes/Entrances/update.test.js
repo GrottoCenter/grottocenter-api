@@ -275,11 +275,9 @@ describe('Entrance features', () => {
             .stub(EnrichmentQueueService, 'enqueue')
             .resolves();
 
-          // The entrance is sensitive since 'basic data update': only an
-          // administrator may move it.
           await supertest(sails.hooks.http.app)
             .put(`/api/v1/entrances/${entranceId}`)
-            .set('Authorization', allGroupsToken)
+            .set('Authorization', userToken)
             .set('Content-type', 'application/json')
             .send({
               latitude: 45.5,

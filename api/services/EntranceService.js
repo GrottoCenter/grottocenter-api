@@ -25,6 +25,7 @@ const LocationService = require('./LocationService');
 const RightService = require('./RightService');
 const coerceToInt = require('../utils/coerceToInt');
 const parseBool = require('../utils/parseBool');
+const parseId = require('../utils/parseId');
 
 /**
  * Map a raw h_name SQL row to a camelCase object.
@@ -92,9 +93,33 @@ const CLIENT_FIELDS = [
   'isPublic',
 ];
 
+// Integer entrance attributes a client may send, rounded on the way in.
+const INTEGER_FIELDS = ['altitude', 'precision', 'yearDiscovery'];
+
+// What PUT /entrances/:id/new-entities also reads from its `entrance` object:
+// the duplicate merge lets a moderator pick the author of either duplicate,
+// and lists the ids of the children it keeps.
+const MERGE_FIELDS = [
+  'author',
+  'names',
+  'descriptions',
+  'locations',
+  'riggings',
+  'comments',
+];
+
+const pickPresent = (object, fields) =>
+  Object.fromEntries(
+    fields
+      .filter((field) => Object.hasOwn(object, field))
+      .map((field) => [field, object[field]])
+  );
+
 module.exports = {
   BOOLEAN_FIELDS,
   CLIENT_FIELDS,
+  INTEGER_FIELDS,
+  MERGE_FIELDS,
 
   getConvertedNameFromClientRequest: (req) => {
     const result = {
@@ -112,11 +137,7 @@ module.exports = {
   getConvertedDataFromClientRequest: (req) => {
     const body = req.body ?? {};
     return {
-      ...Object.fromEntries(
-        CLIENT_FIELDS.filter((field) => Object.hasOwn(body, field)).map(
-          (field) => [field, body[field]]
-        )
-      ),
+      ...pickPresent(body, CLIENT_FIELDS),
       altitude: coerceToInt(body.altitude),
       precision: coerceToInt(body.precision),
       yearDiscovery: coerceToInt(body.yearDiscovery),
@@ -127,6 +148,87 @@ module.exports = {
         BOOLEAN_FIELDS.map((field) => [field, parseBool(req.param(field))])
       ),
     };
+  },
+
+  /**
+   * The first boolean field of `body` that is not a valid boolean, or null.
+   * For bodies that req.param() does not read (a nested object).
+   *
+   * @param {object} body
+   * @returns {string | null}
+   */
+  firstInvalidBooleanField: (body) =>
+    BOOLEAN_FIELDS.find(
+      (field) => parseBool(body?.[field]) === parseBool.INVALID
+    ) ?? null,
+
+  /**
+   * The entrance attributes PUT /entrances/:id/new-entities writes from its
+   * `entrance` object: the client fields of POST and PUT /entrances, plus
+   * MERGE_FIELDS. `geology` is written when the object has it; unlike on PUT
+   * /entrances/:id, an absent geology is left untouched (no default). Any
+   * other key is ignored. Check the booleans with firstInvalidBooleanField
+   * first, and the kept child ids with findForeignMergeChildField.
+   *
+   * @param {object} body the `entrance` object of the request
+   * @returns {object}
+   */
+  getMergeDataFromClientObject: (body = {}) => {
+    const data = {
+      ...pickPresent(body, CLIENT_FIELDS),
+      ...pickPresent(body, MERGE_FIELDS),
+    };
+    if (Object.hasOwn(body, 'geology')) data.geology = body.geology;
+    INTEGER_FIELDS.filter((field) => Object.hasOwn(body, field)).forEach(
+      (field) => {
+        data[field] = coerceToInt(body[field]);
+      }
+    );
+    BOOLEAN_FIELDS.forEach((field) => {
+      const value = parseBool(body[field]);
+      if (value !== undefined) data[field] = value;
+    });
+    return data;
+  },
+
+  /**
+   * The first child list of `data` (names, descriptions, locations, riggings,
+   * comments) that is not an array of ids of records already linked to the
+   * entrance, or null. PUT /entrances/:id/new-entities writes these lists as
+   * the entrance's children, and Waterline relinks every listed record to it,
+   * whatever entrance it belonged to: the duplicate merge only keeps the
+   * children of the entrance itself.
+   *
+   * @param {object} data the output of getMergeDataFromClientObject
+   * @param {number|string} entranceId
+   * @returns {Promise<string | null>}
+   */
+  findForeignMergeChildField: async (data, entranceId) => {
+    const models = {
+      names: TName,
+      descriptions: TDescription,
+      locations: TLocation,
+      riggings: TRigging,
+      comments: TComment,
+    };
+    const results = await Promise.all(
+      Object.entries(models)
+        .filter(([field]) => Object.hasOwn(data, field))
+        .map(async ([field, model]) => {
+          const ids = data[field];
+          if (!Array.isArray(ids)) return field;
+          const parsedIds = ids.map(parseId);
+          if (parsedIds.includes(null)) return field;
+          const uniqueIds = [...new Set(parsedIds)];
+          if (uniqueIds.length === 0) return null;
+          const count = await model.count({
+            id: uniqueIds,
+            entrance: entranceId,
+          });
+          return count === uniqueIds.length ? null : field;
+        })
+    );
+    return results.find((field) => field !== null) ?? null;
   },
 
   findRandom: async () => {
@@ -523,13 +625,6 @@ module.exports = {
   },
 
   /**
-   * Populate any entrance-like object.
-   * Avoid using when possible.
-   * Mainly used for json column that cannot be populated using waterline query language.
-   * @param {*} entrance
-   * @returns populated entrance
-   */
-  /**
    * Whether the imported content of an entrance duplicate must lose its
    * coordinates and location text for the caller: as on GET /entrances/:id,
    * only an Administrator sees those of a sensitive entrance. The duplicate
@@ -606,6 +701,13 @@ module.exports = {
     );
   },
 
+  /**
+   * Populate any entrance-like object.
+   * Avoid using when possible.
+   * Mainly used for json column that cannot be populated using waterline query language.
+   * @param {*} entrance
+   * @returns populated entrance
+   */
   populateJSON: async (entrance) => {
     const {
       author,

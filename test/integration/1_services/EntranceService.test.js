@@ -134,6 +134,221 @@ describe('EntranceService', () => {
     });
   });
 
+  describe('getMergeDataFromClientObject()', () => {
+    it('keeps the client and merge fields, rounds integers, parses booleans and ignores the rest', () => {
+      const result = EntranceService.getMergeDataFromClientObject({
+        latitude: 45.5,
+        city: 'A city',
+        author: 2,
+        names: [4, 5],
+        altitude: '12.6',
+        precision: null,
+        isSensitive: 'true',
+        hasBat: '0',
+        id: 123,
+        isDeleted: true,
+        redirectTo: 2,
+        reviewer: 2,
+        dateInscription: '2001-01-01',
+        idDbImport: '1',
+        isOfInterest: true,
+        featuredFile: 3,
+      });
+      should(result).eql({
+        latitude: 45.5,
+        city: 'A city',
+        author: 2,
+        names: [4, 5],
+        altitude: 13,
+        precision: null,
+        isSensitive: true,
+        hasBat: false,
+      });
+    });
+
+    it('leaves absent fields out, geology included', () => {
+      should(EntranceService.getMergeDataFromClientObject({})).eql({});
+      should(EntranceService.getMergeDataFromClientObject()).eql({});
+    });
+
+    it('keeps geology when sent', () => {
+      should(
+        EntranceService.getMergeDataFromClientObject({ geology: 'Q1234' })
+      ).eql({ geology: 'Q1234' });
+    });
+  });
+
+  describe('findForeignMergeChildField()', () => {
+    let caveId;
+    let entranceId;
+    let otherEntranceId;
+    let ownNameId;
+    let otherNameId;
+
+    before(async () => {
+      caveId = (await TCave.create({ author: 1 }).fetch()).id;
+      const entrance = { author: 1, cave: caveId, latitude: 1, longitude: 1 };
+      entranceId = (await TEntrance.create({ ...entrance }).fetch()).id;
+      otherEntranceId = (await TEntrance.create({ ...entrance }).fetch()).id;
+      const name = { author: 1, language: 'eng', isMain: true };
+      ownNameId = (
+        await TName.create({
+          ...name,
+          name: 'Own',
+          entrance: entranceId,
+        }).fetch()
+      ).id;
+      otherNameId = (
+        await TName.create({
+          ...name,
+          name: 'Other',
+          entrance: otherEntranceId,
+        }).fetch()
+      ).id;
+    });
+
+    after(async () => {
+      await TName.destroy({ entrance: [entranceId, otherEntranceId] });
+      await TEntrance.destroy({ id: [entranceId, otherEntranceId] });
+      await TCave.destroyOne(caveId);
+    });
+
+    it('returns null when every listed id belongs to the entrance', async () => {
+      should(
+        await EntranceService.findForeignMergeChildField(
+          { names: [ownNameId, String(ownNameId)], locations: [], city: 'A' },
+          entranceId
+        )
+      ).be.null();
+    });
+
+    it('names the list holding an id of another entrance', async () => {
+      should(
+        await EntranceService.findForeignMergeChildField(
+          { names: [ownNameId, otherNameId] },
+          entranceId
+        )
+      ).equal('names');
+    });
+
+    it('names a list that is not an array of positive ids', async () => {
+      const find = (data) =>
+        EntranceService.findForeignMergeChildField(data, entranceId);
+      should(await find({ comments: 3 })).equal('comments');
+      should(await find({ riggings: [null] })).equal('riggings');
+      should(await find({ descriptions: ['1a'] })).equal('descriptions');
+      should(await find({ locations: [0] })).equal('locations');
+      should(await find({ names: [3000000000] })).equal('names');
+      should(await find({ names: ['2147483648'] })).equal('names');
+    });
+  });
+
+  describe('firstInvalidBooleanField()', () => {
+    it('names the first boolean field that is not a boolean', () => {
+      should(
+        EntranceService.firstInvalidBooleanField({
+          isSensitive: true,
+          hasBat: 'yes',
+        })
+      ).equal('hasBat');
+    });
+
+    it('returns null when every boolean field is valid or absent', () => {
+      should(
+        EntranceService.firstInvalidBooleanField({ isSensitive: '1' })
+      ).be.null();
+      should(EntranceService.firstInvalidBooleanField(undefined)).be.null();
+    });
+  });
+
+  describe('applySensitivityRules()', () => {
+    const user = false;
+    const admin = true;
+    const sensitive = { isSensitive: true, isSensitiveLocked: false };
+    const notSensitive = { isSensitive: false, isSensitiveLocked: false };
+    const coordinates = () => ({ latitude: 1.5, longitude: 2.5 });
+
+    it('drops the coordinates of a sensitive entrance for a non-Administrator', async () => {
+      const data = { ...coordinates(), city: 'A city' };
+      should(
+        await EntranceService.applySensitivityRules(data, sensitive, user)
+      ).be.null();
+      should(data).eql({ city: 'A city' });
+    });
+
+    it('drops the coordinates of an entrance the request marks sensitive', async () => {
+      const data = { ...coordinates(), isSensitive: true };
+      should(
+        await EntranceService.applySensitivityRules(data, notSensitive, user)
+      ).be.null();
+      should(data).eql({ isSensitive: true });
+    });
+
+    it('keeps the coordinates of a non-sensitive entrance', async () => {
+      const data = coordinates();
+      should(
+        await EntranceService.applySensitivityRules(data, notSensitive, user)
+      ).be.null();
+      should(data).eql(coordinates());
+    });
+
+    it('ignores the lock sent by a non-Administrator', async () => {
+      const data = { isSensitiveLocked: true };
+      await EntranceService.applySensitivityRules(data, notSensitive, user);
+      should(data).eql({});
+    });
+
+    it('refuses to unmark a sensitive entrance for a non-Administrator', async () => {
+      should(
+        await EntranceService.applySensitivityRules(
+          { isSensitive: false },
+          sensitive,
+          user
+        )
+      ).match(/unmark/);
+    });
+
+    it('refuses to change a locked sensitivity for a non-Administrator', async () => {
+      should(
+        await EntranceService.applySensitivityRules(
+          { isSensitive: true },
+          { isSensitive: false, isSensitiveLocked: true },
+          user
+        )
+      ).match(/locked/);
+    });
+
+    it('accepts the unchanged sensitivity of a locked entrance', async () => {
+      should(
+        await EntranceService.applySensitivityRules(
+          { isSensitive: true },
+          { isSensitive: true, isSensitiveLocked: true },
+          user
+        )
+      ).be.null();
+    });
+
+    it('lets an Administrator change everything', async () => {
+      const data = {
+        ...coordinates(),
+        isSensitive: false,
+        isSensitiveLocked: false,
+      };
+      should(
+        await EntranceService.applySensitivityRules(
+          data,
+          { isSensitive: true, isSensitiveLocked: true },
+          admin
+        )
+      ).be.null();
+      should(data).eql({
+        ...coordinates(),
+        isSensitive: false,
+        isSensitiveLocked: false,
+      });
+    });
+  });
+
   describe('isDuplicateContentHidden()', () => {
     const moderator = [{ name: 'Moderator' }];
     const admin = [{ name: 'Administrator' }];
