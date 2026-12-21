@@ -116,10 +116,18 @@ module.exports = async (req, res) => {
     return res.forbidden(RESET_TOKEN_REJECTED);
   }
 
-  // Update password request
-  await TCaver.updateOne({ id: userId }).set({
-    password: await AuthService.createHashedPassword(password),
-  });
+  // Hashing is slow: write only if the account is still the one the token was
+  // checked against. A ban, another password change or a concurrent use of
+  // the same token in the meantime leaves no row to update.
+  const hashedPassword = await AuthService.createHashedPassword(password);
+  const updatedCaver = await TCaver.updateOne({
+    id: userId,
+    password: userFound.password,
+    banned: false,
+  }).set({ password: hashedPassword });
+  if (!updatedCaver) {
+    return res.forbidden(RESET_TOKEN_REJECTED);
+  }
 
   // Revoke all existing tokens for admin users (fire-and-forget)
   const caverWithGroups = await TCaver.findOne({ id: userId }).populate(
