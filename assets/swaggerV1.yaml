@@ -5007,6 +5007,8 @@ paths:
         notification, plus an email for those who opted in). When `isPermanent=true`, the location is
         soft-deleted first if needed, then permanently removed together with
         its history snapshots and notifications — this is irreversible.
+        The locations of a sensitive entrance can only be deleted by an
+        Administrator.
       security:
         - bearerAuth: []
       parameters:
@@ -5040,14 +5042,23 @@ paths:
         '401':
           description: Authentication required.
         '403':
-          description: You are not authorized to delete location, or `isPermanent=true` without the Administrator role.
+          description: >-
+            You are not authorized to delete location, `isPermanent=true`
+            without the Administrator role, or the location belongs to a
+            sensitive entrance and the caller is not an Administrator. Nothing
+            is written.
         '404':
           description: Location not found.
     put:
       tags:
         - locations
       summary: Update a location
-      description: Update a location's body and/or title and/or language (you can provide one or multiple).
+      description: >-
+        Update a location's body and/or title and/or language (you can provide
+        one or multiple). The locations of a sensitive entrance can only be
+        updated by an Administrator.
+      security:
+        - bearerAuth: []
       parameters:
         - name: id
           in: path
@@ -5075,6 +5086,13 @@ paths:
                 $ref: '#/components/schemas/Location'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: >-
+            The location belongs to a sensitive entrance and the caller is not
+            an Administrator (only Administrators see these locations, as on
+            `GET /entrances/{id}`). Nothing is written.
+        '404':
+          description: Location not found or deleted.
 
   '/locations/{id}/restore':
     post:
@@ -5083,7 +5101,8 @@ paths:
       summary: Restore a location
       description: >-
         Restore a soft-deleted location. Moderators or administrators
-        only. Subscribers are notified.
+        only; the locations of a sensitive entrance, Administrators only.
+        Subscribers are notified.
       parameters:
         - name: id
           in: path
@@ -5101,7 +5120,10 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          description: Neither a moderator nor an administrator.
+          description: >-
+            Neither a moderator nor an administrator, or the location belongs
+            to a sensitive entrance and the caller is not an Administrator.
+            Nothing is written.
         '404':
           description: No location has this id, or it is not deleted.
 
@@ -5137,7 +5159,10 @@ paths:
       tags:
         - locations
       summary: Move a location in the relevance order
-      description: Move a location up or down in the relevance ordering within its entrance scope.
+      description: >-
+        Move a location up or down in the relevance ordering within its
+        entrance scope. The locations of a sensitive entrance can only be
+        reordered by an Administrator.
       security:
         - bearerAuth: []
       parameters:
@@ -5166,6 +5191,10 @@ paths:
           description: Invalid direction, entity is deleted, or entity is already at boundary
         '401':
           description: Authentication required
+        '403':
+          description: >-
+            The location belongs to a sensitive entrance and the caller is not
+            an Administrator. Nothing is written.
         '404':
           description: Entity not found
 
@@ -6994,7 +7023,10 @@ paths:
       tags:
         - entrances
       summary: Create an entrance
-      description: Create a cave entrance.
+      description: >-
+        Create a cave entrance. Only the parameters listed below are read;
+        any other field of the body (for example `isDeleted`, `redirectTo`,
+        `idDbImport`, `nameDbImport`, `featuredFile`) is ignored.
       parameters:
         - name: address
           in: query
@@ -7437,12 +7469,22 @@ paths:
       summary: Update an entrance
       description: >
         Update an entrance. See the POST /entrances route explanation about
-        the parameters you can use to update an entrance. When the coordinates
+        the parameters you can use to update an entrance; any other field of
+        the body (for example `isDeleted`, `redirectTo`, `author`, `reviewer`,
+        the dates, `idDbImport`, `nameDbImport`, `isOfInterest`) is ignored.
+        The reviewer is always the caller. When the coordinates
         change and the new position lies in a sensitive massif, the entrance
         becomes sensitive (whatever isSensitive says), unless its sensitivity
         is locked. Only an administrator may change the coordinates of an
         entrance that is sensitive or marked sensitive by the request
         (`latitude` and `longitude` are ignored otherwise).
+
+
+        Only an Administrator may change the coordinates of an entrance that
+        is sensitive or that the request marks sensitive: for anyone else,
+        `latitude` and `longitude` are ignored. Only an Administrator may
+        unmark an entrance, change a locked sensitivity, or change
+        `isSensitiveLocked` (ignored for anyone else).
 
 
         `featuredFile` selects the entrance picture: omitted, the selection is
@@ -7750,7 +7792,10 @@ paths:
       description: >-
         A page of the entrance rows parked as duplicates during a CSV import.
         The total is given in the `Content-Range` header (`skip-to/total`).
-        Any authenticated user.
+        Moderators only. For a caller who is not an Administrator, a duplicate
+        of a sensitive entrance (or imported as sensitive) comes without its
+        coordinates (`content.entrance.latitude` and `longitude` are null)
+        and without `content.nameDescLoc.location`.
       parameters:
         - name: skip
           in: query
@@ -7768,12 +7813,15 @@ paths:
         - name: sortBy
           in: query
           required: false
+          description: Case-insensitive.
           schema:
             type: string
+            enum: [id, dateInscription]
             default: dateInscription
         - name: orderBy
           in: query
           required: false
+          description: Case-insensitive.
           schema:
             type: string
             enum: [ASC, DESC]
@@ -7795,8 +7843,12 @@ paths:
                     type: array
                     items:
                       type: object
+        '400':
+          description: Unknown `sortBy` column or `orderBy` value.
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The caller is not a moderator.
 
     delete:
       tags:
@@ -7831,7 +7883,11 @@ paths:
       summary: Get an entrance duplicate
       description: >-
         A entrance duplicate with the existing entrance it duplicates and the
-        imported content. Any authenticated user.
+        imported content. Moderators only. For a caller who is not an
+        Administrator, when the entrance (or the imported content) is
+        sensitive, the coordinates of the entrance, of the imported content
+        and of its cave are null, and the imported content has no
+        `locations`.
       parameters:
         - name: id
           in: path
@@ -7863,6 +7919,8 @@ paths:
           description: No duplicate has this id.
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: The caller is not a moderator.
         '404':
           description: >-
             `id` is not a valid id.

@@ -24,6 +24,11 @@ module.exports = async (req, res) => {
       message: `Location of id ${locationId} not found or not deleted.`,
     });
   }
+  if (await LocationService.isHiddenFrom(location.entrance, req.token.groups)) {
+    return res.forbidden(
+      'You are not authorized to restore the locations of a sensitive entrance.'
+    );
+  }
 
   await TLocation.updateOne({ id: locationId }).set({ isDeleted: false });
   location.isDeleted = false;

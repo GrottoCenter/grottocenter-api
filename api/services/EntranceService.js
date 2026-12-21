@@ -75,8 +75,26 @@ const BOOLEAN_FIELDS = [
   'isTouristic',
 ];
 
+// Entrance attributes a client may set on POST and PUT /entrances (from the
+// request documented in assets/swaggerV1.yaml and what the front end sends).
+// Everything else — authorship, dates, deletion and merge state, import
+// identifiers, the featured file — is set by the API itself.
+const CLIENT_FIELDS = [
+  'cave',
+  'latitude',
+  'longitude',
+  'country',
+  'region',
+  'county',
+  'city',
+  'contact',
+  'modalities',
+  'isPublic',
+];
+
 module.exports = {
   BOOLEAN_FIELDS,
+  CLIENT_FIELDS,
 
   getConvertedNameFromClientRequest: (req) => {
     const result = {
@@ -89,16 +107,20 @@ module.exports = {
     return result;
   },
 
-  // Extract everything from the request body except id
+  // The client-settable attributes of the request body; any other key is
+  // ignored.
   getConvertedDataFromClientRequest: (req) => {
-    // remove id if present to avoid null id (and an error)
-    const { id, ...reqBodyWithoutId } = req.body;
+    const body = req.body ?? {};
     return {
-      ...reqBodyWithoutId,
-      altitude: coerceToInt(reqBodyWithoutId.altitude),
-      precision: coerceToInt(reqBodyWithoutId.precision),
-      yearDiscovery: coerceToInt(reqBodyWithoutId.yearDiscovery),
-      geology: req.body.geology ?? 'Q35758',
+      ...Object.fromEntries(
+        CLIENT_FIELDS.filter((field) => Object.hasOwn(body, field)).map(
+          (field) => [field, body[field]]
+        )
+      ),
+      altitude: coerceToInt(body.altitude),
+      precision: coerceToInt(body.precision),
+      yearDiscovery: coerceToInt(body.yearDiscovery),
+      geology: body.geology ?? 'Q35758',
       // Absent or null leaves the column untouched (undefined is dropped by
       // Waterline); every one of these columns is NOT NULL.
       ...Object.fromEntries(
@@ -507,6 +529,83 @@ module.exports = {
    * @param {*} entrance
    * @returns populated entrance
    */
+  /**
+   * Whether the imported content of an entrance duplicate must lose its
+   * coordinates and location text for the caller: as on GET /entrances/:id,
+   * only an Administrator sees those of a sensitive entrance. The duplicate
+   * counts as sensitive when the entrance it duplicates is, or when its
+   * imported data says so.
+   *
+   * @param {Array} groups req.token?.groups
+   * @param {boolean} isEntranceSensitive sensitivity of the duplicated entrance
+   * @param {object} content stored content ({ entrance, nameDescLoc })
+   * @returns {boolean}
+   */
+  isDuplicateContentHidden: (groups, isEntranceSensitive, content) =>
+    !RightService.hasGroup(groups, RightService.G.ADMINISTRATOR) &&
+    (isEntranceSensitive === true || content?.entrance?.isSensitive === true),
+
+  /**
+   * The stored content of an entrance duplicate without its coordinates and
+   * location text.
+   *
+   * @param {object} content stored content ({ entrance, nameDescLoc })
+   * @returns {object} a copy; the argument is left untouched
+   */
+  withoutDuplicateLocationData: (content) => {
+    const result = { ...content };
+    if (content?.entrance instanceof Object) {
+      result.entrance = {
+        ...content.entrance,
+        latitude: null,
+        longitude: null,
+      };
+    }
+    if (content?.nameDescLoc instanceof Object) {
+      const { location, ...nameDescLoc } = content.nameDescLoc;
+      result.nameDescLoc = nameDescLoc;
+    }
+    return result;
+  },
+
+  /**
+   * Entrance duplicates (entrance as an id or a record) as the caller may see
+   * them: see isDuplicateContentHidden. One query for the whole list.
+   *
+   * @param {Array} duplicates TEntranceDuplicate records
+   * @param {Array} groups req.token?.groups
+   * @returns {Promise<Array>} copies of the hidden ones, the others as is
+   */
+  hideSensitiveDuplicateContent: async (duplicates, groups) => {
+    if (RightService.hasGroup(groups, RightService.G.ADMINISTRATOR)) {
+      return duplicates;
+    }
+    const entranceIdOf = (d) => d.entrance?.id ?? d.entrance;
+    const entranceIds = [
+      ...new Set(duplicates.map(entranceIdOf).filter((id) => id != null)),
+    ];
+    const sensitiveEntrances = entranceIds.length
+      ? await TEntrance.find({
+          where: { id: entranceIds, isSensitive: true },
+          select: ['id'],
+        })
+      : [];
+    const sensitiveIds = new Set(sensitiveEntrances.map((e) => e.id));
+
+    return duplicates.map((d) =>
+      module.exports.isDuplicateContentHidden(
+        groups,
+        sensitiveIds.has(entranceIdOf(d)),
+        d.content
+      )
+        ? {
+            ...d,
+            content: module.exports.withoutDuplicateLocationData(d.content),
+          }
+        : d
+    );
+  },
+
   populateJSON: async (entrance) => {
     const {
       author,

@@ -36,15 +36,40 @@ describe('EntranceService', () => {
   });
 
   describe('getConvertedDataFromClientRequest()', () => {
-    it('should remove id from body', () => {
+    it('should keep only the client-settable fields of the body', () => {
       const req = {
-        body: { id: 123, name: 'Test', latitude: 45.5 },
+        body: {
+          id: 123,
+          name: 'Test',
+          latitude: 45.5,
+          city: 'A city',
+          isDeleted: true,
+          redirectTo: 2,
+          author: 2,
+          reviewer: 2,
+          dateInscription: '2001-01-01',
+          idDbImport: '1',
+          nameDbImport: 'db',
+          featuredFile: 3,
+        },
         param: sinon.stub(),
       };
       req.param.withArgs('isSensitive').returns(undefined);
       const result = EntranceService.getConvertedDataFromClientRequest(req);
-      should(result.id).be.undefined();
-      should(result.name).equal('Test');
+      should(result.latitude).equal(45.5);
+      should(result.city).equal('A city');
+      [
+        'id',
+        'name',
+        'isDeleted',
+        'redirectTo',
+        'author',
+        'reviewer',
+        'dateInscription',
+        'idDbImport',
+        'nameDbImport',
+        'featuredFile',
+      ].forEach((field) => should(result).not.have.property(field));
     });
 
     it('should handle isSensitive as string "true"', () => {
@@ -106,6 +131,61 @@ describe('EntranceService', () => {
       req.param.withArgs('isSensitive').returns(undefined);
       const result = EntranceService.getConvertedDataFromClientRequest(req);
       should(result.geology).equal('Q12345');
+    });
+  });
+
+  describe('isDuplicateContentHidden()', () => {
+    const moderator = [{ name: 'Moderator' }];
+    const admin = [{ name: 'Administrator' }];
+
+    it('hides the content of a sensitive entrance from a non-Administrator', () => {
+      should(
+        EntranceService.isDuplicateContentHidden(moderator, true, {})
+      ).be.true();
+    });
+
+    it('hides content imported as sensitive from a non-Administrator', () => {
+      should(
+        EntranceService.isDuplicateContentHidden(moderator, false, {
+          entrance: { isSensitive: true },
+        })
+      ).be.true();
+    });
+
+    it('shows the content of a non-sensitive entrance', () => {
+      should(
+        EntranceService.isDuplicateContentHidden(moderator, false, {
+          entrance: { isSensitive: false },
+        })
+      ).be.false();
+    });
+
+    it('shows everything to an Administrator', () => {
+      should(
+        EntranceService.isDuplicateContentHidden(admin, true, {
+          entrance: { isSensitive: true },
+        })
+      ).be.false();
+    });
+  });
+
+  describe('withoutDuplicateLocationData()', () => {
+    it('drops the coordinates and the location, keeps the rest and leaves the argument untouched', () => {
+      const content = {
+        entrance: { latitude: 1, longitude: 2, altitude: 3 },
+        nameDescLoc: { name: { text: 'n' }, location: { body: 'l' } },
+      };
+      const result = EntranceService.withoutDuplicateLocationData(content);
+      should(result).eql({
+        entrance: { latitude: null, longitude: null, altitude: 3 },
+        nameDescLoc: { name: { text: 'n' } },
+      });
+      should(content.entrance.latitude).equal(1);
+      should(content.nameDescLoc.location.body).equal('l');
+    });
+
+    it('accepts content without entrance or nameDescLoc', () => {
+      should(EntranceService.withoutDuplicateLocationData({})).eql({});
     });
   });
 
