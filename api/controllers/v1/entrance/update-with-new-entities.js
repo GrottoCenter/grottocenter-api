@@ -2,10 +2,19 @@ const ControllerService = require('../../../services/ControllerService');
 const EntranceFeaturedFileService = require('../../../services/EntranceFeaturedFileService');
 const NameService = require('../../../services/NameService');
 const NotificationService = require('../../../services/NotificationService');
+const RightService = require('../../../services/RightService');
 const { toEntranceDuplicate } = require('../../../services/mapping/converters');
 
 // eslint-disable-next-line consistent-return
 module.exports = async (req, res) => {
+  // This endpoint merges an entrance duplicate into an entrance, which is a
+  // Moderator task (PERMISSION_SYSTEM.md, "Manage duplicates").
+  if (!RightService.hasGroup(req.token.groups, RightService.G.MODERATOR)) {
+    return res.forbidden(
+      'You are not authorized to merge an entrance duplicate.'
+    );
+  }
+
   // Check if entrance exists
   const entranceId = req.param('id');
   const dbEntrance = await TEntrance.findOne(entranceId);
@@ -28,6 +37,34 @@ module.exports = async (req, res) => {
     ...entrance,
     id: entranceId,
   };
+
+  // Same sensitivity rules as PUT /entrances/:id: only an administrator may
+  // unmark an entrance, change a locked sensitivity, change the lock itself,
+  // or move a sensitive entrance.
+  const isAdmin = RightService.hasGroup(
+    req.token.groups,
+    RightService.G.ADMINISTRATOR
+  );
+  if (!isAdmin) {
+    delete cleanedData.isSensitiveLocked;
+    const wantsSensitiveChange =
+      cleanedData.isSensitive !== undefined &&
+      cleanedData.isSensitive !== dbEntrance.isSensitive;
+    if (wantsSensitiveChange && dbEntrance.isSensitiveLocked) {
+      return res.forbidden(
+        'The sensitivity of this entrance is locked. Only an administrator can change it.'
+      );
+    }
+    if (wantsSensitiveChange && cleanedData.isSensitive === false) {
+      return res.forbidden(
+        'You are not authorized to unmark an entrance as sensitive.'
+      );
+    }
+    if (dbEntrance.isSensitive) {
+      delete cleanedData.latitude;
+      delete cleanedData.longitude;
+    }
+  }
 
   // featuredFile (#1701) goes through the same checks as on
   // PUT /entrances/:id, before any write: a refused selection never replaces

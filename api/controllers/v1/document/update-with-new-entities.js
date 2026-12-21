@@ -1,6 +1,8 @@
+const CaverService = require('../../../services/CaverService');
 const DocumentService = require('../../../services/DocumentService');
 const NotificationService = require('../../../services/NotificationService');
 const RecentChangeService = require('../../../services/RecentChangeService');
+const RightService = require('../../../services/RightService');
 const {
   DOCUMENT_M2M_COLLECTIONS,
 } = require('../../../../config/constants/document');
@@ -10,6 +12,14 @@ const {
 // Defined in config/constants/document.js — single source of truth.
 
 module.exports = async (req, res) => {
+  // This endpoint merges a document duplicate into a document, which is a
+  // Moderator task (PERMISSION_SYSTEM.md, "Manage document duplicates").
+  if (!RightService.hasGroup(req.token.groups, RightService.G.MODERATOR)) {
+    return res.forbidden(
+      'You are not authorized to merge a document duplicate.'
+    );
+  }
+
   // Check if document exists
   const documentId = req.param('id');
   const currentDocument = await TDocument.findOne(documentId);
@@ -105,8 +115,10 @@ module.exports = async (req, res) => {
   const applyUpdate = async (db) => {
     // Create new cavers inside the transaction so they roll back if the update fails.
     if (isArrNotEmpty(newAuthors)) {
-      const authorParams = newAuthors.map((author) => ({
-        ...author,
+      // New authors are credit-only records: only their names are read from
+      // the request, never account fields.
+      const authorParams = newAuthors.map((author, index) => ({
+        ...CaverService.buildNonUserCaver(author, index),
         documents: [documentId],
       }));
       const createdAuthors = await TCaver.createEach(authorParams)

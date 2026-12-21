@@ -3,11 +3,11 @@ const should = require('should');
 const AuthTokenService = require('../../AuthTokenService');
 
 describe('Document update-with-new-entities', () => {
-  let userToken;
+  let moderatorToken;
   let testDocId;
 
   before(async () => {
-    userToken = await AuthTokenService.getRawBearerUserToken();
+    moderatorToken = await AuthTokenService.getRawBearerModeratorToken();
     const doc = await TDocument.create({
       author: 1,
       type: 1,
@@ -30,7 +30,7 @@ describe('Document update-with-new-entities', () => {
           newAuthors: [],
           newDescriptions: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(404, done);
@@ -50,7 +50,7 @@ describe('Document update-with-new-entities', () => {
           newAuthors: [],
           newDescriptions: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(404);
@@ -64,7 +64,7 @@ describe('Document update-with-new-entities', () => {
           newAuthors: [],
           newDescriptions: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(200)
@@ -83,7 +83,7 @@ describe('Document update-with-new-entities', () => {
           newAuthors: [{ name: 'New Author', surname: 'Test' }],
           newDescriptions: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(200)
@@ -110,7 +110,7 @@ describe('Document update-with-new-entities', () => {
             },
           ],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(400)
@@ -136,7 +136,7 @@ describe('Document update-with-new-entities', () => {
             },
           ],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(200)
@@ -171,7 +171,7 @@ describe('Document update-with-new-entities', () => {
             },
           ],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(200)
@@ -193,7 +193,7 @@ describe('Document update-with-new-entities', () => {
           newAuthors: [],
           newDescriptions: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(200);
@@ -216,7 +216,7 @@ describe('Document update-with-new-entities', () => {
           newAuthors: [],
           newDescriptions: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(200);
@@ -237,7 +237,7 @@ describe('Document update-with-new-entities', () => {
           newAuthors: [],
           newDescriptions: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(200);
@@ -261,7 +261,7 @@ describe('Document update-with-new-entities', () => {
           newAuthors: [],
           newDescriptions: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(200);
@@ -289,7 +289,7 @@ describe('Document update-with-new-entities', () => {
           newAuthors: [],
           newDescriptions: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(200);
@@ -321,7 +321,7 @@ describe('Document update-with-new-entities', () => {
           ],
           newDescriptions: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(200);
@@ -344,7 +344,7 @@ describe('Document update-with-new-entities', () => {
           newAuthors: [],
           newDescriptions: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         // Without the pre-flight check replaceCollection fails on
@@ -367,7 +367,7 @@ describe('Document update-with-new-entities', () => {
           newAuthors: [],
           newDescriptions: [],
         })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(400);
@@ -392,7 +392,7 @@ describe('Document update-with-new-entities', () => {
             newAuthors: [],
             newDescriptions: [],
           })
-          .set('Authorization', userToken)
+          .set('Authorization', moderatorToken)
           .set('Content-type', 'application/json')
           .set('Accept', 'application/json')
           .expect(400);
@@ -409,7 +409,7 @@ describe('Document update-with-new-entities', () => {
       supertest(sails.hooks.http.app)
         .put(`/api/v1/documents/${docId}/new-entities`)
         .send({ document, newAuthors: [], newDescriptions: [] })
-        .set('Authorization', userToken)
+        .set('Authorization', moderatorToken)
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json');
 
