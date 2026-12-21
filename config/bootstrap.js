@@ -131,6 +131,12 @@ module.exports.bootstrap = async function (done) {
     sails.log.warn('GLB uploads will have no previews');
   }
 
+  try {
+    await sails.services.mediathumbnailqueueservice.start();
+  } catch (err) {
+    sails.log.error('Failed to start media thumbnails:', err.message);
+  }
+
   // Real-time search indexing from the outbox the database triggers fill
   try {
     await sails.services.searchoutboxqueueservice.start();

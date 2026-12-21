@@ -149,16 +149,15 @@ module.exports = async (req, res) => {
       );
     }
 
-    if (document.files.length > 0) {
-      if (shouldMergeInto) {
-        await TFile.update({ document: documentId }).set({
-          document: mergeIntoId,
-        });
-      } else {
-        await Promise.all(
-          document.files.map((e) => FileService.document.delete(e))
-        );
-      }
+    // The public document only contains validated attachments. Pending files
+    // reference the same document and can already have stored thumbnails.
+    if (shouldMergeInto) {
+      await TFile.update({ document: documentId }).set({
+        document: mergeIntoId,
+      });
+    } else {
+      const files = await TFile.find({ document: documentId }).select(['id']);
+      await Promise.all(files.map((file) => FileService.document.delete(file)));
     }
 
     await linkedEntitiesDeleteOrMerge('countries');

@@ -56,11 +56,14 @@ async function getModifiedDocumentData(documentId) {
   }
 
   populatedDoc.files = await TFile.find(filesCriterias);
-  populatedDoc.newFiles = newFiles;
   // The pending change only holds what it modifies or deletes: complete it
   // with the stored file, so an omitted pdfPageOffset shows its current value
   // (#1936) and a deleted file keeps its stored isPanorama (#2007).
-  const changedFiles = [...(modifiedFiles ?? []), ...(deletedFiles ?? [])];
+  const changedFiles = [
+    ...(newFiles ?? []),
+    ...(modifiedFiles ?? []),
+    ...(deletedFiles ?? []),
+  ];
   const storedChangedFiles =
     changedFiles.length > 0
       ? await TFile.find({
@@ -69,6 +72,14 @@ async function getModifiedDocumentData(documentId) {
         })
       : [];
   const storedById = new Map(storedChangedFiles.map((f) => [f.id, f]));
+  // Pending edits capture the upload before its asynchronous poster exists.
+  // Only refresh server-owned paths, leaving the submitted metadata intact.
+  populatedDoc.newFiles = newFiles?.map((file) => {
+    const stored = storedById.get(Number(file.id));
+    if (!stored || stored.path !== file.path) return file;
+    const { thumbnailSmall, thumbnailMedium, thumbnailLarge } = stored;
+    return { ...file, thumbnailSmall, thumbnailMedium, thumbnailLarge };
+  });
   const withStored = (f) => ({ ...storedById.get(Number(f.id)), ...f });
   populatedDoc.modifiedFiles = modifiedFiles?.map(withStored);
   populatedDoc.deletedFiles = deletedFiles?.map(withStored);

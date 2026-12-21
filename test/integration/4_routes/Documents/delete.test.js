@@ -1,5 +1,6 @@
 const supertest = require('supertest');
 const should = require('should');
+const sinon = require('sinon');
 const AuthTokenService = require('../../AuthTokenService');
 const deleteIsPermanentCases = require('../../deleteIsPermanentCases');
 
@@ -7,7 +8,11 @@ describe('Document delete', () => {
   let userToken;
   let moderatorToken;
   let adminToken;
+  let storage;
   before(async () => {
+    // The controller requires FileService directly during the Sails lift.
+    // eslint-disable-next-line global-require
+    storage = require('../../../../api/services/FileService').document;
     userToken = await AuthTokenService.getRawBearerUserToken();
     moderatorToken = await AuthTokenService.getRawBearerModeratorToken();
     adminToken = await AuthTokenService.getRawBearerAdminToken();
@@ -97,6 +102,40 @@ describe('Document delete', () => {
         .set('Content-type', 'application/json')
         .set('Accept', 'application/json')
         .expect(200);
+    });
+
+    it('permanently deletes pending attachments and their thumbnails', async () => {
+      const doc = await TDocument.create({
+        author: 1,
+        type: 1,
+        license: 1,
+      }).fetch();
+      const file = await TFile.create({
+        document: doc.id,
+        fileFormat: 1,
+        fileName: 'pending.pdf',
+        path: 'pending.pdf',
+        isValidated: false,
+        dateInscription: new Date(),
+        thumbnailSmall: 'thumbnails/small/pending.webp',
+      }).fetch();
+      const remove = sinon.stub(storage, 'deleteStorage').resolves();
+      try {
+        await supertest(sails.hooks.http.app)
+          .delete(`/api/v1/documents/${doc.id}?isPermanent=true`)
+          .set('Authorization', adminToken)
+          .expect(200);
+        should(await TFile.findOne(file.id)).be.undefined();
+        should(
+          remove.calledOnceWithMatch({
+            id: file.id,
+            thumbnailSmall: file.thumbnailSmall,
+          })
+        ).be.true();
+      } finally {
+        remove.restore();
+        await TFile.destroy({ id: file.id });
+      }
     });
 
     it('should permanently delete a document', async () => {

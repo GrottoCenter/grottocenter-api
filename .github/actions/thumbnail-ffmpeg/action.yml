@@ -1,0 +1,20 @@
+name: Build thumbnail FFmpeg
+description: Compile the pinned offline media decoder for Linux
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      id: ffmpeg
+      with:
+        path: |
+          bin/ffmpeg
+          bin/ffmpeg.LICENSE
+        key: thumbnail-ffmpeg-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-thumbnail-ffmpeg.sh') }}
+    - if: steps.ffmpeg.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends nasm zlib1g-dev
+        bash scripts/build-thumbnail-ffmpeg.sh
+    - shell: bash
+      run: bin/ffmpeg -version

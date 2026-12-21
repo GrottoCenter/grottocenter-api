@@ -58,11 +58,19 @@ module.exports = {
 
   /**
    * Determine which variants should be generated based on original width.
-   * Only returns variants whose target width is strictly less than the original.
+   * Images use widths strictly smaller than the original. Media posters also
+   * accept exact widths and always get a small variant, without enlargement.
    * @param {number} originalWidth - Width of the source image in pixels
+   * @param {object} [options]
+   * @param {boolean} [options.poster=false] - Generated PDF or video poster
    * @returns {Array<{name: string, width: number}>}
    */
-  getApplicableVariants(originalWidth) {
+  getApplicableVariants(originalWidth, { poster = false } = {}) {
+    if (poster) {
+      return VARIANTS.filter(
+        (v) => v.name === 'small' || v.width <= originalWidth
+      );
+    }
     return VARIANTS.filter((v) => v.width < originalWidth);
   },
 

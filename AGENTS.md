@@ -280,6 +280,7 @@ Read these only when the task touches the topic:
 | [`docs/snapshot-types.md`](docs/snapshot-types.md)                           | Entrance snapshot history                                            |
 | [`docs/point-svg-positions.md`](docs/point-svg-positions.md)                 | Points, SVG positions, location rules                                |
 | [`docs/glb-previews.md`](docs/glb-previews.md)                               | Interactive GLB previews, processing limits, rollout and backfill    |
+| [`docs/media-thumbnails.md`](docs/media-thumbnails.md)                       | PDF and video thumbnails, renderer limits, rollout and backfill     |
 | [`docs/scientific-data-lifecycle.md`](docs/scientific-data-lifecycle.md)     | Moving entrances, merging or deleting caves with points/observations |
 | [`docs/request-logging.md`](docs/request-logging.md)                         | Request log lines and their consumers                                |
 | [`docs/health-monitoring.md`](docs/health-monitoring.md)                     | `/health` statuses, the BetterStack condition, adding a search field |
