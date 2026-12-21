@@ -2366,7 +2366,7 @@ paths:
       tags:
         - documents
       summary: Create a document
-      description: "Create a document. When submitting a new document, you must provide an authentification token (from the /login route) in the Authorization header. This token will be used to set the author of the submission. A lot of parameters are required but it depends a lot on the document type you are submitting (example: there is no publication date for a Collection but it's mandatory for an Issue. The type of the request must be a multipart/form-data if some files are uploaded."
+      description: "Create a document. When submitting a new document, you must provide an authentification token (from the /login route) in the Authorization header. This token will be used to set the author of the submission. A lot of parameters are required but it depends a lot on the document type you are submitting (example: there is no publication date for a Collection but it's mandatory for an Issue. The type of the request must be a multipart/form-data if some files are uploaded. A multipart body is read only once the caller is authenticated, and carries at most 100 files of at most 100 MB each in the `files` field, 5000 text fields of at most 1 MB each, and 500 MB in total."
       parameters:
         - name: authors
           in: query
@@ -2575,7 +2575,10 @@ paths:
             `metadata.field`, `metadata.fileName` and `metadata.reason`
             (`NOT_AN_IMAGE`, `UNSUPPORTED_FORMAT`, `NOT_A_STILL_IMAGE`,
             `NOT_A_COMPLETE_SPHERE`, `UNSUPPORTED_PROJECTION`,
-            `PARTIAL_COVERAGE`).
+            `PARTIAL_COVERAGE`). A multipart body over a per-file, file count
+            or field limit, a file in another field than `files`, or a
+            malformed multipart body answers `{ message }` starting with
+            `Malformed multipart body: `.
           content:
             application/json:
               schema:
@@ -2599,6 +2602,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         403:
           description: You are not authorized to create a document.
+        '413':
+          $ref: '#/components/responses/MultipartTooLarge'
 
     get:
       tags:
@@ -2956,7 +2961,8 @@ paths:
             errors answer a `StructuredError` with the codes and metadata
             described for POST /documents; for an existing file,
             `metadata.reason` may also be `UNREADABLE_FILE` when the stored
-            image cannot be read.
+            image cannot be read. The multipart limits of POST /documents
+            apply, with the same `Malformed multipart body: ` answers.
           content:
             application/json:
               schema:
@@ -2967,6 +2973,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         403:
           description: You are not authorized to update a document.
+        '413':
+          $ref: '#/components/responses/MultipartTooLarge'
 
   '/documents/{id}/restore':
     post:
@@ -6326,10 +6334,15 @@ paths:
                     description: Public URL of the new avatar.
         '400':
           description: >
-            No file, an empty file, a file over 5 MB, or a file that is not a
-            JPEG, PNG, WebP or GIF image.
+            No file, an empty file, or a file that is not a JPEG, PNG, WebP
+            or GIF image. A file over 5 MB, more than one file,
+            a file in another field than `file`, more than 10 text fields, a
+            text field over 64 KB or a malformed multipart body answers
+            `{ message }` starting with `Malformed multipart body: `.
         '401':
           description: Unauthorized — valid JWT required.
+        '413':
+          $ref: '#/components/responses/MultipartTooLarge'
         '500':
           description: The image could not be stored.
     delete:
@@ -10090,12 +10103,17 @@ paths:
                     description: Public URL of the new avatar.
         '400':
           description: >
-            No file, an empty file, a file over 5 MB, or a file that is not a
-            JPEG, PNG, WebP or GIF image.
+            No file, an empty file, or a file that is not a JPEG, PNG, WebP
+            or GIF image. A file over 5 MB, more than one file,
+            a file in another field than `file`, more than 10 text fields, a
+            text field over 64 KB or a malformed multipart body answers
+            `{ message }` starting with `Malformed multipart body: `.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
           description: Invalid id, or no non-deleted organization has this id.
+        '413':
+          $ref: '#/components/responses/MultipartTooLarge'
         '500':
           description: The image could not be stored.
     delete:
@@ -11545,10 +11563,20 @@ paths:
             - IMPORT_PARSE_ERROR: File cannot be parsed (encoding, delimiter, empty)
             - IMPORT_TIMESTAMP_ERROR: Timestamp columns missing, unpaired, format mismatch, or epoch value out of range (1900–2100)
             - IMPORT_CONVERSION_ERROR: SI unit conversion failure or measurement column index not found in parsed data
+
+            A file over 100 MB, more than one file, a file in another field than
+            `file`, more than 10 text fields, a text field over 1 MB or a
+            malformed multipart body answers `{ message }` starting with
+            `Malformed multipart body: ` instead.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ImportError'
+                oneOf:
+                  - $ref: '#/components/schemas/ImportError'
+                  - type: object
+                    properties:
+                      message:
+                        type: string
         '401':
           $ref: '#/components/responses/Unauthorized'
         '409':
@@ -11559,6 +11587,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ImportError'
+        '413':
+          $ref: '#/components/responses/MultipartTooLarge'
         '500':
           description: Internal server error
 
@@ -12779,6 +12809,20 @@ components:
             properties:
               message:
                 type: string
+    MultipartTooLarge:
+      description: >
+        The multipart body is larger than this endpoint accepts in total. A
+        declared `Content-Length` over the limit is answered before the body
+        is read; a chunked body is answered as soon as it goes over it. The
+        connection is then closed.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              message:
+                type: string
+                example: Request body too large for this endpoint.
     Unauthorized:
       description: >
         Authentication required: no bearer token was sent, or it is invalid,

@@ -30,7 +30,7 @@ module.exports.policies = {
   'v1/account/find': 'tokenAuth',
   'v1/account/update': 'tokenAuth',
   'v1/account/change-password': true,
-  'v1/account/update-avatar': 'tokenAuth',
+  'v1/account/update-avatar': ['tokenAuth', 'parseMultipart'],
   'v1/account/delete-avatar': 'tokenAuth',
   'v1/account/forgot-password': true,
   'v1/account/get-notifications': 'tokenAuth',
@@ -110,10 +110,10 @@ module.exports.policies = {
   'v1/document/find-points': ['validateId'],
   'v1/document/get-snapshots': true,
   'v1/document/check-rows': 'tokenAuth',
-  'v1/document/create': 'tokenAuth',
+  'v1/document/create': ['tokenAuth', 'parseMultipart'],
   'v1/document/import-rows': 'tokenAuth',
   'v1/document/multiple-validate': 'tokenAuth',
-  'v1/document/update': 'tokenAuth',
+  'v1/document/update': ['tokenAuth', 'parseMultipart'],
   'v1/document/update-with-new-entities': 'tokenAuth',
   'v1/document/validate': 'tokenAuth',
   'v1/document/delete': 'tokenAuth',
@@ -293,7 +293,11 @@ module.exports.policies = {
   'v1/organization/delete': ['validateId', 'tokenAuth'],
   'v1/organization/restore': 'tokenAuth',
   'v1/organization/update': 'tokenAuth',
-  'v1/organization/update-avatar': ['validateId', 'tokenAuth'],
+  'v1/organization/update-avatar': [
+    'validateId',
+    'tokenAuth',
+    'parseMultipart',
+  ],
   'v1/organization/delete-avatar': ['validateId', 'tokenAuth'],
 
   // Device
@@ -380,7 +384,7 @@ module.exports.policies = {
   'v1/health/check': true,
 
   // Observation
-  'v1/observation/import': 'tokenAuth',
+  'v1/observation/import': ['tokenAuth', 'parseMultipart'],
 
   /** *************************************************************************
    *                                                                          *

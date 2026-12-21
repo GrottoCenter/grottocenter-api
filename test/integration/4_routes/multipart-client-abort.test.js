@@ -4,12 +4,13 @@ const express = require('express');
 const should = require('should');
 const sinon = require('sinon');
 
-const { http: httpConfig } = require('../../../config/http');
+const parseMultipartUpload = require('../../../api/utils/parseMultipartUpload');
+const { multipartUploads } = require('../../../config/multipartUploads');
 
 // #1808: a client that disconnects mid-upload made multer pass 'Request
 // aborted' to next(err), which Sails turned into a 500 and an error log.
 //
-// A throwaway Express app runs the real fileMiddleware: the socket has to be
+// A throwaway Express app runs the real upload parser: the socket has to be
 // destroyed while multer is still reading the body, which supertest cannot do.
 const BOUNDARY = 'x';
 const PART_HEADER =
@@ -30,7 +31,14 @@ const startServer = (outcome) =>
       req.once('data', () => outcome.emit('reading'));
       next();
     });
-    app.use(httpConfig.middleware.fileMiddleware);
+    app.use((req, res, next) =>
+      parseMultipartUpload(
+        multipartUploads['v1/observation/import'],
+        req,
+        res,
+        next
+      )
+    );
     app.use((req, res) => {
       outcome.emit('handled', req.files);
       res.json({});
