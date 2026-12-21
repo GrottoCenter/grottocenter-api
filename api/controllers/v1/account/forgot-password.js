@@ -41,7 +41,7 @@ module.exports = async (req, res) => {
       userId: userFound.id,
     },
     sails.config.custom.passwordResetTokenTTL,
-    'Reset password',
+    TokenService.RESET_PASSWORD_SUBJECT,
     TokenService.getResetPasswordTokenSalt(userFound) // custom salt used for more security
   );
 
