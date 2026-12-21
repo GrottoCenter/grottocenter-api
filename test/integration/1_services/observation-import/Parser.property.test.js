@@ -383,3 +383,115 @@ describe('Parser - Property 4: Locale-aware delimiter and decimal parsing', () =
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// Property: line breaks and blank lines do not change the rows
+//
+// For any matrix of cells written one row per line, each line ended by \n,
+// \r\n or \r (mixed freely, the last one optional) and with blank lines
+// (empty, spaces or tabs) between rows, the parser SHALL return exactly the
+// matrix: one row per non-blank line, in order, cells unchanged.
+// ---------------------------------------------------------------------------
+
+const lineBreakArb = fc.constantFrom('\n', '\r\n', '\r');
+const blankLineArb = fc.stringMatching(/^[ \t]{0,3}$/);
+
+/** One matrix row with what follows it: its line break and blank lines. */
+const rowLayoutArb = (numCols) =>
+  fc.record({
+    cells: fc.array(safeCellArb, { minLength: numCols, maxLength: numCols }),
+    lineBreak: lineBreakArb,
+    blankLines: fc.array(fc.tuple(blankLineArb, lineBreakArb), {
+      maxLength: 2,
+    }),
+  });
+
+const layoutToCsv = (layout, finalBreak) =>
+  layout
+    .map(({ cells, lineBreak, blankLines }, i) => {
+      const isLast = i === layout.length - 1;
+      const line = cells.join(',');
+      if (isLast) return finalBreak ? `${line}${lineBreak}` : line;
+      return `${line}${lineBreak}${blankLines.map(([b, br]) => `${b}${br}`).join('')}`;
+    })
+    .join('');
+
+describe('Parser - Property: line breaks and blank lines do not change the rows', () => {
+  it('returns the written matrix for any mix of \\n, \\r\\n and \\r', () => {
+    fc.assert(
+      fc.property(
+        fc
+          .integer({ min: 2, max: 5 })
+          .chain((numCols) =>
+            fc.array(rowLayoutArb(numCols), { minLength: 1, maxLength: 30 })
+          ),
+        fc.boolean(),
+        (layout, finalBreak) => {
+          const csv = layoutToCsv(layout, finalBreak);
+          const profile = {
+            columnMappings: [
+              { columnIndex: 0, role: 'timestamp', timestampType: 'datetime' },
+            ],
+          };
+
+          const { rows, columnIndices } = Parser.parse(
+            Buffer.from(csv, 'utf8'),
+            profile
+          );
+
+          should(rows).deepEqual(layout.map(({ cells }) => cells));
+          should(columnIndices).deepEqual(layout[0].cells.map((_, i) => i));
+        }
+      ),
+      { numRuns: 200 }
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Property: the row limit is exact
+//
+// For any number of data rows N and row limit L, the parser SHALL return the
+// N rows when N <= L, and SHALL reject the file with IMPORT_LIMIT_EXCEEDED,
+// naming the first line over the limit, when N > L. Blank lines between rows
+// are not data rows.
+// ---------------------------------------------------------------------------
+
+describe('Parser - Property: the row limit is exact', () => {
+  it('accepts up to the limit and rejects one row more', () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 60 }),
+        fc.integer({ min: 1, max: 60 }),
+        fc.array(fc.boolean(), { minLength: 60, maxLength: 60 }),
+        (rowCount, maxRows, blankAfter) => {
+          const lines = [];
+          let lineOfRowAfterLimit = null;
+          for (let i = 0; i < rowCount; i += 1) {
+            lines.push(`${i},1`);
+            if (i === maxRows) lineOfRowAfterLimit = lines.length;
+            if (blankAfter[i]) lines.push('');
+          }
+          const buf = Buffer.from(`${lines.join('\n')}\n`, 'utf8');
+          const profile = { columnMappings: [] };
+
+          if (rowCount <= maxRows) {
+            const { rows } = Parser.parse(buf, profile, { maxRows });
+            should(rows).have.length(rowCount);
+            return;
+          }
+          let error;
+          try {
+            Parser.parse(buf, profile, { maxRows });
+          } catch (err) {
+            error = err;
+          }
+          should(error).be.an.Error();
+          should(error.importCode).equal('IMPORT_LIMIT_EXCEEDED');
+          should(error.message).containEql(`(line ${lineOfRowAfterLimit})`);
+        }
+      ),
+      { numRuns: 200 }
+    );
+  });
+});

@@ -213,6 +213,67 @@ describe('POST /api/v1/observations/import - E2E pipeline (EntityBuilder stubbed
   });
 });
 
+describe('POST /api/v1/observations/import - size limits', () => {
+  let userToken;
+
+  before(async () => {
+    userToken = await AuthTokenService.getRawBearerUserToken();
+  });
+
+  afterEach(() => {
+    sinon.restore();
+  });
+
+  const post = (content, filename = 'data.csv') =>
+    supertest(sails.hooks.http.app)
+      .post('/api/v1/observations/import')
+      .attach('file', content, filename)
+      .field('profile', VALID_PROFILE)
+      .set('Authorization', userToken)
+      .set('Accept', 'application/json');
+
+  it('rejects a file over 20 MB with IMPORT_FILE_TOO_LARGE before running the import', async () => {
+    // eslint-disable-next-line global-require
+    const service = require('../../../../api/services/ObservationImportService');
+    const execute = sinon.spy(service, 'execute');
+    const content = Buffer.alloc(20 * 1024 * 1024 + 1, ' ');
+
+    const res = await post(content).expect(400);
+
+    should(res.body).have.property('code', 'IMPORT_FILE_TOO_LARGE');
+    should(res.body.message).match(/20 MB/);
+    should(execute.callCount).equal(0);
+  }).timeout(30000);
+
+  it('rejects more than 200,000 data rows with IMPORT_LIMIT_EXCEEDED', async () => {
+    const lines = Array.from(
+      { length: 200001 },
+      (_, i) => `2024-01-15 08:00:${String(i % 60).padStart(2, '0')},12.5`
+    );
+    const content = Buffer.from(
+      `DateTime,Temperature_C\n${lines.join('\n')}\n`
+    );
+
+    const res = await post(content).expect(400);
+
+    should(res.body).have.property('code', 'IMPORT_LIMIT_EXCEEDED');
+    should(res.body.message).match(/200000 data rows/);
+    should(res.body.metadata.details).deepEqual([
+      { field: 'file', message: res.body.message },
+    ]);
+  }).timeout(30000);
+
+  it('rejects a line of more than 100 columns with IMPORT_LIMIT_EXCEEDED', async () => {
+    const header = Array.from({ length: 101 }, (_, i) => `c${i}`).join(',');
+    const content = Buffer.from(`${header}\n2024-01-15 08:00:00,12.5\n`);
+
+    const res = await post(content).expect(400);
+
+    should(res.body).have.property('code', 'IMPORT_LIMIT_EXCEEDED');
+    should(res.body.message).match(/100 columns/);
+  });
+});
+
 describe('POST /api/v1/observations/import - point selection and creation', () => {
   let token;
   let upload;

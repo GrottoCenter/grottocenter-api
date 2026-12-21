@@ -257,6 +257,180 @@ describe('Parser', () => {
     });
   });
 
+  describe('line ending variants: equivalence', () => {
+    const expected = [
+      ['a', '1'],
+      ['b', '2'],
+      ['c', '3'],
+    ];
+    [
+      ['\\n', 'a,1\nb,2\nc,3\n'],
+      ['\\r\\n', 'a,1\r\nb,2\r\nc,3\r\n'],
+      ['\\r', 'a,1\rb,2\rc,3\r'],
+      ['mixed', 'a,1\r\nb,2\rc,3\n'],
+      ['no final line break', 'a,1\nb,2\nc,3'],
+      ['blank lines in between', 'a,1\n\r\nb,2\r\r\nc,3\n\n\n'],
+    ].forEach(([label, csv]) => {
+      it(`returns the same rows with ${label} line endings`, () => {
+        const { rows } = Parser.parse(toBuffer(csv), baseProfile());
+        should(rows).deepEqual(expected);
+      });
+    });
+
+    it('returns the same data rows when the file starts with a UTF-8 BOM', () => {
+      const csv = 'ts,val\r\n2024-01-01,21.5\r\n2024-01-02,22.0\r\n';
+      const profile = { ...baseProfile(), headerRow: 1 };
+      const plain = Parser.parse(toBuffer(csv), profile);
+      const withBom = Parser.parse(toBuffer(`\uFEFF${csv}`), profile);
+      should(withBom.rows).deepEqual(plain.rows);
+      should(withBom.columnIndices).deepEqual(plain.columnIndices);
+    });
+
+    it('applies skipFirstRows and skipLastRows to the lines of a \\r\\n file', () => {
+      const csv = 'ts,val\r\nunits,C\r\na,1\r\nb,2\r\nend,0\r\n\r\n';
+      const profile = {
+        ...baseProfile(),
+        headerRow: 1,
+        skipFirstRows: 1,
+        skipLastRows: 1,
+      };
+      const { rows, headerLabels } = Parser.parse(toBuffer(csv), profile);
+      should(headerLabels).deepEqual(['ts', 'val']);
+      should(rows).deepEqual([
+        ['a', '1'],
+        ['b', '2'],
+      ]);
+    });
+  });
+
+  describe('size limits', () => {
+    /** Builds `count` data lines "<i>,1" after a header line. */
+    const csvWithRows = (count) =>
+      `ts,val\n${Array.from({ length: count }, (_, i) => `${i},1`).join('\n')}\n`;
+
+    const shouldExceedLimit = (fn, pattern) => {
+      let error;
+      try {
+        fn();
+      } catch (err) {
+        error = err;
+      }
+      should(error).be.an.Error();
+      should(error.importCode).equal('IMPORT_LIMIT_EXCEEDED');
+      should(error.message).match(pattern);
+      return error;
+    };
+
+    it('accepts 200,000 data rows', () => {
+      const profile = { ...baseProfile(), headerRow: 1 };
+      const { rows } = Parser.parse(toBuffer(csvWithRows(200000)), profile);
+      should(rows).have.length(200000);
+      should(rows[199999]).deepEqual(['199999', '1']);
+    }).timeout(10000);
+
+    it('rejects 200,001 data rows with IMPORT_LIMIT_EXCEEDED', () => {
+      const profile = { ...baseProfile(), headerRow: 1 };
+      shouldExceedLimit(
+        () => Parser.parse(toBuffer(csvWithRows(200001)), profile),
+        /200000 data rows/
+      );
+    }).timeout(10000);
+
+    it('stops reading a file of short lines at the row limit', () => {
+      // 5 million one-character lines (10 MB). Before the row limit, parsing
+      // such a file took more than a gigabyte of heap.
+      const buf = Buffer.alloc(10 * 1024 * 1024, '1\n');
+      const before = process.memoryUsage().heapUsed;
+      const error = shouldExceedLimit(
+        () => Parser.parse(buf, baseProfile()),
+        /200000 data rows/
+      );
+      const growth = process.memoryUsage().heapUsed - before;
+      should(error.message).match(/line 200001/);
+      // Loose bound: the rows read up to the limit and the decoded text.
+      should(growth).be.below(300 * 1024 * 1024);
+    }).timeout(20000);
+
+    it('keeps the heap growth of an accepted file within a small multiple of its size', () => {
+      const lines = Array.from(
+        { length: 100000 },
+        (_, i) =>
+          `2024-01-01 ${String(i % 24).padStart(2, '0')}:00:00,12.5,13.25,980.1,450`
+      );
+      const buf = toBuffer(`ts,a,b,c,d\n${lines.join('\n')}\n`);
+      const before = process.memoryUsage().heapUsed;
+      const { rows } = Parser.parse(buf, { ...baseProfile(), headerRow: 1 });
+      const growth = process.memoryUsage().heapUsed - before;
+      should(rows).have.length(100000);
+      // Loose bound (about 4 MB file): the result rows plus the decoded text.
+      should(growth).be.below(200 * 1024 * 1024);
+    }).timeout(20000);
+
+    it('accepts 100 columns', () => {
+      const line = Array.from({ length: 100 }, (_, i) => i).join(',');
+      const { rows, columnIndices } = Parser.parse(
+        toBuffer(`${line}\n`),
+        baseProfile()
+      );
+      should(rows[0]).have.length(100);
+      should(columnIndices).have.length(100);
+    });
+
+    it('rejects a data line of 101 columns with IMPORT_LIMIT_EXCEEDED', () => {
+      const wide = Array.from({ length: 101 }, (_, i) => i).join(',');
+      const error = shouldExceedLimit(
+        () => Parser.parse(toBuffer(`a,1\nb,2\n${wide}\n`), baseProfile()),
+        /100 columns/
+      );
+      should(error.message).match(/^Line 3 /);
+    });
+
+    it('rejects a header line of 101 columns with IMPORT_LIMIT_EXCEEDED', () => {
+      const wide = Array.from({ length: 101 }, (_, i) => `h${i}`).join(',');
+      shouldExceedLimit(
+        () =>
+          Parser.parse(toBuffer(`${wide}\na,1\n`), {
+            ...baseProfile(),
+            headerRow: 1,
+          }),
+        /100 columns/
+      );
+    });
+
+    it('counts quoted delimiters as part of their field, not as columns', () => {
+      const quoted = `"${Array.from({ length: 200 }, () => 'x').join(',')}",1`;
+      const { rows } = Parser.parse(toBuffer(`${quoted}\n`), baseProfile());
+      should(rows[0]).have.length(2);
+    });
+
+    it('rejects more than 1,000,000 kept cells with IMPORT_LIMIT_EXCEEDED', () => {
+      // 50,000 rows × 21 columns = 1,050,000 cells
+      const line = Array.from({ length: 21 }, () => '1').join(',');
+      const buf = toBuffer(`${Array(50000).fill(line).join('\n')}\n`);
+      shouldExceedLimit(
+        () => Parser.parse(buf, baseProfile()),
+        /1000000 cells/
+      );
+    }).timeout(10000);
+
+    it('does not count excluded columns as cells', () => {
+      // 50,000 rows × 21 columns, 2 of them excluded: 950,000 kept cells
+      const line = Array.from({ length: 21 }, () => '1').join(',');
+      const buf = toBuffer(`${Array(50000).fill(line).join('\n')}\n`);
+      const profile = {
+        columnMappings: [
+          ...baseProfile().columnMappings,
+          { columnIndex: 19, role: 'excluded' },
+          { columnIndex: 20, role: 'excluded' },
+        ],
+      };
+      const { rows, columnIndices } = Parser.parse(buf, profile);
+      should(rows).have.length(50000);
+      should(rows[0]).have.length(19);
+      should(columnIndices).have.length(19);
+    }).timeout(10000);
+  });
+
   describe('return value structure', () => {
     it('should always return rows, headerLabels, and columnIndices', () => {
       const buf = toBuffer('2024-01-01,21.5\n');
