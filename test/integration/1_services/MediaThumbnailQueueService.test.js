@@ -367,6 +367,24 @@ describe('MediaThumbnailQueueService', () => {
     should((await TFile.findOne(file.id)).thumbnailSmall).be.a.String();
   });
 
+  it('preserves the publication error and uploads if the cleanup read fails', async () => {
+    stubRender();
+    const warning = sinon.stub(sails.log, 'warn');
+    const publishError = new Error('lost commit acknowledgement');
+    const readError = new Error('database unavailable during cleanup');
+    sinon.stub(CommonService, 'query').rejects(publishError);
+    const read = sinon.stub(TFile, 'findOne').callThrough();
+    read.onSecondCall().rejects(readError);
+
+    await should(queue.processFile(file.id)).be.rejectedWith(publishError);
+    should(read.calledTwice).be.true();
+    should(upload.callCount).equal(2);
+    should(remove.called).be.false();
+    should(
+      warning.calledWithMatch(/cleanup check failed/, readError.message)
+    ).be.true();
+  });
+
   it('paginates dry runs, skips completed work and guards forced replacements', async () => {
     const second = await storage.document.create(
       { originalname: 'clip.mp4', buffer: source },

@@ -65,7 +65,13 @@ async function store(file, buffers, signal) {
   } catch (error) {
     // A lost database response can hide a committed update. If the read
     // also fails, leave the blobs intact rather than break a published URL.
-    const current = await TFile.findOne(file.id);
+    const current = await TFile.findOne(file.id).catch((readError) => {
+      sails.log.warn(
+        `Media thumbnail file=${file.id} cleanup check failed:`,
+        readError.message
+      );
+      throw error;
+    });
     if (current?.thumbnailSmall !== paths.small)
       await storage.deleteThumbnails(uploaded);
     throw error;
