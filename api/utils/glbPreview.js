@@ -1,13 +1,13 @@
 const sharp = require('sharp');
 const { NodeIO } = require('@gltf-transform/core');
 const {
+  MAX_GLB_BYTES: MAX_SOURCE_BYTES,
   readGlbJson,
   declaredBytes,
   checkAccessorBounds,
 } = require('./glbValidation');
-const runGlbWorker = require('./runGlbWorker');
+const { runGlbWorker } = require('./runGlbWorker');
 
-const MAX_SOURCE_BYTES = 100 * 1024 ** 2;
 const MAX_GEOMETRY_BYTES = 64 * 1024 ** 2;
 const MAX_TEXTURE_BYTES = 128 * 1024 ** 2;
 const MAX_EDGE = 1024;

@@ -64,10 +64,28 @@ RGBA8 texture budget with mipmaps. Those estimates exclude browser decoding,
 framebuffers and other application resources. They do not predict whether
 a particular device will render the model.
 
-The worker processes the poster and interactive preview sequentially and
-persists each independently. Failed transformations are logged. Storage
-errors have two retries. Local storage supports interactive previews without
-Azure credentials. Static poster generation still requires Azure.
+The poster renderer accepts an estimated 224 MiB of model data, including the
+source, embedded image copies, decoded accessors and rasterizer geometry. The
+budget is checked before decoding and against the decoded geometry. It leaves
+room for frame buffers, native decoding and the runtime under the 512 MiB RSS
+watchdog. The poster shares a 32 MiB decoded texture budget across materials.
+Non-progressive JPEGs use shrink-on-load and can have up to 8192 × 8192 input
+pixels. Other formats, including progressive JPEGs, are limited to 4096 × 4096
+input pixels. When the renderer skips a texture, it uses the material's base
+color factor and logs a warning for the poster.
+
+The queue runs the poster and interactive preview sequentially in separate
+short-lived Node processes and persists each independently. The supervisor
+passes a minimal environment and uses a private temporary directory. Each
+operation has a two-minute deadline. On Linux, `/usr/bin/prlimit` caps CPU
+time and output file size, and the supervisor samples each child's resident
+memory against a 512 MiB limit. Deploy Linux workers with `prlimit` from
+util-linux and verify memory headroom on representative models. A startup
+probe checks the launcher before the queue consumes jobs. Launch, unexpected
+process exit and storage failures have two retries. Invalid models and
+transformations that exceed their own memory or time budgets are logged and
+skipped. Local storage supports interactive previews without Azure credentials.
+Static poster generation still requires Azure.
 
 Uploads outside a transaction enqueue automatically. A caller creating a GLB
 inside a transaction must request the created row and call

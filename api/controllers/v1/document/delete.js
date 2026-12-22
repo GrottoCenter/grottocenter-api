@@ -43,6 +43,26 @@ module.exports = async (req, res) => {
     return res.notFound({ message: `Document of id ${documentId} not found.` });
   }
 
+  // A merge moves files but discards the source's pending edit. Reject it
+  // before redirecting or soft-deleting the source so it can still be reviewed.
+  const mergeIntoId = parseInt(req.param('entityId'), 10);
+  const hasTarget = !Number.isNaN(mergeIntoId);
+  if (deletePermanently && hasTarget) {
+    const pendingIds = document.modifiedDocJson?.newFiles?.map((f) => f.id);
+    if (
+      pendingIds?.length &&
+      (await TFile.count({
+        document: documentId,
+        id: pendingIds,
+        isValidated: false,
+      }))
+    ) {
+      return res.conflict(
+        'Cannot merge a document with pending attachments. Review the attachments first.'
+      );
+    }
+  }
+
   // Built before the document is touched: once it is gone, there is nothing
   // left to read it from. Nothing is written until the delete went through
   const pendingNotification =
@@ -56,11 +76,10 @@ module.exports = async (req, res) => {
     );
 
   if (!document.isDeleted) {
-    const redirectTo = parseInt(req.param('entityId'), 10);
-    if (!Number.isNaN(redirectTo)) {
-      document.redirectTo = redirectTo;
+    if (hasTarget) {
+      document.redirectTo = mergeIntoId;
       await TDocument.updateOne(documentId)
-        .set({ redirectTo })
+        .set({ redirectTo: mergeIntoId })
         .catch(() => {});
     }
 
@@ -75,8 +94,7 @@ module.exports = async (req, res) => {
     );
   }
 
-  const mergeIntoId = parseInt(req.param('entityId'), 10);
-  let shouldMergeInto = !Number.isNaN(mergeIntoId);
+  let shouldMergeInto = hasTarget;
   let mergeIntoEntity;
   if (shouldMergeInto) {
     mergeIntoEntity = await DocumentService.appendPopulateForFullDocument(
@@ -149,17 +167,18 @@ module.exports = async (req, res) => {
       );
     }
 
-    if (document.files.length > 0) {
-      if (shouldMergeInto) {
-        await TFile.update({ document: documentId }).set({
-          document: mergeIntoId,
-        });
-      } else {
-        await Promise.all(
-          document.files.map((e) => FileService.document.delete(e))
-        );
-      }
+    // Refused or superseded edits can leave unvalidated files and thumbnails
+    // behind. Remove those even on a merge, after moving the accepted files.
+    if (shouldMergeInto) {
+      await TFile.update({ document: documentId, isValidated: true }).set({
+        document: mergeIntoId,
+      });
     }
+    const files = await TFile.find({
+      document: documentId,
+      ...(shouldMergeInto && { isValidated: false }),
+    }).select(['id']);
+    await Promise.all(files.map((file) => FileService.document.delete(file)));
 
     await linkedEntitiesDeleteOrMerge('countries');
     await linkedEntitiesDeleteOrMerge('entrances');

@@ -93,6 +93,17 @@ describe('ThumbnailService', () => {
   });
 
   describe('getApplicableVariants', () => {
+    it('includes exact widths and a native small fallback only for posters', () => {
+      const widths = (width) =>
+        ThumbnailService.getApplicableVariants(width, { poster: true }).map(
+          (variant) => variant.width
+        );
+      should(widths(320)).eql([480]);
+      should(widths(480)).eql([480]);
+      should(widths(1280)).eql([480, 1280]);
+      should(widths(1920)).eql([480, 1280, 1920]);
+    });
+
     it('should return all 3 variants for width > 1920', () => {
       const result = ThumbnailService.getApplicableVariants(2000);
       should(result.length).equal(3);

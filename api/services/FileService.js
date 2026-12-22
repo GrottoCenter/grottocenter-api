@@ -8,6 +8,7 @@ const {
 const stream = require('stream');
 const fs = require('fs');
 const path = require('path');
+const media = require('../utils/media/render');
 
 // Ensure crypto is available globally for Azure SDK
 if (!global.crypto) {
@@ -255,7 +256,7 @@ module.exports = {
 
       // Transactional callers must enqueue the returned file id after commit.
       // The worker cannot see an uncommitted row.
-      if (fileMimeType === GLB_MIME_TYPE && !connection) {
+      if (!connection && fileMimeType === GLB_MIME_TYPE) {
         try {
           await GlbProcessingQueueService.enqueue(createdFile.id);
         } catch (err) {
@@ -265,6 +266,15 @@ module.exports = {
             err
           );
         }
+      }
+
+      if (!connection && credentials && media.enabled(fileMimeType?.trim())) {
+        await MediaThumbnailQueueService.enqueue(createdFile.id).catch((err) =>
+          sails.log.error(
+            `Media thumbnail enqueue failed for file ${createdFile.id}`,
+            err
+          )
+        );
       }
 
       if (fetchResult) {
@@ -292,6 +302,78 @@ module.exports = {
       return blob.downloadToBuffer(0, contentLength, {
         conditions: { ifMatch: etag },
       });
+    },
+
+    // The media worker only runs with Azure storage. Recheck the length while
+    // streaming so legacy files cannot exceed the job's temporary disk budget.
+    async downloadToFile(filePath, destination, maxBytes, signal) {
+      const blob = credentials.documentsBlobClient.getBlockBlobClient(filePath);
+      const { contentLength, etag } = await blob.getProperties({
+        abortSignal: signal,
+      });
+      if (
+        !Number.isSafeInteger(contentLength) ||
+        contentLength <= 0 ||
+        contentLength > maxBytes
+      )
+        return false;
+      const response = await blob.download(0, contentLength, {
+        conditions: { ifMatch: etag },
+        abortSignal: signal,
+      });
+      let received = 0;
+      const limit = new stream.Transform({
+        transform(chunk, encoding, done) {
+          received += chunk.length;
+          if (received > contentLength)
+            return done(new Error('Media download exceeded declared size'));
+          return done(null, chunk);
+        },
+      });
+      await stream.promises.pipeline(
+        response.readableStreamBody,
+        limit,
+        fs.createWriteStream(destination, { flags: 'wx', mode: 0o600 }),
+        { signal }
+      );
+      if (received !== contentLength)
+        throw new Error('Incomplete media download');
+      return true;
+    },
+
+    // Use attempt-specific paths. Wait for all writes, even on failure, before
+    // the caller starts cleanup. A timed-out upload may have reached Azure.
+    async storeMediaThumbnails(buffers, paths, signal) {
+      const writes = await Promise.allSettled(
+        Object.entries(buffers).map(async ([name, buffer]) => {
+          await credentials.documentsBlobClient
+            .getBlockBlobClient(paths[name])
+            .uploadData(buffer, {
+              abortSignal: signal,
+              blobHTTPHeaders: { blobContentType: 'image/webp' },
+            });
+        })
+      );
+      const failure = writes.find((write) => write.status === 'rejected');
+      if (failure) throw failure.reason;
+    },
+
+    async deleteThumbnails(paths) {
+      if (!credentials) return;
+      await Promise.all(
+        paths
+          .filter((key) => key?.startsWith('thumbnails/'))
+          .map(async (key) => {
+            try {
+              await credentials.documentsBlobClient
+                .getBlockBlobClient(key)
+                .delete({ deleteSnapshots: 'include' });
+            } catch (err) {
+              if (err.statusCode !== 404)
+                sails.log.warn('Failed to delete thumbnail', key, err.message);
+            }
+          })
+      );
     },
 
     async storeModelPreview(buffer, previewPath) {
@@ -396,28 +478,15 @@ module.exports = {
       } else {
         const blockBlobClient =
           credentials.documentsBlobClient.getBlockBlobClient(record.path);
-        await blockBlobClient.delete({ deleteSnapshots: 'include' });
-
-        // Best-effort cleanup of thumbnail blobs
-        const thumbnailPaths = [
-          record.thumbnailSmall,
-          record.thumbnailMedium,
-          record.thumbnailLarge,
-        ].filter(Boolean);
-        await Promise.all(
-          thumbnailPaths.map(async (thumbPath) => {
-            try {
-              const thumbBlobClient =
-                credentials.documentsBlobClient.getBlockBlobClient(thumbPath);
-              await thumbBlobClient.delete({ deleteSnapshots: 'include' });
-            } catch (err) {
-              sails.log.error(
-                `Failed to delete thumbnail blob ${thumbPath}:`,
-                err
-              );
-            }
-          })
-        );
+        try {
+          await blockBlobClient.delete({ deleteSnapshots: 'include' });
+        } finally {
+          await this.deleteThumbnails([
+            record.thumbnailSmall,
+            record.thumbnailMedium,
+            record.thumbnailLarge,
+          ]);
+        }
       }
     },
 

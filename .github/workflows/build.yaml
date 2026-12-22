@@ -26,6 +26,8 @@ jobs:
           node-version: 24.x
           cache: npm
       - run: npm ci
+      - name: Build the restricted thumbnail decoder
+        uses: ./.github/actions/thumbnail-ffmpeg
       - run: npm run build:info
       - run: npm run lint
       # yaz-marcdump validates the MARC output in the marcConvertor tests

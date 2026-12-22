@@ -2731,6 +2731,10 @@ paths:
         even then. The positions of points on the document are removed, merge
         or not: their coordinates only make sense in that document's reference
         frame. The points keep their positions on other documents.
+        A permanent merge moves validated attachments and removes unvalidated
+        leftovers. It conflicts if the current pending edit still references
+        an unvalidated source attachment.
+        A conflict leaves both documents unchanged.
       security:
         - bearerAuth: []
       parameters:
@@ -2776,6 +2780,8 @@ paths:
           description: You are not authorized to delete a document, or `isPermanent=true` without the Administrator role.
         '404':
           description: Document not found.
+        '409':
+          description: The pending edit references an unvalidated source attachment and prevents a permanent merge.
     get:
       tags:
         - documents
@@ -2800,7 +2806,10 @@ paths:
             type: string
         - name: requireUpdate
           in: query
-          description: Specify if you want to retrieve the current update (not validated) of the document
+          description: >-
+            Retrieve the proposed update. For a deleted document, only a moderator
+            or administrator can preview the update. Other callers receive the
+            same partial record as an ordinary read, without attachments.
           required: false
           schema:
             allOf:
@@ -15126,14 +15135,18 @@ components:
             (fitted three-quarter view, transparent background) produced by a
             background job after the upload: null until that job completes,
             and null if the model cannot be rendered. glTF files have none.
-            Null entirely for other non-image files or if thumbnail generation
-            failed. Individual variants may be null if the original image is
-            smaller than the target width (no upscaling).
+            For stored PDFs, the complete first page on white. For MP4, AVI
+            and MPEG uploads, a video frame with display rotation applied.
+            These posters are generated asynchronously after upload, including
+            pending attachments. Fetch the document again to see the result.
+            Null while unavailable, disabled, unsupported or failed. A video
+            poster does not guarantee browser playback. Individual variants
+            may be null. Small posters keep their native width up to 480px.
           properties:
             small:
               type: string
               nullable: true
-              description: 480px wide variant for card previews (desktop 240 CSS × 2 DPR).
+              description: Up to 480px wide for card previews (desktop 240 CSS × 2 DPR).
             medium:
               type: string
               nullable: true

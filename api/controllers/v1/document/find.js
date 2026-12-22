@@ -8,9 +8,11 @@ const {
 } = require('../../../services/mapping/converters');
 const readBoolParam = require('../../../utils/readBoolParam');
 
-async function getModifiedDocumentData(documentId) {
+async function getModifiedDocumentData(documentId, canViewDeleted) {
   const source = await TDocument.findOne(documentId);
-  if (!source) return null;
+  // The pending snapshot predates deletion. Fall back to the ordinary
+  // redacted response before resolving any pending attachments.
+  if (!source || (source.isDeleted && !canViewDeleted)) return null;
   const { id, modifiedDocJson, identifierPdfPageOffset, cave } = source;
   if (modifiedDocJson === null) return null;
 
@@ -27,6 +29,7 @@ async function getModifiedDocumentData(documentId) {
     documentId,
     documentData
   );
+  populatedDoc.isDeleted = source.isDeleted;
   populatedDoc.descriptions = [descriptionData];
   // A document update leaves the cave to the cave linking endpoint, so the
   // pending change has none: keep the stored cave to resolve the link (#1735).
@@ -56,11 +59,14 @@ async function getModifiedDocumentData(documentId) {
   }
 
   populatedDoc.files = await TFile.find(filesCriterias);
-  populatedDoc.newFiles = newFiles;
   // The pending change only holds what it modifies or deletes: complete it
   // with the stored file, so an omitted pdfPageOffset shows its current value
   // (#1936) and a deleted file keeps its stored isPanorama (#2007).
-  const changedFiles = [...(modifiedFiles ?? []), ...(deletedFiles ?? [])];
+  const changedFiles = [
+    ...(newFiles ?? []),
+    ...(modifiedFiles ?? []),
+    ...(deletedFiles ?? []),
+  ];
   const storedChangedFiles =
     changedFiles.length > 0
       ? await TFile.find({
@@ -69,6 +75,14 @@ async function getModifiedDocumentData(documentId) {
         })
       : [];
   const storedById = new Map(storedChangedFiles.map((f) => [f.id, f]));
+  // Pending edits capture the upload before its asynchronous poster exists.
+  // Only refresh server-owned paths, leaving the submitted metadata intact.
+  populatedDoc.newFiles = newFiles?.map((file) => {
+    const stored = storedById.get(Number(file.id));
+    if (!stored || stored.path !== file.path) return file;
+    const { thumbnailSmall, thumbnailMedium, thumbnailLarge } = stored;
+    return { ...file, thumbnailSmall, thumbnailMedium, thumbnailLarge };
+  });
   const withStored = (f) => ({ ...storedById.get(Number(f.id)), ...f });
   populatedDoc.modifiedFiles = modifiedFiles?.map(withStored);
   populatedDoc.deletedFiles = deletedFiles?.map(withStored);
@@ -84,7 +98,7 @@ async function getModifiedDocumentData(documentId) {
 module.exports = async (req, res) => {
   const documentId = Number(req.param('id'));
 
-  const hasRight = RightService.canViewDeleted(req.token?.groups);
+  const canViewDeleted = RightService.canViewDeleted(req.token?.groups);
 
   const { value: requireUpdate, error: requireUpdateError } = readBoolParam(
     req,
@@ -95,7 +109,8 @@ module.exports = async (req, res) => {
 
   let document;
   // Get the modified document
-  if (requireUpdate) document = await getModifiedDocumentData(documentId);
+  if (requireUpdate)
+    document = await getModifiedDocumentData(documentId, canViewDeleted);
 
   // Get the base document
   if (!document)
@@ -120,6 +135,6 @@ module.exports = async (req, res) => {
     document,
     params,
     res,
-    document.isDeleted && !hasRight ? toDeletedEntity : toDocument
+    document.isDeleted && !canViewDeleted ? toDeletedEntity : toDocument
   );
 };

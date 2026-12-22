@@ -1,6 +1,8 @@
 const { randomUUID } = require('crypto');
 const glbRenderer = require('../utils/glbRenderer');
 const glbPreview = require('../utils/glbPreview');
+const { GlbRenderError } = require('../utils/glbValidation');
+const { checkGlbWorker } = require('../utils/runGlbWorker');
 
 // Keep the existing queue and {fileId} payload across deployments.
 const QUEUE_NAME = 'glb-thumbnail';
@@ -19,8 +21,14 @@ const ready = (file) =>
 async function generateThumbnails(file, glb) {
   let png;
   try {
-    png = await glbRenderer.renderGlbInWorker(glb);
+    png = await glbRenderer.renderGlbInWorker(glb, {
+      onTextureSkipped: () =>
+        sails.log.warn(
+          `GLB ${file.id} poster used base colors for textures outside image limits or that could not be decoded`
+        ),
+    });
   } catch (error) {
+    if (!(error instanceof GlbRenderError)) throw error;
     sails.log.error(`GLB ${file.id} cannot render poster:`, error.message);
     return;
   }
@@ -40,6 +48,7 @@ async function generatePreview(file, glb) {
   try {
     result = await glbPreview.generatePreviewInWorker(glb);
   } catch (error) {
+    if (!(error instanceof GlbRenderError)) throw error;
     sails.log.warn(`GLB ${file.id} preview skipped:`, error.message);
     return;
   }
@@ -84,6 +93,7 @@ module.exports = {
       return;
     }
     await boss.createQueue(QUEUE_NAME, QUEUE_OPTIONS);
+    await checkGlbWorker();
     await boss.work(QUEUE_NAME, module.exports.processJob);
   },
 

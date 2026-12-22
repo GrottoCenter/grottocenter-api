@@ -1,5 +1,8 @@
 const should = require('should');
 const sharp = require('sharp');
+const childProcess = require('node:child_process');
+const fs = require('node:fs/promises');
+const sinon = require('sinon');
 const { NodeIO } = require('@gltf-transform/core');
 const {
   generatePreview,
@@ -39,6 +42,25 @@ describe('GLB interactive preview', () => {
     should(await generatePreview(await cubeGlb())).be.null();
     const texturePng = await solidPng({ r: 0, g: 100, b: 200 });
     should(await generatePreview(await cubeGlb({ texturePng }))).be.null();
+  });
+
+  it('validates a reusable original in a child process and cleans its workspace', async () => {
+    const spawn = sinon.spy(childProcess, 'spawn');
+    try {
+      const source = await cubeGlb();
+      should(await generatePreviewInWorker(source)).be.null();
+      should(spawn.calledOnce).be.true();
+      const [, args, { cwd, env }] = spawn.firstCall.args;
+      should(args).containEql('--permission');
+      should(Object.keys(env)).eql([
+        'SystemRoot',
+        'MALLOC_ARENA_MAX',
+        'UV_THREADPOOL_SIZE',
+      ]);
+      await should(fs.stat(cwd)).be.rejectedWith({ code: 'ENOENT' });
+    } finally {
+      spawn.restore();
+    }
   });
 
   it('resizes only the image, preserving alpha, UVs, bindings, transforms and geometry', async () => {

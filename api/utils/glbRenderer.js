@@ -23,18 +23,18 @@ const {
   accessorCount,
   declaredBytes,
 } = require('./glbValidation');
-const runGlbWorker = require('./runGlbWorker');
+const { HOST_FAILURE, workerExitCode } = require('./glbWorkerProtocol');
+const { runGlbWorker } = require('./runGlbWorker');
 
 const WIDTH = 2048;
 const HEIGHT = 1536;
 // Rendering time grows with the triangle count: refuse what a thumbnail job
 // could not render in reasonable time (the upload limit is 100 MB).
 const MAX_TRIANGLES = 20000000;
-// Memory budgets, checked against the sizes the GLB declares before anything
-// is decoded: a tiny file can declare huge accessors, and neither ArrayBuffers
-// nor WASM memory count towards the worker heap limit. Together with the frame
-// buffers (~60 MB) they bound the rendering to well under 1 GB.
 const MiB = 1024 * 1024;
+// Leave space under the 512 MiB RSS watchdog for frame buffers, texture
+// decoding and the runtime. Check the estimated model data before decoding.
+const MAX_MODEL_BYTES = 224 * MiB;
 // Typed arrays @gltf-transform allocates for the accessors and the decoded
 // meshopt buffer views
 const MAX_DECODED_BYTES = 192 * MiB;
@@ -46,11 +46,13 @@ const COLOR_BYTES_PER_VERTEX = 16;
 const UV_BYTES_PER_VERTEX = 8;
 const BYTES_PER_INDEX = 4;
 // Decoded RGBA textures, shared out between the textures of the model
-const MAX_TEXTURE_BYTES = 96 * MiB;
+const MAX_TEXTURE_BYTES = 32 * MiB;
 // Embedded textures are downsized before sampling to bound memory use
 const MAX_TEXTURE_SIZE = 2048;
-// Larger embedded images are not decoded (base color factor only)
-const MAX_TEXTURE_INPUT_PIXELS = 8192 * 8192;
+// Non-progressive JPEGs shrink during load. Other formats can need a full
+// decode before resizing and use the lower input limit.
+const MAX_JPEG_INPUT_PIXELS = 8192 * 8192;
+const MAX_TEXTURE_INPUT_PIXELS = 4096 * 4096;
 // Fraction of the frame left empty around the model
 const MARGIN = 0.05;
 const FOV_Y = (40 * Math.PI) / 180;
@@ -64,9 +66,11 @@ const MODE_TRIANGLE_FAN = 6;
 const TRIANGLE_MODES = [MODE_TRIANGLES, MODE_TRIANGLE_STRIP, MODE_TRIANGLE_FAN];
 
 // Bytes the renderer allocates for one mesh instance of a primitive
-const primitiveGeometryBytes = (vertices, triangles) =>
+const primitiveGeometryBytes = (vertices, triangles, { color, uv }) =>
   vertices *
-    (GEOMETRY_BYTES_PER_VERTEX + COLOR_BYTES_PER_VERTEX + UV_BYTES_PER_VERTEX) +
+    (GEOMETRY_BYTES_PER_VERTEX +
+      (color ? COLOR_BYTES_PER_VERTEX : 0) +
+      (uv ? UV_BYTES_PER_VERTEX : 0)) +
   triangles * 3 * BYTES_PER_INDEX;
 
 // glTF requires every attribute of a primitive to have the same count; the
@@ -78,13 +82,22 @@ const checkAttributeCounts = (counts, vertices) => {
   }
 };
 
+const checkPosterBudget = (inputBytes, geometryBytes) => {
+  if (inputBytes + geometryBytes > MAX_MODEL_BYTES) {
+    throw new GlbRenderError(
+      `Model data and geometry need an estimated ${Math.ceil((inputBytes + geometryBytes) / MiB)} MiB, more than the ${MAX_MODEL_BYTES / MiB} MiB poster budget`
+    );
+  }
+};
+
 /**
  * Refuse a model whose declared sizes exceed the memory budgets, before
  * @gltf-transform expands its accessors.
  * @param {object} json - The glTF JSON of the GLB
+ * @param {number} sourceBytes - Size of the source GLB
  * @throws {GlbRenderError}
  */
-const checkDeclaredSizes = (json) => {
+const checkDeclaredSizes = (json, sourceBytes) => {
   const accessors = json.accessors || [];
 
   const decodedBytes = declaredBytes(json);
@@ -135,7 +148,10 @@ const checkDeclaredSizes = (json) => {
           ? Math.floor(indices / 3)
           : Math.max(0, indices - 2);
       triangles += primitiveTriangles;
-      geometryBytes += primitiveGeometryBytes(vertices, primitiveTriangles);
+      geometryBytes += primitiveGeometryBytes(vertices, primitiveTriangles, {
+        color: attributes.COLOR_0 !== undefined,
+        uv: Object.keys(attributes).some((name) => /^TEXCOORD_\d+$/.test(name)),
+      });
     }
   });
   if (triangles > MAX_TRIANGLES) {
@@ -146,6 +162,14 @@ const checkDeclaredSizes = (json) => {
       `Model geometry needs ${Math.round(geometryBytes / MiB)} MiB, more than ${MAX_GEOMETRY_BYTES / MiB} MiB`
     );
   }
+  // NodeIO copies each embedded image out of the source's binary chunk.
+  const imageBytes = (json.images || []).reduce((total, image) => {
+    const length = json.bufferViews?.[image.bufferView]?.byteLength;
+    return total + (Number.isSafeInteger(length) && length > 0 ? length : 0);
+  }, 0);
+  const inputBytes = sourceBytes + imageBytes;
+  checkPosterBudget(inputBytes + decodedBytes, geometryBytes);
+  return { inputBytes, decodedBytes };
 };
 
 /**
@@ -163,6 +187,7 @@ const checkDecodedSizes = (document) => {
       `Model decodes to ${Math.round(decodedBytes / MiB)} MiB of data, more than ${MAX_DECODED_BYTES / MiB} MiB`
     );
   }
+  return decodedBytes;
 };
 
 let ioPromise = null;
@@ -254,28 +279,43 @@ const readComponents = (accessor, size) => {
   return out;
 };
 
-const decodeTexture = async (texture, cache, maxSize) => {
+const decodeTexture = async (texture, cache, maxSize, onTextureSkipped) => {
   if (!texture) return null;
   if (cache.has(texture)) return cache.get(texture);
   let decoded = null;
   try {
-    const { data, info } = await sharp(Buffer.from(texture.getImage()), {
-      limitInputPixels: MAX_TEXTURE_INPUT_PIXELS,
-    })
-      .resize({
-        width: maxSize,
-        height: maxSize,
-        fit: 'inside',
-        withoutEnlargement: true,
-      })
-      .ensureAlpha()
-      .raw()
-      .toBuffer({ resolveWithObject: true });
-    decoded = { data, width: info.width, height: info.height };
-  } catch (err) {
+    const image = texture.getImage();
+    const source = Buffer.from(
+      image.buffer,
+      image.byteOffset,
+      image.byteLength
+    );
+    const decoder = sharp(source, { limitInputPixels: MAX_JPEG_INPUT_PIXELS });
+    const { format, isProgressive, width, height } = await decoder.metadata();
+    const inputLimit =
+      format === 'jpeg' && isProgressive === false
+        ? MAX_JPEG_INPUT_PIXELS
+        : MAX_TEXTURE_INPUT_PIXELS;
+    if (width * height <= inputLimit) {
+      const { data, info } = await decoder
+        .resize({
+          width: maxSize,
+          height: maxSize,
+          fit: 'inside',
+          withoutEnlargement: true,
+          fastShrinkOnLoad: true,
+        })
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      decoded = { data, width: info.width, height: info.height };
+    }
+  } catch (error) {
+    if (workerExitCode(error) === HOST_FAILURE) throw error;
     // Formats sharp cannot decode (e.g. KTX2): fall back to the color factor
     decoded = null;
   }
+  if (!decoded) onTextureSkipped?.();
   cache.set(texture, decoded);
   return decoded;
 };
@@ -284,7 +324,7 @@ const decodeTexture = async (texture, cache, maxSize) => {
  * Collect every triangle primitive of the default scene, in world space.
  * @returns {Promise<Array<object>>}
  */
-const collectPrimitives = async (document) => {
+const collectPrimitives = async (document, retainedBytes, onTextureSkipped) => {
   const root = document.getRoot();
   const scene = root.getDefaultScene() || root.listScenes()[0];
   if (!scene) return [];
@@ -339,35 +379,40 @@ const collectPrimitives = async (document) => {
               `Model has more than ${MAX_TRIANGLES} triangles`
             );
           }
+          const material = primitive.getMaterial();
+          const factor = material
+            ? material.getBaseColorFactor()
+            : [1, 1, 1, 1];
+          const textureInfo = material && material.getBaseColorTextureInfo();
+          const texCoord = primitive.getAttribute(
+            `TEXCOORD_${textureInfo ? textureInfo.getTexCoord() : 0}`
+          );
+          // eslint-disable-next-line no-await-in-loop
+          const texture = await decodeTexture(
+            texCoord && material?.getBaseColorTexture(),
+            textureCache,
+            textureSize,
+            onTextureSkipped
+          );
+          const color = primitive.getAttribute('COLOR_0');
           geometryBytes += primitiveGeometryBytes(
             position.getCount(),
-            tris.length / 3
+            tris.length / 3,
+            {
+              color: Boolean(color),
+              uv: Boolean(texture),
+            }
           );
           if (geometryBytes > MAX_GEOMETRY_BYTES) {
             throw new GlbRenderError(
               `Model geometry needs more than ${MAX_GEOMETRY_BYTES / MiB} MiB`
             );
           }
+          checkPosterBudget(retainedBytes, geometryBytes);
+
           const positions = worldPositions(position, world);
-
-          const material = primitive.getMaterial();
-          const factor = material
-            ? material.getBaseColorFactor()
-            : [1, 1, 1, 1];
-          const textureInfo = material && material.getBaseColorTextureInfo();
-          // eslint-disable-next-line no-await-in-loop
-          const texture = await decodeTexture(
-            material && material.getBaseColorTexture(),
-            textureCache,
-            textureSize
-          );
-          const texCoord = primitive.getAttribute(
-            `TEXCOORD_${textureInfo ? textureInfo.getTexCoord() : 0}`
-          );
-          const color = primitive.getAttribute('COLOR_0');
-
           const colors = color ? readComponents(color, 4) : null;
-          const uvs = texture && texCoord ? readComponents(texCoord, 2) : null;
+          const uvs = texture ? readComponents(texCoord, 2) : null;
 
           primitives.push({
             positions,
@@ -636,23 +681,31 @@ const rasterize = (primitives, camera) => {
 /**
  * Render a GLB model to a PNG preview.
  * @param {Buffer|Uint8Array} glbBuffer - The GLB file content
+ * @param {object} [opts]
+ * @param {Function} [opts.onTextureSkipped] - Called for a texture that cannot be sampled
  * @returns {Promise<Buffer>} A WIDTH × HEIGHT PNG with a transparent background
  * @throws {GlbRenderError} When the model has nothing to render or exceeds
  *   the triangle or memory budgets
  * @throws {Error} When the file is not a readable GLB
  */
-const renderGlb = async (glbBuffer) => {
+const renderGlb = async (glbBuffer, { onTextureSkipped } = {}) => {
   const bytes = new Uint8Array(
     glbBuffer.buffer,
     glbBuffer.byteOffset,
     glbBuffer.byteLength
   );
   const json = readGlbJson(bytes);
-  if (json) checkDeclaredSizes(json);
+  if (!json) throw new Error('Invalid GLB manifest');
+  const { inputBytes, decodedBytes } = checkDeclaredSizes(json, bytes.length);
   const io = await getIO();
   const document = await io.readBinary(bytes);
-  checkDecodedSizes(document);
-  const primitives = await collectPrimitives(document);
+  const retainedBytes =
+    inputBytes + Math.max(decodedBytes, checkDecodedSizes(document));
+  const primitives = await collectPrimitives(
+    document,
+    retainedBytes,
+    onTextureSkipped
+  );
   if (primitives.length === 0) {
     throw new GlbRenderError('Model has no triangle to render');
   }
@@ -664,13 +717,14 @@ const renderGlb = async (glbBuffer) => {
 };
 
 /**
- * Render a GLB model to a PNG preview in a worker thread.
+ * Render a GLB model to a PNG preview in a child process.
  * @param {Buffer|Uint8Array} glbBuffer - The GLB file content
  * @param {object} [opts]
  * @param {number} [opts.timeoutMs] - The worker is terminated past this delay
+ * @param {Function} [opts.onTextureSkipped] - Called when the poster used fallback colors
  * @returns {Promise<Buffer>} See renderGlb
- * @throws {GlbRenderError} When the model cannot be rendered, the worker
- *   crashes or the rendering times out
+ * @throws {GlbRenderError} When the model cannot be rendered or the rendering times out
+ * @throws {GlbWorkerError} When the child process cannot complete due to a system failure
  */
 const renderGlbInWorker = (glbBuffer, options) =>
   runGlbWorker('Rendering', glbBuffer, options);

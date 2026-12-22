@@ -1,5 +1,6 @@
 const GLB_MAGIC = 0x46546c67; // 'glTF'
 const GLB_JSON_CHUNK = 0x4e4f534a; // 'JSON'
+const MAX_GLB_BYTES = 100 * 1024 ** 2;
 const COMPONENT_BYTES = {
   5120: 1,
   5121: 1,
@@ -102,6 +103,7 @@ function checkAccessorBounds(accessor, view) {
 
 module.exports = {
   GlbRenderError,
+  MAX_GLB_BYTES,
   readGlbJson,
   accessorCount,
   declaredBytes,

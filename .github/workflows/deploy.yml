@@ -11,7 +11,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v6
@@ -25,11 +25,21 @@ jobs:
       - name: npm install
         run: npm ci
 
+      - name: Build the restricted thumbnail decoder
+        uses: ./.github/actions/thumbnail-ffmpeg
+
       - name: Generate build info
         run: npm run build:info
 
       - name: Zip artifact for deployment
         run: zip release.zip ./* -r
+
+      - name: Smoke test both renderers from the release ZIP
+        run: |
+          unzip -q release.zip -d "$RUNNER_TEMP/media-release"
+          cd "$RUNNER_TEMP/media-release"
+          test -x bin/ffmpeg
+          node node_modules/mocha/bin/mocha.js --forbid-pending test/integration/2_utils/mediaThumbnail.test.js
 
       - name: Upload artifact for deployment jobs
         uses: actions/upload-artifact@v6

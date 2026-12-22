@@ -157,6 +157,107 @@ describe('Document find', () => {
       }
     });
 
+    it('refreshes thumbnails on pending attachments without changing the public file list', async () => {
+      const doc = await TDocument.create({
+        author: 1,
+        type: 1,
+        license: 1,
+      }).fetch();
+      const file = await TFile.create({
+        document: doc.id,
+        fileFormat: 1,
+        fileName: 'pending.pdf',
+        path: 'pending.pdf',
+        isValidated: false,
+        dateInscription: new Date(),
+        thumbnailSmall: 'thumbnails/small/latest.webp',
+      }).fetch();
+      try {
+        await TDocument.updateOne(doc.id).set({
+          modifiedDocJson: {
+            reviewerId: 2,
+            documentData: { type: 17 },
+            descriptionData: { title: 'Survey', body: 'Test' },
+            newFiles: [
+              { ...file, thumbnailSmall: null, fileName: 'submitted.pdf' },
+            ],
+          },
+        });
+        const url = `/api/v1/documents/${doc.id}`;
+        const current = await supertest(sails.hooks.http.app)
+          .get(url)
+          .expect(200);
+        should(current.body.files).be.empty();
+        const pending = await supertest(sails.hooks.http.app)
+          .get(`${url}?requireUpdate=true`)
+          .set('Authorization', moderatorToken)
+          .expect(200);
+        should(pending.body.newFiles[0].fileName).equal('submitted.pdf');
+        should(pending.body.newFiles[0].thumbnails).containDeep({
+          small: FileService.document.getUrl(file.thumbnailSmall),
+        });
+      } finally {
+        await TFile.destroy({ id: file.id });
+        await TDocument.destroy({ id: doc.id });
+      }
+    });
+
+    it('redacts pending thumbnails on deleted documents according to the reader role', async () => {
+      const doc = await TDocument.create({
+        author: 1,
+        type: 1,
+        license: 1,
+        isDeleted: true,
+      }).fetch();
+      try {
+        const file = await TFile.create({
+          document: doc.id,
+          fileFormat: 1,
+          fileName: 'pending.pdf',
+          path: 'pending.pdf',
+          isValidated: false,
+          dateInscription: new Date(),
+          thumbnailSmall: 'thumbnails/small/latest.webp',
+        }).fetch();
+        await TDocument.updateOne(doc.id).set({
+          modifiedDocJson: {
+            reviewerId: 2,
+            documentData: { type: 17 },
+            descriptionData: { title: 'Private edit', body: 'Test' },
+            newFiles: [{ ...file, thumbnailSmall: null }],
+          },
+        });
+        const url = `/api/v1/documents/${doc.id}`;
+        const read = (token, preview = true) => {
+          const req = supertest(sails.hooks.http.app).get(
+            preview ? `${url}?requireUpdate=true` : url
+          );
+          if (token) req.set('Authorization', token);
+          return req.expect(200);
+        };
+        const [base, anonymous, user, moderator, admin] = await Promise.all([
+          read(null, false),
+          read(null),
+          read(userToken),
+          read(moderatorToken),
+          read(await AuthTokenService.getRawBearerAdminToken()),
+        ]);
+        should(base.body.isDeleted).be.true();
+        should(base.body.newFiles).be.undefined();
+        should(anonymous.body).eql(base.body);
+        should(user.body).eql(base.body);
+        for (const { body } of [moderator, admin]) {
+          should(body.isDeleted).be.true();
+          should(body.newFiles[0].thumbnails.small).equal(
+            FileService.document.getUrl(file.thumbnailSmall)
+          );
+        }
+      } finally {
+        await TFile.destroy({ document: doc.id });
+        await TDocument.destroy({ id: doc.id });
+      }
+    });
+
     it('should return base document when requireUpdate is false', (done) => {
       supertest(sails.hooks.http.app)
         .get(`/api/v1/documents/${testDocId}?requireUpdate=false`)
