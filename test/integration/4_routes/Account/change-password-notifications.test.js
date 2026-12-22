@@ -38,7 +38,10 @@ describe('Change password - notifications', () => {
   it('should trigger notifyPasswordChanged with correct email when authenticated', async () => {
     await supertest(sails.hooks.http.app)
       .patch('/api/v1/account/password')
-      .send({ password: NEW_PASSWORD })
+      .send({
+        password: NEW_PASSWORD,
+        currentPassword: AuthTokenService.TEST_PASSWORD,
+      })
       .set('Authorization', userToken)
       .set('Accept', 'application/json')
       .expect(204);
@@ -80,7 +83,10 @@ describe('Change password - notifications', () => {
 
     await supertest(sails.hooks.http.app)
       .patch('/api/v1/account/password')
-      .send({ password: NEW_PASSWORD })
+      .send({
+        password: NEW_PASSWORD,
+        currentPassword: AuthTokenService.TEST_PASSWORD,
+      })
       .set('Authorization', userToken)
       .set('Accept', 'application/json')
       .expect(204);
