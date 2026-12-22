@@ -79,7 +79,7 @@ Rejection keeps the last published drawing. Storage cleanup follows commit.
 
 ## Deployment
 
-Apply `sql/9_57_2026_12_22_point_file_positions.sql` manually before the API
+Apply `sql/9_58_2026_12_22_point_file_positions.sql` manually before the API
 deploy. Coordinate the breaking points contract with the web client. After
 stopping legacy writes, check `SELECT count(*) FROM j_point_document_position`.
 Resolve any unexpected rows before cutover. Their document coordinates cannot

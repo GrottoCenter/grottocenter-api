@@ -453,7 +453,7 @@ describe('Document delete', () => {
 
   describe('Permanent delete of a plan with points positioned on it', () => {
     // The test database is built by Waterline, without foreign keys: install
-    // the one of sql/9_57_2026_12_22_point_file_positions.sql that a hard delete
+    // the one of sql/9_58_2026_12_22_point_file_positions.sql that a hard delete
     // of a referenced plan would violate.
     before(async () => {
       await sails.sendNativeQuery(`
