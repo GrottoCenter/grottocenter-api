@@ -1,3 +1,4 @@
+const assert = require('node:assert/strict');
 const sinon = require('sinon');
 const should = require('should');
 const fs = require('node:fs/promises');
@@ -376,7 +377,10 @@ describe('MediaThumbnailQueueService', () => {
     const read = sinon.stub(TFile, 'findOne').callThrough();
     read.onSecondCall().rejects(readError);
 
-    await should(queue.processFile(file.id)).be.rejectedWith(publishError);
+    await assert.rejects(queue.processFile(file.id), (error) => {
+      assert.equal(error.cause, publishError);
+      return true;
+    });
     should(read.calledTwice).be.true();
     should(upload.callCount).equal(2);
     should(remove.called).be.false();
