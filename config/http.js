@@ -27,7 +27,11 @@ const isPersonalMarkerRequest = require('../api/utils/isPersonalMarkerRequest');
 const accessLogEntry = require('../api/utils/accessLogEntry');
 const { toScrubSafeJson } = require('../api/utils/redactLogArgs');
 const normalizeRoutePath = require('../api/utils/normalizeRoutePath');
-const { isAuthPath, isLoginPath } = require('../api/utils/authPaths');
+const {
+  isAccountCredentialCheck,
+  isAuthPath,
+  isLoginPath,
+} = require('../api/utils/authPaths');
 
 // Maximum body size for auth endpoints (1 KB).
 // Checked against the actual parsed body after the body parser runs,
@@ -105,6 +109,7 @@ module.exports.http = {
       'authBodyLimit',
       'searchBodyLimit',
       'adminAuthRateLimit',
+      'accountCredentialRateLimit',
       'compress',
       'poweredBy',
       'addPackageVersionHeader',
@@ -286,6 +291,17 @@ module.exports.http = {
           );
           return next();
         });
+    },
+
+    // The current password sent to PATCH /api/v1/account protects a password
+    // or email change, so a token holder must not be able to guess it faster
+    // than on the login route: those requests share authRateLimit's budget.
+    // Runs after bodyParser, since only the body tells them apart.
+    accountCredentialRateLimit(req, res, next) {
+      if (isAccountCredentialCheck(req)) {
+        return rateLimiter.authRateLimit(req, res, next);
+      }
+      return next();
     },
 
     // If a bearer token is present & valid, put it in req.token.

@@ -155,6 +155,7 @@ module.exports = async (req, res) => {
       if (passwordError === 'mismatch') {
         return res.forbidden(CURRENT_PASSWORD_INCORRECT);
       }
+      isCurrentPasswordVerified = true;
     }
     const validation = AuthService.validatePassword(req.body.password);
     if (!validation.valid) {
@@ -220,11 +221,18 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const updatedCaver = await TCaver.updateOne({ id: req.token.id }).set(
-      updates
-    );
+    // Write only if the password is still the one just verified: a concurrent
+    // password change in the meantime leaves no row to update.
+    const criteria = { id: req.token.id };
+    if (isCurrentPasswordVerified) {
+      criteria.password = caver.password;
+    }
+    const updatedCaver = await TCaver.updateOne(criteria).set(updates);
 
     if (!updatedCaver) {
+      if (isCurrentPasswordVerified) {
+        return res.forbidden(CURRENT_PASSWORD_INCORRECT);
+      }
       return res.notFound({
         message: `Caver with id ${req.token.id} not found.`,
       });

@@ -24,7 +24,9 @@ module.exports = async (req, res) => {
     return res.badRequest(validation.message);
   }
 
-  if (req.token) {
+  // A reset token takes precedence: a signed-in user who opens a reset link
+  // sends both, and the reset branch fully verifies the token.
+  if (req.token && !req.param('token')) {
     // Password change from a session: a session token alone must not be
     // enough to take the account over, so the current password is required.
     const currentPassword = req.param('currentPassword');
