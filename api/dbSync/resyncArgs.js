@@ -1,29 +1,53 @@
+const { parseArgs } = require('node:util');
+
+const USAGE =
+  'Usage: node scripts/resync-search.js [--reconcile] [--export] [--only <collection>[,<collection>…]]';
+
 /**
- * Reads the `--only` option of scripts/resync-search.js: the search collections
- * to resync, comma-separated, as `--only entrances,caves` or
- * `--only=entrances,caves`.
+ * Reads the arguments of scripts/resync-search.js, strictly: an unknown or
+ * misspelled option, a stray argument (`--only entrances, caves` passes
+ * `caves` on its own) or an unknown collection throws, so a typo never turns
+ * into a full rebuild.
  *
- * Returns null when the option is absent (every collection). Throws when it has
- * no value or names an unknown collection, so a typo never falls back to a
- * full resync.
+ * `--only` takes comma-separated collection names and may be repeated
+ * (`--only entrances --only caves`).
  *
  * @param {string[]} argv the script's arguments (process.argv.slice(2))
  * @param {string[]} validNames the search collection names
- * @returns {string[]|null}
+ * @returns {{ reconcileOnly: boolean, withExport: boolean,
+ *   collections: string[]|undefined }} `collections` is undefined when
+ *   `--only` is absent (every collection)
  */
-function parseOnlyArg(argv, validNames) {
-  const index = argv.findIndex(
-    (a) => a === '--only' || a.startsWith('--only=')
-  );
-  if (index === -1) return null;
+function parseResyncArgs(argv, validNames) {
+  let values;
+  try {
+    ({ values } = parseArgs({
+      args: argv,
+      options: {
+        only: { type: 'string', multiple: true },
+        reconcile: { type: 'boolean' },
+        export: { type: 'boolean' },
+      },
+      strict: true,
+      allowPositionals: false,
+    }));
+  } catch (e) {
+    throw new Error(
+      `${e.message}\n${USAGE}\nCollections: ${validNames.join(', ')}`
+    );
+  }
 
-  const arg = argv[index];
-  const value =
-    arg === '--only' ? argv[index + 1] : arg.slice('--only='.length);
-  const names = (value ?? '')
-    .split(',')
+  const result = {
+    reconcileOnly: values.reconcile === true,
+    withExport: values.export === true,
+    collections: undefined,
+  };
+  if (!values.only) return result;
+
+  const names = values.only
+    .flatMap((value) => value.split(','))
     .map((n) => n.trim())
-    .filter((n) => n.length > 0 && !n.startsWith('--'));
+    .filter((n) => n.length > 0);
   if (names.length === 0) {
     throw new Error(
       `--only needs at least one collection: ${validNames.join(', ')}`
@@ -36,7 +60,8 @@ function parseOnlyArg(argv, validNames) {
       `Unknown search collection ${unknown.join(', ')} (expected one of ${validNames.join(', ')})`
     );
   }
-  return [...new Set(names)];
+  result.collections = [...new Set(names)];
+  return result;
 }
 
-module.exports = { parseOnlyArg };
+module.exports = { parseResyncArgs };
