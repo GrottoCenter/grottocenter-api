@@ -173,7 +173,7 @@ describe('Document delete', () => {
       });
     });
 
-    it('permanently merges after a refused update and removes its file and thumbnails', async () => {
+    it('permanently merges after a refused update and removes legacy leftover attachments', async () => {
       const base = { author: 1, type: 1, license: 1, isValidated: true };
       const source = await TDocument.create({ ...base }).fetch();
       const target = await TDocument.create({ ...base }).fetch();
@@ -206,7 +206,23 @@ describe('Document delete', () => {
           .expect(200);
         should(response.body[0].status).equal('rejected');
         should((await TDocument.findOne(source.id)).modifiedDocJson).be.null();
-        should((await TFile.findOne(file.id)).isValidated).be.false();
+        should(await TFile.findOne(file.id)).be.undefined();
+        should(
+          remove.calledOnceWithMatch({
+            id: file.id,
+            thumbnailSmall: file.thumbnailSmall,
+          })
+        ).be.true();
+
+        const leftover = await TFile.create({
+          document: source.id,
+          fileFormat: 1,
+          fileName: 'leftover.pdf',
+          path: 'leftover.pdf',
+          dateInscription: new Date(),
+          isValidated: false,
+          thumbnailSmall: 'thumbnails/small/leftover.webp',
+        }).fetch();
 
         await supertest(sails.hooks.http.app)
           .delete(
@@ -215,11 +231,12 @@ describe('Document delete', () => {
           .set('Authorization', adminToken)
           .expect(200);
         should(await TDocument.findOne(source.id)).be.undefined();
-        should(await TFile.findOne(file.id)).be.undefined();
+        should(await TFile.findOne(leftover.id)).be.undefined();
+        should(remove.callCount).equal(2);
         should(
-          remove.calledOnceWithMatch({
-            id: file.id,
-            thumbnailSmall: file.thumbnailSmall,
+          remove.secondCall.calledWithMatch({
+            id: leftover.id,
+            thumbnailSmall: leftover.thumbnailSmall,
           })
         ).be.true();
       } finally {
@@ -569,6 +586,39 @@ describe('Document delete', () => {
       should(await TDocument.findOne(seeded.plan.id)).be.undefined();
       await checkPositions(seeded, target);
       await TDocument.destroy({ id: target.id });
+    });
+
+    it('refuses to merge annotated files into a map without changing either document', async () => {
+      const { plan, section, pointIds, a, b } = await createPositionedPoints();
+      await TDocument.updateOne(plan.id).set({ isDeleted: false });
+      await TDocument.updateOne(section.id).set({ type: 19 });
+      try {
+        await supertest(sails.hooks.http.app)
+          .delete(
+            `/api/v1/documents/${plan.id}?isPermanent=true&entityId=${section.id}`
+          )
+          .set('Authorization', adminToken)
+          .set('Accept', 'application/json')
+          .expect(409);
+
+        should(await TDocument.findOne(plan.id)).match({
+          isDeleted: false,
+          redirectTo: null,
+        });
+        should(await TDocument.findOne(section.id)).match({
+          type: 19,
+          isDeleted: false,
+        });
+        should((await TFile.findOne(a.id)).document).equal(plan.id);
+        should((await TFile.findOne(b.id)).document).equal(section.id);
+        should(await JPointFilePosition.count({ file: a.id })).equal(2);
+        should(await JPointFilePosition.count({ file: b.id })).equal(1);
+      } finally {
+        await JPointFilePosition.destroy({ point: pointIds });
+        await TFile.destroy({ id: [a.id, b.id] });
+        await TPoint.destroy({ id: pointIds });
+        await TDocument.destroy({ id: [plan.id, section.id] });
+      }
     });
   });
 

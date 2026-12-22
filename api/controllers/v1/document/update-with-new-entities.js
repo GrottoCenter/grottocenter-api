@@ -5,6 +5,7 @@ const RecentChangeService = require('../../../services/RecentChangeService');
 const RightService = require('../../../services/RightService');
 const {
   DOCUMENT_M2M_COLLECTIONS,
+  DOCUMENT_TYPE_IDS,
 } = require('../../../../config/constants/document');
 
 // The seven m2m associations on TDocument that must be handled via replaceCollection.
@@ -161,7 +162,10 @@ module.exports = async (req, res) => {
       .set(scalarData)
       .usingConnection(db);
 
-    if (updatedDocument.type !== 13 && currentDocument.type === 13) {
+    if (
+      updatedDocument.type !== DOCUMENT_TYPE_IDS.TOPOGRAPHIC_DRAWING &&
+      currentDocument.type === DOCUMENT_TYPE_IDS.TOPOGRAPHIC_DRAWING
+    ) {
       const files = await TFile.find({ document: documentId }).usingConnection(
         db
       );

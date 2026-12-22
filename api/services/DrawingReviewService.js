@@ -2,6 +2,7 @@ const { isDeepStrictEqual } = require('node:util');
 const CommonService = require('./CommonService');
 const DrawingService = require('./DrawingService');
 const parseId = require('../utils/parseId');
+const { DOCUMENT_TYPE_IDS } = require('../../config/constants/document');
 
 const decision = 'Choose preserve or remove for this drawing before approval.';
 const invalid = 'Invalid drawing replacement or position strategy.';
@@ -43,7 +44,8 @@ function pairings(added, modified, deleted) {
 
 async function check({ documentId, type, added, modified, deleted, db }) {
   const pairs = pairings(added, modified, deleted);
-  if (type === 13 && !modified.length && !deleted.length && !added.length)
+  const isDrawing = type === DOCUMENT_TYPE_IDS.TOPOGRAPHIC_DRAWING;
+  if (isDrawing && !modified.length && !deleted.length && !added.length)
     return pairs;
   const on = (q) => (db ? q.usingConnection(db) : q);
   const files = await on(
@@ -75,7 +77,7 @@ async function check({ documentId, type, added, modified, deleted, db }) {
     const target = db ? byId.get(replacement.id) : replacement;
     if (
       replacement.positionStrategy === 'preserve' &&
-      (type !== 13 ||
+      (!isDrawing ||
         !DrawingService.compatible(byId.get(id)) ||
         !DrawingService.compatible(target))
     )
@@ -87,7 +89,7 @@ async function check({ documentId, type, added, modified, deleted, db }) {
       if (!pairs.get(id)?.positionStrategy && !removed.get(id).positionStrategy)
         fail(decision, id);
     } else if (
-      type !== 13 ||
+      !isDrawing ||
       modified.some((f) => f.id === id && f.isPanorama === true)
     ) {
       fail(

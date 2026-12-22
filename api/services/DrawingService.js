@@ -2,6 +2,7 @@ const Association = require('./PointAssociationService');
 const CommonService = require('./CommonService');
 const isValidId = require('../utils/isValidId');
 const DocumentValidationService = require('./DocumentValidationService');
+const { DOCUMENT_TYPE_IDS } = require('../../config/constants/document');
 
 const on = (q, db) => (db ? q.usingConnection(db) : q);
 const formats = new Set(['image/svg+xml', 'image/png', 'image/jpeg']);
@@ -27,7 +28,7 @@ async function scopes(ids, db) {
     TDocument.find({
       where: {
         id: files.map((f) => f.document),
-        type: 13,
+        type: DOCUMENT_TYPE_IDS.TOPOGRAPHIC_DRAWING,
         isDeleted: false,
         redirectTo: null,
       },
@@ -209,7 +210,16 @@ async function upsert(pointId, fileId, { u, v }, db) {
 }
 
 async function write(pointId, fileId, position) {
-  if (position !== null && !validPosition(position))
+  if (position === null) {
+    if (!isValidId(fileId)) return { error: 'Invalid fileId.' };
+    const removed = await JPointFilePosition.destroyOne({
+      point: pointId,
+      file: fileId,
+      pageNumber: 1,
+    });
+    return { notFound: !removed };
+  }
+  if (!validPosition(position))
     return { error: 'Expected page 1 and finite u and v between 0 and 1.' };
   return sails.getDatastore().transaction(async (db) => {
     await CommonService.query(
@@ -224,14 +234,6 @@ async function write(pointId, fileId, position) {
     if (!point) return { notFound: true };
     const checked = await check(point, fileId, db);
     if (!checked.document) return checked;
-    if (position === null) {
-      const removed = await JPointFilePosition.destroyOne({
-        point: pointId,
-        file: fileId,
-        pageNumber: 1,
-      }).usingConnection(db);
-      return { notFound: !removed };
-    }
     const row = await upsert(pointId, fileId, position, db);
     return { position: { ...row, document: checked.document } };
   });

@@ -207,6 +207,64 @@ describe('Positions on survey files (#2135)', () => {
     await TPoint.updateOne(point.id).set({ isDeleted: false });
     should((await read(plan)).body.points.length).equal(1);
   });
+
+  it('removes positions hidden by reassociation or temporary deletion', async () => {
+    await place(plan).expect(200);
+    await place(section).expect(200);
+    const remove = (file) =>
+      api().delete(position(file)).set('Authorization', token);
+
+    await TPoint.updateOne(point.id).set({ cave: 2 });
+    await remove(plan).expect(204);
+    await TPoint.updateOne(point.id).set({ isDeleted: true });
+    await remove(section).expect(204);
+    await remove(section).expect(404);
+    should(await JPointFilePosition.count({ point: point.id })).equal(0);
+    should((await TPoint.findOne(point.id)).isDeleted).be.true();
+  });
+
+  it('rolls back a type change with new entities on an annotated drawing', async () => {
+    await place(plan, 0.2, 0.8).expect(200);
+    const { body } = await api()
+      .put(`/api/v1/documents/${doc.id}/new-entities`)
+      .set('Authorization', moderator)
+      .send({ document: { type: 19 }, newAuthors: [], newDescriptions: [] })
+      .expect(400);
+
+    should(body.message).match(/Remove drawing positions/);
+    should((await TDocument.findOne(doc.id)).type).equal(13);
+    should((await read(plan)).body.points).match([
+      { pointId: point.id, u: 0.2, v: 0.8 },
+    ]);
+  });
+
+  it('rejects a proposed type or panorama change on an annotated drawing', async () => {
+    await place(plan, 0.2, 0.8).expect(200);
+    sinon.stub(documentService, 'checkStoredFilePanorama').resolves(null);
+    const update = () =>
+      api()
+        .put(`/api/v1/documents/${doc.id}`)
+        .set('Authorization', token)
+        .field('title', 'Revised drawing');
+
+    const typeChange = await update().field('type', 'Map').expect(400);
+    const panoramaChange = await update()
+      .field('modifiedFiles[0][id]', String(plan.id))
+      .field('modifiedFiles[0][isPanorama]', 'true')
+      .expect(400);
+
+    for (const { body } of [typeChange, panoramaChange]) {
+      should(body.message).match(/Remove the positions or replace the drawing/);
+    }
+    should(await TDocument.findOne(doc.id)).match({
+      type: 13,
+      modifiedDocJson: null,
+    });
+    should((await TFile.findOne(plan.id)).isPanorama).be.false();
+    should((await read(plan)).body.points).match([
+      { pointId: point.id, u: 0.2, v: 0.8 },
+    ]);
+  });
   it('preserves the latest positions and removes only explicitly discarded ones', async () => {
     const a = await newFile('new-plan.jpg', false);
     const b = await newFile('new-section.jpg', false);

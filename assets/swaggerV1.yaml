@@ -2728,12 +2728,13 @@ paths:
         incoming redirects and country, entrance, ISO region, language, massif,
         subject and author links are moved to that document instead of being
         dropped; the legacy region links (`j_document_region`) are discarded
-        even then. Positions follow files transferred by a merge. Permanently
-        deleting a file removes only its own positions.
-        A permanent merge moves validated attachments and removes unvalidated
-        leftovers. It conflicts if the current pending edit still references
-        an unvalidated source attachment.
-        A conflict leaves both documents unchanged.
+        even then. A permanent merge moves validated attachments and removes
+        unvalidated leftovers. Positions follow transferred files into a
+        Topographic Drawing. The merge conflicts if the target has a different
+        type and a transferred file has positions, or if the pending edit
+        still references an unvalidated source attachment. A conflict leaves
+        both documents unchanged. Permanently deleting a file removes only
+        its own positions.
       security:
         - bearerAuth: []
       parameters:
@@ -2780,7 +2781,7 @@ paths:
         '404':
           description: Document not found.
         '409':
-          description: The pending edit references an unvalidated source attachment and prevents a permanent merge.
+          description: A pending attachment or annotated file prevents the permanent merge.
     get:
       tags:
         - documents
@@ -12326,6 +12327,7 @@ paths:
     delete:
       tags: [points]
       summary: Remove just this position
+      description: Removes a stored position even if it is hidden from the drawing.
       security: [{ bearerAuth: [] }]
       parameters:
         - {
@@ -12335,9 +12337,9 @@ paths:
           }
       responses:
         '204': { description: Position removed. }
-        '400': { description: Unsupported page or incompatible association. }
+        '400': { description: Unsupported page or invalid file id. }
         '401': { description: Authentication required. }
-        '404': { description: Position or drawing unavailable. }
+        '404': { description: Position not found. }
         '500': { description: Could not remove the position. }
 
   '/points/{pointId}/documents/{documentId}':

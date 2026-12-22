@@ -5,6 +5,7 @@
  */
 
 const DOCUMENT_TYPE_IDS = {
+  TOPOGRAPHIC_DRAWING: 13,
   BOOK: 16,
   ISSUE: 17,
   ARTICLE: 18,

@@ -229,8 +229,9 @@ async function validateAndUpdateDocument(
       await DrawingReviewService.lockProposal(document, db);
       // Update associated data not handled by TDocument manually
       // Updated before the TDocument update so the last_change_document DB trigger will fetch the last updated name
+      // Waterline rewrites keys passed to .set(), so keep the proposal intact for retries.
       await TDescription.updateOne({ document: document.id })
-        .set(descriptionData)
+        .set({ ...descriptionData })
         .usingConnection(db);
 
       await TDocument.updateOne(document.id)

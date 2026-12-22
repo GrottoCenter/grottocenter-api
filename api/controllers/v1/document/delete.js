@@ -1,3 +1,4 @@
+const CommonService = require('../../../services/CommonService');
 const ControllerService = require('../../../services/ControllerService');
 const NotificationService = require('../../../services/NotificationService');
 const DocumentService = require('../../../services/DocumentService');
@@ -5,7 +6,91 @@ const RightService = require('../../../services/RightService');
 const { toDocument } = require('../../../services/mapping/converters');
 const FileService = require('../../../services/FileService');
 const RecentChangeService = require('../../../services/RecentChangeService');
+const isValidId = require('../../../utils/isValidId');
 const readBoolParam = require('../../../utils/readBoolParam');
+const { DOCUMENT_TYPE_IDS } = require('../../../../config/constants/document');
+
+async function softDelete(document, targetId, authorId, db) {
+  if (document.isDeleted) return;
+
+  if (targetId !== undefined) {
+    const redirect = TDocument.updateOne(document.id).set({
+      redirectTo: targetId,
+    });
+    if (db) await redirect.usingConnection(db);
+    else await redirect.catch(() => {});
+  }
+
+  const deletion = TDocument.destroyOne({ id: document.id });
+  if (db) await deletion.usingConnection(db);
+  else await deletion;
+
+  await RecentChangeService.setDeleteRestoreAuthor(
+    'delete',
+    'document',
+    document.id,
+    authorId,
+    db
+  );
+}
+
+async function beginPermanentMerge(sourceId, targetId, authorId) {
+  return sails.getDatastore().transaction(async (db) => {
+    // Keep placements and document edits out until the merge has transferred
+    // the files. Both documents are locked before any files are updated.
+    await CommonService.query(
+      'SELECT id FROM t_document WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE',
+      [[sourceId, targetId]],
+      db
+    );
+    const source = await TDocument.findOne(sourceId).usingConnection(db);
+    if (!source) return { notFound: true };
+
+    const pendingIds = source.modifiedDocJson?.newFiles?.map((f) => f.id);
+    if (
+      pendingIds?.length &&
+      (await TFile.count({
+        document: sourceId,
+        id: pendingIds,
+        isValidated: false,
+      }).usingConnection(db))
+    ) {
+      return {
+        conflict:
+          'Cannot merge a document with pending attachments. Review the attachments first.',
+      };
+    }
+
+    const target = await DocumentService.appendPopulateForFullDocument(
+      TDocument.findOne(targetId).usingConnection(db)
+    );
+    if (target && target.type?.id !== DOCUMENT_TYPE_IDS.TOPOGRAPHIC_DRAWING) {
+      const { rows } = await CommonService.query(
+        `SELECT 1
+           FROM t_file AS file
+           JOIN j_point_file_position AS pos ON pos.id_file = file.id
+          WHERE file.id_document = $1 AND file.is_validated
+          LIMIT 1`,
+        [sourceId],
+        db
+      );
+      if (rows.length) {
+        return {
+          conflict:
+            'Cannot merge annotated files into a document that is not a Topographic Drawing. Remove the positions first.',
+        };
+      }
+    }
+
+    await softDelete(source, target?.id, authorId, db);
+    if (target) {
+      await TFile.update({ document: sourceId, isValidated: true })
+        .set({ document: target.id })
+        .usingConnection(db);
+    }
+    return { target };
+  });
+}
 
 module.exports = async (req, res) => {
   const hasModeratorRight = RightService.hasGroup(
@@ -43,25 +128,8 @@ module.exports = async (req, res) => {
     return res.notFound({ message: `Document of id ${documentId} not found.` });
   }
 
-  // A merge moves files but discards the source's pending edit. Reject it
-  // before redirecting or soft-deleting the source so it can still be reviewed.
   const mergeIntoId = parseInt(req.param('entityId'), 10);
-  const hasTarget = !Number.isNaN(mergeIntoId);
-  if (deletePermanently && hasTarget) {
-    const pendingIds = document.modifiedDocJson?.newFiles?.map((f) => f.id);
-    if (
-      pendingIds?.length &&
-      (await TFile.count({
-        document: documentId,
-        id: pendingIds,
-        isValidated: false,
-      }))
-    ) {
-      return res.conflict(
-        'Cannot merge a document with pending attachments. Review the attachments first.'
-      );
-    }
-  }
+  const hasTarget = isValidId(mergeIntoId);
 
   // Built before the document is touched: once it is gone, there is nothing
   // left to read it from. Nothing is written until the delete went through
@@ -75,36 +143,33 @@ module.exports = async (req, res) => {
       NotificationService.NOTIFICATION_ENTITIES.DOCUMENT
     );
 
-  if (!document.isDeleted) {
-    if (hasTarget) {
-      document.redirectTo = mergeIntoId;
-      await TDocument.updateOne(documentId)
-        .set({ redirectTo: mergeIntoId })
-        .catch(() => {});
-    }
-
-    await TDocument.destroyOne({ id: documentId }); // Soft delete
-    document.isDeleted = true;
-
-    await RecentChangeService.setDeleteRestoreAuthor(
-      'delete',
-      'document',
-      documentId,
+  let mergeIntoEntity;
+  if (deletePermanently && hasTarget) {
+    const result = await beginPermanentMerge(
+      document.id,
+      mergeIntoId,
+      req.token.id
+    );
+    if (result.notFound) return res.notFound();
+    if (result.conflict) return res.conflict(result.conflict);
+    mergeIntoEntity = result.target;
+  } else {
+    await softDelete(
+      document,
+      hasTarget ? mergeIntoId : undefined,
       req.token.id
     );
   }
 
-  let shouldMergeInto = hasTarget;
-  let mergeIntoEntity;
-  if (shouldMergeInto) {
-    mergeIntoEntity = await DocumentService.appendPopulateForFullDocument(
-      TDocument.findOne(mergeIntoId)
-    );
-    shouldMergeInto = !!mergeIntoEntity;
+  if (!document.isDeleted) {
+    if (mergeIntoEntity || (hasTarget && !deletePermanently)) {
+      document.redirectTo = mergeIntoId;
+    }
+    document.isDeleted = true;
   }
+  const shouldMergeInto = !!mergeIntoEntity;
 
   if (deletePermanently) {
-    // A merge transfers the files unchanged, including their markers.
     await TDocument.update({ redirectTo: documentId }).set({
       dateReviewed: new Date(), // Avoid a uniqueness error
       redirectTo: shouldMergeInto ? mergeIntoId : null,
@@ -164,11 +229,6 @@ module.exports = async (req, res) => {
 
     // Refused or superseded edits can leave unvalidated files and thumbnails
     // behind. Remove those even on a merge, after moving the accepted files.
-    if (shouldMergeInto) {
-      await TFile.update({ document: documentId, isValidated: true }).set({
-        document: mergeIntoId,
-      });
-    }
     const files = await TFile.find({
       document: documentId,
       ...(shouldMergeInto && { isValidated: false }),
