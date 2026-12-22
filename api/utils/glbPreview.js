@@ -6,7 +6,7 @@ const {
   declaredBytes,
   checkAccessorBounds,
 } = require('./glbValidation');
-const runGlbWorker = require('./runGlbWorker');
+const { runGlbWorker } = require('./runGlbWorker');
 
 const MAX_GEOMETRY_BYTES = 64 * 1024 ** 2;
 const MAX_TEXTURE_BYTES = 128 * 1024 ** 2;

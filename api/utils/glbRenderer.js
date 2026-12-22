@@ -23,18 +23,17 @@ const {
   accessorCount,
   declaredBytes,
 } = require('./glbValidation');
-const runGlbWorker = require('./runGlbWorker');
+const { runGlbWorker } = require('./runGlbWorker');
 
 const WIDTH = 2048;
 const HEIGHT = 1536;
 // Rendering time grows with the triangle count: refuse what a thumbnail job
 // could not render in reasonable time (the upload limit is 100 MB).
 const MAX_TRIANGLES = 20000000;
-// Memory budgets, checked against the sizes the GLB declares before anything
-// is decoded: a tiny file can declare huge accessors, and neither ArrayBuffers
-// nor WASM memory count towards the worker heap limit. Together with the frame
-// buffers (~60 MB) they bound the rendering to well under 1 GB.
 const MiB = 1024 * 1024;
+// Leave space under the 512 MiB RSS watchdog for frame buffers, texture
+// decoding and the runtime. Check the estimated model data before decoding.
+const MAX_MODEL_BYTES = 224 * MiB;
 // Typed arrays @gltf-transform allocates for the accessors and the decoded
 // meshopt buffer views
 const MAX_DECODED_BYTES = 192 * MiB;
@@ -46,11 +45,11 @@ const COLOR_BYTES_PER_VERTEX = 16;
 const UV_BYTES_PER_VERTEX = 8;
 const BYTES_PER_INDEX = 4;
 // Decoded RGBA textures, shared out between the textures of the model
-const MAX_TEXTURE_BYTES = 96 * MiB;
+const MAX_TEXTURE_BYTES = 32 * MiB;
 // Embedded textures are downsized before sampling to bound memory use
 const MAX_TEXTURE_SIZE = 2048;
 // Larger embedded images are not decoded (base color factor only)
-const MAX_TEXTURE_INPUT_PIXELS = 8192 * 8192;
+const MAX_TEXTURE_INPUT_PIXELS = 4096 * 4096;
 // Fraction of the frame left empty around the model
 const MARGIN = 0.05;
 const FOV_Y = (40 * Math.PI) / 180;
@@ -78,13 +77,22 @@ const checkAttributeCounts = (counts, vertices) => {
   }
 };
 
+const checkPosterBudget = (inputBytes, geometryBytes) => {
+  if (inputBytes + geometryBytes > MAX_MODEL_BYTES) {
+    throw new GlbRenderError(
+      `Model data and geometry need an estimated ${Math.ceil((inputBytes + geometryBytes) / MiB)} MiB, more than the ${MAX_MODEL_BYTES / MiB} MiB poster budget`
+    );
+  }
+};
+
 /**
  * Refuse a model whose declared sizes exceed the memory budgets, before
  * @gltf-transform expands its accessors.
  * @param {object} json - The glTF JSON of the GLB
+ * @param {number} sourceBytes - Size of the source GLB
  * @throws {GlbRenderError}
  */
-const checkDeclaredSizes = (json) => {
+const checkDeclaredSizes = (json, sourceBytes) => {
   const accessors = json.accessors || [];
 
   const decodedBytes = declaredBytes(json);
@@ -146,6 +154,14 @@ const checkDeclaredSizes = (json) => {
       `Model geometry needs ${Math.round(geometryBytes / MiB)} MiB, more than ${MAX_GEOMETRY_BYTES / MiB} MiB`
     );
   }
+  // NodeIO copies each embedded image out of the source's binary chunk.
+  const imageBytes = (json.images || []).reduce((total, image) => {
+    const length = json.bufferViews?.[image.bufferView]?.byteLength;
+    return total + (Number.isSafeInteger(length) && length > 0 ? length : 0);
+  }, 0);
+  const inputBytes = sourceBytes + imageBytes;
+  checkPosterBudget(inputBytes + decodedBytes, geometryBytes);
+  return { inputBytes, decodedBytes };
 };
 
 /**
@@ -163,6 +179,7 @@ const checkDecodedSizes = (document) => {
       `Model decodes to ${Math.round(decodedBytes / MiB)} MiB of data, more than ${MAX_DECODED_BYTES / MiB} MiB`
     );
   }
+  return decodedBytes;
 };
 
 let ioPromise = null;
@@ -259,7 +276,13 @@ const decodeTexture = async (texture, cache, maxSize) => {
   if (cache.has(texture)) return cache.get(texture);
   let decoded = null;
   try {
-    const { data, info } = await sharp(Buffer.from(texture.getImage()), {
+    const image = texture.getImage();
+    const source = Buffer.from(
+      image.buffer,
+      image.byteOffset,
+      image.byteLength
+    );
+    const { data, info } = await sharp(source, {
       limitInputPixels: MAX_TEXTURE_INPUT_PIXELS,
     })
       .resize({
@@ -284,7 +307,7 @@ const decodeTexture = async (texture, cache, maxSize) => {
  * Collect every triangle primitive of the default scene, in world space.
  * @returns {Promise<Array<object>>}
  */
-const collectPrimitives = async (document) => {
+const collectPrimitives = async (document, retainedBytes) => {
   const root = document.getRoot();
   const scene = root.getDefaultScene() || root.listScenes()[0];
   if (!scene) return [];
@@ -348,6 +371,7 @@ const collectPrimitives = async (document) => {
               `Model geometry needs more than ${MAX_GEOMETRY_BYTES / MiB} MiB`
             );
           }
+          checkPosterBudget(retainedBytes, geometryBytes);
           const positions = worldPositions(position, world);
 
           const material = primitive.getMaterial();
@@ -648,11 +672,13 @@ const renderGlb = async (glbBuffer) => {
     glbBuffer.byteLength
   );
   const json = readGlbJson(bytes);
-  if (json) checkDeclaredSizes(json);
+  if (!json) throw new Error('Invalid GLB manifest');
+  const { inputBytes, decodedBytes } = checkDeclaredSizes(json, bytes.length);
   const io = await getIO();
   const document = await io.readBinary(bytes);
-  checkDecodedSizes(document);
-  const primitives = await collectPrimitives(document);
+  const retainedBytes =
+    inputBytes + Math.max(decodedBytes, checkDecodedSizes(document));
+  const primitives = await collectPrimitives(document, retainedBytes);
   if (primitives.length === 0) {
     throw new GlbRenderError('Model has no triangle to render');
   }
@@ -664,13 +690,13 @@ const renderGlb = async (glbBuffer) => {
 };
 
 /**
- * Render a GLB model to a PNG preview in a worker thread.
+ * Render a GLB model to a PNG preview in a child process.
  * @param {Buffer|Uint8Array} glbBuffer - The GLB file content
  * @param {object} [opts]
  * @param {number} [opts.timeoutMs] - The worker is terminated past this delay
  * @returns {Promise<Buffer>} See renderGlb
- * @throws {GlbRenderError} When the model cannot be rendered, the worker
- *   crashes or the rendering times out
+ * @throws {GlbRenderError} When the model cannot be rendered or the rendering times out
+ * @throws {GlbWorkerError} When the child process cannot complete due to a system failure
  */
 const renderGlbInWorker = (glbBuffer, options) =>
   runGlbWorker('Rendering', glbBuffer, options);

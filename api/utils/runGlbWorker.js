@@ -9,8 +9,29 @@ const {
 const WORKER_TIMEOUT_MS = 2 * 60 * 1000;
 const WORKER_PATH = path.join(__dirname, 'glbWorker.js');
 const DEPENDENCIES = path.resolve(__dirname, '../../node_modules');
+class GlbWorkerError extends Error {}
 
-module.exports = async (
+const runGlbProcess = (args, cwd, signal) =>
+  runRendererProcess(process.execPath, args, {
+    cwd,
+    signal,
+    cpuSeconds: 120,
+    maxOutputBytes: MAX_GLB_BYTES,
+  });
+
+const checkProcessResult = ({ code, killedBy, detail, exceeded }) => {
+  if (exceeded) throw new GlbRenderError('GLB worker exceeded memory limit');
+  if (code === 2) throw new GlbRenderError(detail);
+  if (code !== 0)
+    throw new Error(`GLB worker exited with ${killedBy || code}: ${detail}`);
+};
+
+const checkGlbWorker = async () => {
+  const signal = AbortSignal.timeout(5000);
+  checkProcessResult(await runGlbProcess(['--version'], __dirname, signal));
+};
+
+const runGlbWorker = async (
   operation,
   glbBuffer,
   { timeoutMs = WORKER_TIMEOUT_MS } = {}
@@ -23,8 +44,7 @@ module.exports = async (
       const source = path.join(dir, 'source.glb');
       const output = path.join(dir, 'result');
       await fs.writeFile(source, glbBuffer, { signal });
-      const { code, killedBy, detail, exceeded } = await runRendererProcess(
-        process.execPath,
+      const outcome = await runGlbProcess(
         [
           '--permission',
           '--allow-addons',
@@ -36,15 +56,10 @@ module.exports = async (
           WORKER_PATH,
           operation,
         ],
-        { cwd: dir, signal, cpuSeconds: 120, maxOutputBytes: MAX_GLB_BYTES }
+        dir,
+        signal
       );
-      if (exceeded)
-        throw new GlbRenderError('GLB worker exceeded memory limit');
-      if (code === 2) throw new GlbRenderError(detail);
-      if (code !== 0)
-        throw new Error(
-          `GLB worker exited with ${killedBy || code}: ${detail}`
-        );
+      checkProcessResult(outcome);
 
       const result = await fs.stat(output).catch((error) => {
         if (error.code === 'ENOENT' && operation === 'Preview') return null;
@@ -58,6 +73,9 @@ module.exports = async (
   } catch (error) {
     if (signal.aborted)
       throw new GlbRenderError(`${operation} timed out after ${timeoutMs} ms`);
-    throw error;
+    if (error instanceof GlbRenderError) throw error;
+    throw new GlbWorkerError(error.message, { cause: error });
   }
 };
+
+module.exports = { runGlbWorker, checkGlbWorker, GlbWorkerError };

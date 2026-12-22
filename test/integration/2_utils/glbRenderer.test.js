@@ -168,6 +168,17 @@ describe('glbRenderer', () => {
       );
     });
 
+    it('rejects combined accessor and geometry estimates above the poster budget before decoding', async () => {
+      const glb = oversizedGlb({ count: 3000000 });
+      const before = process.memoryUsage().arrayBuffers;
+      await should(renderGlb(glb)).be.rejectedWith(GlbRenderError, {
+        message: /more than the 224 MiB poster budget/,
+      });
+      should(process.memoryUsage().arrayBuffers - before).be.below(
+        50 * 1024 * 1024
+      );
+    });
+
     it('rejects oversized declared accessors, even outside any mesh', async () => {
       const glb = declaredOnlyGlb({
         accessors: [
@@ -269,13 +280,10 @@ describe('glbRenderer', () => {
       );
     });
 
-    it('relays a GLB parsing error as a plain error', async () => {
-      const err = await renderGlbInWorker(Buffer.from('not a model')).then(
-        () => null,
-        (e) => e
-      );
-      should(err).be.an.Error();
-      should(err).not.be.an.instanceOf(GlbRenderError);
+    it('relays an unreadable GLB as a model error', async () => {
+      await should(
+        renderGlbInWorker(Buffer.from('not a model'))
+      ).be.rejectedWith(GlbRenderError, { message: /Invalid GLB manifest/ });
     });
 
     it('stops the worker past the timeout', async () => {

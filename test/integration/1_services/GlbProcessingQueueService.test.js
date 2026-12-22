@@ -1,9 +1,18 @@
+const assert = require('node:assert/strict');
+const childProcess = require('node:child_process');
+const { EventEmitter } = require('node:events');
 const should = require('should');
 const sinon = require('sinon');
 const sharp = require('sharp');
 const { cubeGlb } = require('../../helpers/glbModels');
 
 const GLB_FORMAT_ID = 104;
+
+const spawnFailure = (error) => {
+  const child = new EventEmitter();
+  process.nextTick(() => child.emit('error', error));
+  return child;
+};
 
 describe('GlbProcessingQueueService', () => {
   let GlbProcessingQueueService;
@@ -54,6 +63,25 @@ describe('GlbProcessingQueueService', () => {
     it('does nothing when pg-boss is not available', async () => {
       sails.enrichmentBoss = null;
       await should(GlbProcessingQueueService.start()).be.fulfilled();
+    });
+
+    it('keeps the queue available for producers when the renderer probe fails', async () => {
+      const boss = {
+        createQueue: sinon.stub().resolves(),
+        work: sinon.stub().resolves(),
+      };
+      sails.enrichmentBoss = boss;
+      const error = Object.assign(new Error('spawn failed'), {
+        code: 'ENOENT',
+      });
+      sinon.stub(childProcess, 'spawn').callsFake(() => spawnFailure(error));
+
+      await assert.rejects(
+        GlbProcessingQueueService.start(),
+        (failure) => failure === error
+      );
+      should(boss.createQueue.calledOnce).be.true();
+      should(boss.work.called).be.false();
     });
   });
 
@@ -198,6 +226,41 @@ describe('GlbProcessingQueueService', () => {
       should(updated.thumbnailLarge).be.null();
       should(uploadData.called).be.false();
       should(updated.modelPreviewPath).be.null();
+    });
+
+    ['poster', 'preview'].forEach((operation, index) => {
+      it(`retries a GLB job after an EMFILE launching the ${operation}`, async () => {
+        const error = Object.assign(new Error('spawn failed'), {
+          code: 'EMFILE',
+        });
+        const spawn = sinon.stub(childProcess, 'spawn').callThrough();
+        spawn.onCall(index).callsFake(() => spawnFailure(error));
+        const jobs = [{ id: 'glb-job', data: { fileId: file.id } }];
+
+        await assert.rejects(
+          GlbProcessingQueueService.processJob(jobs),
+          (failure) => {
+            assert.equal(failure.cause, error);
+            return true;
+          }
+        );
+        const incomplete = await TFile.findOne(file.id);
+        should(incomplete.thumbnailSmall).equal(
+          index === 0 ? null : 'thumbnails/small/123-cave-scan.webp'
+        );
+        should(incomplete.modelPreviewPath).equal(
+          index === 0 ? file.path : null
+        );
+        should(spawn.callCount).equal(2);
+
+        await GlbProcessingQueueService.processJob(jobs);
+        const complete = await TFile.findOne(file.id);
+        should(complete.thumbnailSmall).equal(
+          'thumbnails/small/123-cave-scan.webp'
+        );
+        should(complete.modelPreviewPath).equal(file.path);
+        should(spawn.callCount).equal(3);
+      }).timeout(20000);
     });
 
     it('does nothing for a file that no longer exists', async () => {

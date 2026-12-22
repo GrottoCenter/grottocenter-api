@@ -64,16 +64,25 @@ RGBA8 texture budget with mipmaps. Those estimates exclude browser decoding,
 framebuffers and other application resources. They do not predict whether
 a particular device will render the model.
 
+The poster renderer accepts an estimated 224 MiB of model data, including the
+source, embedded image copies, decoded accessors and rasterizer geometry. The
+budget is checked before decoding and against the decoded geometry. It leaves
+room for frame buffers, native decoding and the runtime under the 512 MiB RSS
+watchdog. The poster shares a 32 MiB decoded texture budget across materials
+and uses the base color factor for textures above 16,777,216 input pixels.
+
 The queue runs the poster and interactive preview sequentially in separate
 short-lived Node processes and persists each independently. The supervisor
 passes a minimal environment and uses a private temporary directory. Each
 operation has a two-minute deadline. On Linux, `/usr/bin/prlimit` caps CPU
 time and output file size, and the supervisor samples each child's resident
 memory against a 512 MiB limit. Deploy Linux workers with `prlimit` from
-util-linux and verify memory headroom on representative models. Failed
-transformations are logged. Storage
-errors have two retries. Local storage supports interactive previews without
-Azure credentials. Static poster generation still requires Azure.
+util-linux and verify memory headroom on representative models. A startup
+probe checks the launcher before the queue consumes jobs. Launch, unexpected
+process exit and storage failures have two retries. Invalid models and
+transformations that exceed their own memory or time budgets are logged and
+skipped. Local storage supports interactive previews without Azure credentials.
+Static poster generation still requires Azure.
 
 Uploads outside a transaction enqueue automatically. A caller creating a GLB
 inside a transaction must request the created row and call
