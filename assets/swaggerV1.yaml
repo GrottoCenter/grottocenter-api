@@ -3178,6 +3178,8 @@ paths:
             for an identifier that is not a URL). Also returned — as a retryable
             error — when a linked entity is deleted while the update is being
             saved; nothing is written in that case.
+            Changing a Topographic Drawing to another type returns 400 if its
+            files still have stored point positions.
         '401':
           description: Unauthorized. A valid bearer token is required.
         '403':

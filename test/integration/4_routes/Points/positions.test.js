@@ -238,6 +238,51 @@ describe('Positions on survey files (#2135)', () => {
     ]);
   });
 
+  it('rejects a type change with new entities after a concurrent conversion and placement', async () => {
+    await TDocument.updateOne(doc.id).set({ type: 19 });
+    const changeType = (type) =>
+      api()
+        .put(`/api/v1/documents/${doc.id}/new-entities`)
+        .set('Authorization', moderator)
+        .send({ document: { type }, newAuthors: [], newDescriptions: [] });
+    const paused = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    const { resolveM2MMembers } = documentService;
+    sinon
+      .stub(documentService, 'resolveM2MMembers')
+      .callThrough()
+      .onFirstCall()
+      .callsFake(async (collections) => {
+        paused.resolve();
+        await resume.promise;
+        return resolveM2MMembers(collections);
+      });
+
+    const pendingEdit = changeType(19).then((response) => response);
+    try {
+      await Promise.race([
+        paused.promise,
+        pendingEdit.then(() => {
+          throw new Error('The pending edit completed before it could pause.');
+        }),
+      ]);
+      await changeType(13).expect(200);
+      await place(plan, 0.2, 0.8).expect(200);
+
+      resume.resolve();
+      const { status, body } = await pendingEdit;
+      should(status).equal(400);
+      should(body.message).match(/Remove drawing positions/);
+      should((await TDocument.findOne(doc.id)).type).equal(13);
+      should((await read(plan)).body.points).match([
+        { pointId: point.id, u: 0.2, v: 0.8 },
+      ]);
+    } finally {
+      resume.resolve();
+      await Promise.allSettled([pendingEdit]);
+    }
+  });
+
   it('rejects a proposed type or panorama change on an annotated drawing', async () => {
     await place(plan, 0.2, 0.8).expect(200);
     sinon.stub(documentService, 'checkStoredFilePanorama').resolves(null);

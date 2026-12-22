@@ -1,4 +1,5 @@
 const CaverService = require('../../../services/CaverService');
+const CommonService = require('../../../services/CommonService');
 const DocumentService = require('../../../services/DocumentService');
 const NotificationService = require('../../../services/NotificationService');
 const RecentChangeService = require('../../../services/RecentChangeService');
@@ -23,11 +24,12 @@ module.exports = async (req, res) => {
 
   // Check if document exists
   const documentId = req.param('id');
+  const missingDocument = {
+    message: `Document of id ${documentId} not found.`,
+  };
   const currentDocument = await TDocument.findOne(documentId);
   if (!currentDocument || currentDocument.isDeleted) {
-    return res.notFound({
-      message: `Document of id ${documentId} not found.`,
-    });
+    return res.notFound(missingDocument);
   }
 
   const { document, newAuthors, newDescriptions } = req.body;
@@ -123,8 +125,19 @@ module.exports = async (req, res) => {
 
   // Wrap the scalar update, entity creation, and all replaceCollection calls in
   // a single transaction so the document is never left in a partially-updated state.
-  let updatedDocument;
   const applyUpdate = async (db) => {
+    // The type can change while request data is being resolved. Keep position
+    // writes out until the type check and document update have both finished.
+    const {
+      rows: [lockedDocument],
+    } = await CommonService.query(
+      `SELECT id_type AS type, is_validated AS "isValidated"
+       FROM t_document WHERE id = $1 AND NOT is_deleted FOR NO KEY UPDATE`,
+      [documentId],
+      db
+    );
+    if (!lockedDocument) return null;
+
     // Create new cavers inside the transaction so they roll back if the update fails.
     if (isArrNotEmpty(newAuthors)) {
       // New authors are credit-only records: only their names are read from
@@ -154,17 +167,13 @@ module.exports = async (req, res) => {
       }
     }
 
-    // Update the document first so the row lock is held before createEach for
-    // descriptions runs. Creating a description with `document: documentId` causes
-    // Waterline to resolve the FK, which can deadlock against the subsequent
-    // updateOne if both run inside the same transaction in the opposite order.
-    updatedDocument = await TDocument.updateOne(documentId)
+    const updatedDocument = await TDocument.updateOne(documentId)
       .set(scalarData)
       .usingConnection(db);
 
     if (
       updatedDocument.type !== DOCUMENT_TYPE_IDS.TOPOGRAPHIC_DRAWING &&
-      currentDocument.type === DOCUMENT_TYPE_IDS.TOPOGRAPHIC_DRAWING
+      lockedDocument.type === DOCUMENT_TYPE_IDS.TOPOGRAPHIC_DRAWING
     ) {
       const files = await TFile.find({ document: documentId }).usingConnection(
         db
@@ -183,7 +192,7 @@ module.exports = async (req, res) => {
         );
       }
     }
-    // Create new descriptions after the document update (lock ordering above).
+    // Create new descriptions after updating the document, while it is locked.
     // Descriptions are linked to the document via the `document` FK on each row —
     // no further action needed. Passing ids into scalarData.descriptions would be
     // a silent no-op: descriptions is a Waterline collection and .set() ignores it.
@@ -204,13 +213,15 @@ module.exports = async (req, res) => {
     // change_document() trigger does not log it: record it for the editor.
     // A pending document validated by this edit is already logged by the
     // trigger as its creation, so only edits of validated documents count.
-    if (currentDocument.isValidated) {
+    if (lockedDocument.isValidated) {
       await RecentChangeService.logDocumentUpdate(documentId, req.token.id, db);
     }
+    return updatedDocument;
   };
 
+  let updatedDocument;
   try {
-    await sails.getDatastore().transaction(applyUpdate);
+    updatedDocument = await sails.getDatastore().transaction(applyUpdate);
   } catch (err) {
     // The existence check above closes the common case, but a target row can be
     // deleted in the window between it and the inserts here. The transaction
@@ -223,6 +234,7 @@ module.exports = async (req, res) => {
       'One of the linked entities was deleted while this update was being saved. Please retry.'
     );
   }
+  if (!updatedDocument) return res.notFound(missingDocument);
 
   await NotificationService.notifySubscribers(
     updatedDocument,
