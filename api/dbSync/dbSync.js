@@ -76,11 +76,13 @@ async function processCollection({ name, query, processRows, search } = {}) {
  * it runs go to the previous collection, so follow it with a reconciliation
  * (api/dbSync/reconcile.js), which works in place. The file export is a
  * separate job: see api/dbSync/dbExport.js
+ *
+ * @param {Object} [options]
+ * @param {string[]} [options.collections] names of the search collections to
+ *   rebuild (`entrances`, `documents`…); all of them when omitted. An unknown
+ *   name throws before anything is rebuilt.
  */
-async function makeDbSync() {
-  sails.log.info(`[dbSync] Start search DB sync`);
-  const syncStartTime = Date.now();
-
+async function makeDbSync({ collections: only } = {}) {
   const collections = [
     massif,
     entrance,
@@ -90,7 +92,26 @@ async function makeDbSync() {
     person,
     device,
   ];
-  for (const collection of collections) {
+  let selected = collections;
+  if (only) {
+    const names = collections.map((c) => c.search.schema.name);
+    const unknown = only.filter((name) => !names.includes(name));
+    if (unknown.length > 0) {
+      throw new Error(
+        `Unknown search collection ${unknown.join(', ')} (expected one of ${names.join(', ')})`
+      );
+    }
+    selected = collections.filter((c) => only.includes(c.search.schema.name));
+  }
+
+  sails.log.info(
+    `[dbSync] Start search DB sync of ${selected
+      .map((c) => c.search.schema.name)
+      .join(', ')}`
+  );
+  const syncStartTime = Date.now();
+
+  for (const collection of selected) {
     await processCollection(collection); // eslint-disable-line no-await-in-loop
   }
 

@@ -73,17 +73,25 @@ async function reconcileCollection(
 }
 
 /**
- * Reconcile every search collection. One failing collection does not stop the
- * others; the run then throws once they are all done, so the job is recorded
- * as failed. An aborted signal stops the run at once.
+ * Reconcile every search collection, or the ones listed. One failing
+ * collection does not stop the others; the run then throws once they are all
+ * done, so the job is recorded as failed. An aborted signal stops the run at
+ * once.
  *
  * @param {Object} [options] see reconcileCollection
+ * @param {string[]} [options.collections] names of the collections to
+ *   reconcile; all of them when omitted. An unknown name throws before
+ *   anything is reconciled.
  */
-async function reconcile(options = {}) {
+async function reconcile({ collections, ...options } = {}) {
+  const selected = collections ?? COLLECTIONS;
+  selected.forEach(getEntity); // Throws on an unknown name
   const startTime = Date.now();
-  sails.log.info('[reconcile] Start search reconciliation');
+  sails.log.info(
+    `[reconcile] Start search reconciliation of ${selected.join(', ')}`
+  );
   const failed = [];
-  for (const collectionName of COLLECTIONS) {
+  for (const collectionName of selected) {
     const collectionStart = Date.now();
     try {
       // eslint-disable-next-line no-await-in-loop

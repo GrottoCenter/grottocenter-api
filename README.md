@@ -174,12 +174,17 @@ node scripts/resync-search.js
 
 # Either of the above + Azure Blob file export
 node scripts/resync-search.js --export
+
+# Either of the first two, for some collections only (comma-separated)
+node scripts/resync-search.js --only entrances
+node scripts/resync-search.js --reconcile --only entrances,caves
 ```
 
 The script lifts Sails, runs the sync, and exits. Environment variables (database, Typesense, Azure) are already configured on the Web App.
 
 - **Reconcile** re-indexes every row in the live collections and removes the documents whose row is gone. Use it when the index looks out of date.
 - **Rebuild** creates timestamped collections in Typesense and switches the aliases atomically, so there is no search downtime. It is only needed when a collection schema changes. Writes made during a rebuild go to the previous collections, so the script reconciles afterwards.
+- **`--only`** limits the rebuild and the reconciliation to the listed collections: `organizations`, `persons`, `massifs`, `caves`, `entrances`, `documents`, `devices`. When a schema change touches one collection, rebuild only that one: a full rebuild writes every collection again and saturates the search server's disk for minutes (`/health` answers 503 meanwhile). An unknown name stops the script before anything runs.
 
 ### Tests
 
