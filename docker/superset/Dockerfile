@@ -21,6 +21,12 @@ COPY branding/ /app/superset/static/assets/images/grottocenter/
 # Override the default favicon
 COPY branding/favicon.png /app/superset/static/assets/images/favicon.png
 
+# Build version, unique per build (CI: <sha>-<run id>-<run attempt>, manual
+# build: its tag). Served publicly so the deploy job can tell when the new
+# container answers (see .github/workflows/superset.yml)
+ARG GIT_SHA=dev
+RUN echo "$GIT_SHA" > /app/superset/static/assets/version.txt
+
 USER superset
 
 CMD ["/usr/bin/startup.sh"]

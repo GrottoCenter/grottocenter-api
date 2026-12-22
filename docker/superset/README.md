@@ -57,7 +57,10 @@ On push to `develop` with changes in `docker/superset/**`, the GitHub Actions wo
 
 1. Builds the image for `linux/amd64`
 2. Pushes to `ghcr.io/grottocenter/superset:latest` and `:$SHA`
-3. Logs in to Azure with OIDC (`Superset` environment, `develop` only) and points the web app at `:$SHA`, which restarts it on that image
+3. Logs in to Azure with OIDC (`Superset` environment, `develop` only) and points the web app at the digest it just pushed (`superset@sha256:…`, not the `:$SHA` tag, which a re-run or another push can overwrite), which restarts it on that image
+4. Waits until https://bi.grottocenter.org/static/assets/version.txt returns this build's version, `$SHA-<run id>-<run attempt>` (the Dockerfile writes it from the `GIT_SHA` build arg), and `/health` answers, and fails after 15 minutes otherwise. The version is unique per build, so a re-run of the same commit cannot pass on the container it replaces
+
+Runs share the `superset-deploy` concurrency group, so two deploys never overlap. Re-running an older run still deploys its older SHA.
 
 The Entra app `github-grottocenter-superset-deploy` trusts only `repo:GrottoCenter/grottocenter-api:environment:Superset` and holds Website Contributor on `grottocenter-superset` alone. Its IDs are `Superset` environment variables; there is no deploy secret.
 
@@ -73,21 +76,53 @@ The Entra app `github-grottocenter-superset-deploy` trusts only `repo:GrottoCent
 
 When you need to deploy outside of CI (e.g., hotfix, config change):
 
+Use a tag of its own: `docker buildx build` uses the working tree, uncommitted changes included, so reusing a commit SHA would overwrite the image CI built for that commit.
+
 ```bash
 # 1. Build and push (from repo root)
-TAG=$(git rev-parse HEAD)
+TAG="manual-$(git rev-parse --short HEAD)-$(date -u +%Y%m%d%H%M%S)"
 docker buildx build --platform linux/amd64 \
-  -t ghcr.io/grottocenter/superset:$TAG \
+  --build-arg GIT_SHA="$TAG" \
+  -t "ghcr.io/grottocenter/superset:$TAG" \
   docker/superset/ --push
 
 # 2. Point the web app at that tag (restarts it on the new image)
 az webapp config container set \
   --name grottocenter-superset \
   --resource-group grottocenter-api \
-  --container-image-name ghcr.io/grottocenter/superset:$TAG
+  --container-image-name "ghcr.io/grottocenter/superset:$TAG"
+
+# 3. Wait until this prints the tag (the old container answers meanwhile)
+curl -s "https://bi.grottocenter.org/static/assets/version.txt?t=$(date +%s)"
 ```
 
-To roll back, run step 2 with the SHA of an earlier image. Registry credentials are already set on the app (`DOCKER_REGISTRY_SERVER_*`); to replace them, add `--docker-registry-server-url https://ghcr.io --docker-registry-server-user GrottoCenter --docker-registry-server-password "<GITHUB_PAT_WITH_READ_PACKAGES>"` to step 2 (prefer a machine/bot account's PAT so credentials don't depend on one person).
+### Rollback
+
+Only commits whose push ran the workflow have an image, and a push of several commits tags only its head. List the SHAs that were built and deployed:
+
+```bash
+gh run list --repo GrottoCenter/grottocenter-api --workflow superset.yml \
+  --branch develop --status success --json headSha,createdAt,displayTitle
+```
+
+Then run steps 2 and 3 above with `TAG=<headSha>`; for a CI image, step 3 prints a version that starts with that SHA (`<headSha>-<run id>-<run attempt>`). A tag can have been overwritten since that run; the run's `Build and push` log prints the digest it pushed, and step 2 accepts `superset@sha256:<digest>` in place of `superset:$TAG` to deploy exactly that image. Images built before `version.txt` was added do not serve it: for those, check `az webapp config container show` and https://bi.grottocenter.org/health instead.
+
+### Registry credentials
+
+The GHCR package is private, so the app pulls with the `DOCKER_REGISTRY_SERVER_*` settings: a PAT with `read:packages`, preferably from a machine/bot account so the credentials don't depend on one person. To replace it (a deploy fails with a pull or auth error), read the token without echoing it, so it stays out of the shell history:
+
+```bash
+read -rs TOKEN
+az webapp config container set \
+  --name grottocenter-superset \
+  --resource-group grottocenter-api \
+  --container-image-name "$(az webapp config show --name grottocenter-superset \
+    --resource-group grottocenter-api --query linuxFxVersion -o tsv | sed 's/^DOCKER|//')" \
+  --docker-registry-server-url https://ghcr.io \
+  --docker-registry-server-user GrottoCenter \
+  --docker-registry-server-password "$TOKEN"
+unset TOKEN
+```
 
 ## Troubleshooting
 
@@ -119,7 +154,6 @@ az webapp config container show --name grottocenter-superset --resource-group gr
 
 ## Notes
 
-- The GHCR package is **private** — Azure needs a valid `gh auth token` to pull
-- The `gh auth token` expires — if deploys fail with auth errors, re-run the `az webapp config container set` command with a fresh token
+- The GHCR package is **private** — when the pull token expires, deploys fail; replace it as described in [Registry credentials](#registry-credentials)
 - Superset's metadata DB is separate from the Grottocenter app DB
 - No Redis in prod — caching uses in-memory `SimpleCache`
