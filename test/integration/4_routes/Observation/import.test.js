@@ -443,8 +443,7 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
       .expect(200);
     should(res.body).match({
       label: 'Station',
-      entrance: null,
-      network: { id: 1 },
+      association: { type: 'network', id: 1 },
       underground: true,
       description: markdown,
     });

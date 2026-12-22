@@ -23,7 +23,7 @@ describe('Point documents features', () => {
     planId = plan.id;
     photoId = photo.id;
     const [point, otherPoint] = await Promise.all([
-      TPoint.create({ label: 'Doc point', author: 1 }).fetch(),
+      TPoint.create({ label: 'Doc point', author: 1, cave: 1 }).fetch(),
       TPoint.create({ label: 'Other point', author: 1 }).fetch(),
     ]);
     pointId = point.id;
@@ -140,7 +140,11 @@ describe('Point documents features', () => {
       const res = await json(
         supertest(sails.hooks.http.app).get(`/api/v1/documents/${photoId}`)
       ).expect(200);
-      should(res.body.point).match({ id: pointId, label: 'Doc point' });
+      should(res.body.point).match({
+        id: pointId,
+        label: 'Doc point',
+        association: { type: 'network', id: 1, name: 'The cave with name 7' },
+      });
     });
   });
 

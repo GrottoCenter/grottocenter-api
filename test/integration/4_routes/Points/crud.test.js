@@ -125,7 +125,7 @@ describe('Point features', () => {
       createdPointIds.push(res.body.id);
       should(res.body).match({
         label: 'Lac terminal',
-        network: { id: 1 },
+        association: { type: 'network', id: 1 },
         underground: true,
         latitude: null,
         longitude: null,
@@ -306,7 +306,9 @@ describe('Point features', () => {
       const ids = res.body.points.map((p) => p.id);
       should(ids).containEql(kept.id);
       should(ids).not.containEql(deleted.id);
-      res.body.points.forEach((p) => should(p.entrance.id).equal(3));
+      res.body.points.forEach((p) =>
+        should(p.association).match({ type: 'entrance', id: 3 })
+      );
     });
 
     it('paginates with page and size, in a stable id order', async () => {
@@ -417,7 +419,7 @@ describe('Point features', () => {
       ).expect(200);
       should(res.body).match({
         label: 'Renamed',
-        network: { id: 1 },
+        association: { type: 'network', id: 1 },
         underground: false,
         latitude: 45.5,
         longitude: 6.25,

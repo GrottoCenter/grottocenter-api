@@ -51,17 +51,21 @@ const byCave = async (ids, db = null) => {
     if (row.cave && !networkNames.has(row.cave))
       networkNames.set(row.cave, row.name);
   }
-  for (const [id, list] of members) {
-    if (isShownAsEntrance(list.length))
-      result.set(id, {
-        entrance: { id: list[0], name: entryNames.get(list[0]) ?? null },
-        network: null,
+  for (const [caveId, list] of members) {
+    if (isShownAsEntrance(list.length)) {
+      const [id] = list;
+      result.set(caveId, {
+        type: 'entrance',
+        id,
+        name: entryNames.get(id) ?? null,
       });
-    if (isNetwork(list.length))
-      result.set(id, {
-        entrance: null,
-        network: { id, name: networkNames.get(id) ?? null },
+    } else if (isNetwork(list.length)) {
+      result.set(caveId, {
+        type: 'network',
+        id: caveId,
+        name: networkNames.get(caveId) ?? null,
       });
+    }
   }
   return result;
 };
@@ -69,11 +73,9 @@ const byCave = async (ids, db = null) => {
 const attach = async (points) => {
   const rows = points.filter(Boolean);
   const targets = await byCave(rows.map((p) => p.cave));
-  for (const point of rows)
-    Object.assign(
-      point,
-      targets.get(point.cave) ?? { entrance: null, network: null }
-    );
+  for (const point of rows) {
+    Object.assign(point, { association: targets.get(point.cave) ?? null });
+  }
   return points;
 };
 
@@ -110,7 +112,8 @@ const resolve = async (params, db = null) => {
   )
     return { error: 'Unknown association.' };
   const target = (await byCave([caveId], db)).get(caveId);
-  if ((entranceId != null ? target?.entrance : target?.network)?.id !== id)
+  const expectedType = entranceId != null ? 'entrance' : 'network';
+  if (target?.type !== expectedType || target.id !== id)
     return { error: 'The selected entrance or network is no longer eligible.' };
   return { caveId };
 };

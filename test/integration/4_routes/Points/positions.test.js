@@ -83,12 +83,34 @@ describe('Positions on survey files (#2135)', () => {
     await TDocument.addToCollection(doc.id, 'entrances', [1, 2, 3]);
     const { body } = await read(plan);
     should(body.points).eql([]);
-    should(body.networks.map((n) => n.id)).eql([1]);
-    should(body.entrances.map((e) => e.id)).eql([3]);
+    should(body.associations).eql([
+      { type: 'entrance', id: 3, name: null },
+      { type: 'network', id: 1, name: 'The cave with name 7' },
+    ]);
+    should(body).not.have.property('entrances');
+    should(body).not.have.property('networks');
     await TDocument.replaceCollection(doc.id, 'entrances', []);
-    should((await read(plan)).body.networks).eql([]);
+    should((await read(plan)).body.associations).eql([]);
     await place(plan).expect(400);
   });
+  it('distinguishes an entrance and a network with the same id on one drawing', async () => {
+    await TDocument.updateOne(doc.id).set({ cave: 3 });
+    await TDocument.addToCollection(doc.id, 'entrances', [3]);
+    try {
+      const { body } = await read(plan);
+      should(body.associations).match([
+        { type: 'entrance', id: 3 },
+        { type: 'network', id: 3 },
+      ]);
+      await TPoint.updateOne(point.id).set({ cave: 3 });
+      await place(plan).expect(200);
+      const { body: marked } = await read(plan);
+      should(marked.points[0].association).eql(body.associations[1]);
+    } finally {
+      await TDocument.replaceCollection(doc.id, 'entrances', []);
+    }
+  });
+
   it('isolates two drawings, counts visible positions and paginates with file identity', async () => {
     await api().put(position(plan)).send({ u: 0, v: 0 }).expect(401);
     await api().delete(position(plan)).expect(401);
@@ -99,13 +121,16 @@ describe('Positions on survey files (#2135)', () => {
     should(body.points).match([
       {
         pointId: point.id,
-        networkId: 1,
+        association: { type: 'network', id: 1, name: 'The cave with name 7' },
         label: 'P25',
         u: 1,
         v: 0,
         documentCount: 0,
       },
     ]);
+    should(body.points[0].association).eql(body.associations[0]);
+    should(body.points[0]).not.have.property('entranceId');
+    should(body.points[0]).not.have.property('networkId');
     const page = await api()
       .get(`/api/v1/points/${point.id}/positions?size=1&page=2`)
       .expect(200);

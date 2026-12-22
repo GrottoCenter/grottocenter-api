@@ -12427,18 +12427,15 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [fileId, pageNumber, entrances, networks, points]
+                required: [fileId, pageNumber, associations, points]
                 properties:
                   fileId: { type: integer }
                   pageNumber: { type: integer, enum: [1] }
-                  entrances:
+                  associations:
                     type: array
+                    description: Eligible targets ordered by type and id, even when there are no markers.
                     items:
-                      $ref: '#/components/schemas/PointTarget'
-                  networks:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/PointTarget'
+                      $ref: '#/components/schemas/PointAssociation'
                   points:
                     type: array
                     items:
@@ -14388,12 +14385,13 @@ components:
               type: string
               nullable: true
         point:
-          type: object
-          allOf:
-            - $ref: '#/components/schemas/SimplePoint'
-          nullable: true
           description: >-
             The point the document references, on `GET /documents/{id}` only.
+          oneOf:
+            - $ref: '#/components/schemas/SimplePoint'
+            - type: object
+              nullable: true
+              enum: [null]
         commentsBBSOld:
           type: string
         dateInscription:
@@ -16433,12 +16431,21 @@ components:
         pageNumber: { type: integer, enum: [1], default: 1 }
         u: { type: number, minimum: 0, maximum: 1 }
         v: { type: number, minimum: 0, maximum: 1 }
-    PointTarget:
+    PointAssociation:
       type: object
-      nullable: true
+      required: [type, id, name]
+      description: >-
+        Public target derived from the current displayable entrances of the cave.
+        Identify it by both type and id. Entrance and network ids can overlap.
       properties:
-        id: { type: integer }
+        type: { type: string, enum: [entrance, network] }
+        id: { type: integer, minimum: 1 }
         name: { type: string, nullable: true }
+      example:
+        type: entrance
+        id: 101
+        name: Gouffre A
+
     PointCreate:
       allOf:
         - $ref: '#/components/schemas/PointLocationFields'
@@ -16541,15 +16548,21 @@ components:
 
     SimplePoint:
       type: object
+      required: [association]
       properties:
         id:
           type: integer
         label:
           type: string
-        entrance:
-          $ref: '#/components/schemas/PointTarget'
-        network:
-          $ref: '#/components/schemas/PointTarget'
+        association:
+          description: >-
+            The entrance or network, or null if the point is detached or
+            its target cannot be displayed. Use canAssociate to check attachment eligibility.
+          oneOf:
+            - $ref: '#/components/schemas/PointAssociation'
+            - type: object
+              nullable: true
+              enum: [null]
         canAssociate:
           type: boolean
           description: Returned for signed-in users when reading points. True for a live point with no stored association.
@@ -16715,6 +16728,7 @@ components:
 
     PointMarker:
       type: object
+      required: [pointId, association, label, u, v, documentCount]
       properties:
         pointId:
           type: integer
@@ -16722,8 +16736,8 @@ components:
           type: string
         u: { type: number, minimum: 0, maximum: 1 }
         v: { type: number, minimum: 0, maximum: 1 }
-        entranceId: { type: integer, nullable: true }
-        networkId: { type: integer, nullable: true }
+        association:
+          $ref: '#/components/schemas/PointAssociation'
         documentCount: { type: integer, minimum: 0 }
 
     PointReferencedDocument:

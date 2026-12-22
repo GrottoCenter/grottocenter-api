@@ -499,6 +499,9 @@ module.exports = {
     }),
 
   getPointPositions: async (pointId, { skip = 0, limit } = {}) => {
+    // A single point typically appears on only a few drawings (e.g. a plan
+    // and a section), so we paginate in memory after filtering for visibility.
+    // This keeps the page and total consistent without duplicating the rules in SQL.
     const rows = await DrawingService.positions(pointId);
     return {
       positions: await module.exports.withDocumentSummaries(

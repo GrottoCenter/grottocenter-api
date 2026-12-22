@@ -24,16 +24,22 @@ describe('Point associations (#1978)', () => {
   };
   it('resolves an entrance and a network and rejects mismatched and obsolete filters', async () => {
     const single = await create({ entranceId: 3 });
-    should(single.entrance.id).equal(3);
-    should(single.network).equal(null);
+    should(single.association).eql({ type: 'entrance', id: 3, name: null });
+    should(single).not.have.property('entrance');
+    should(single).not.have.property('network');
     should(single).not.have.property('caveId');
     const network = await create({ networkId: 1 });
-    should(network.network.id).equal(1);
+    should(network.association).eql({
+      type: 'network',
+      id: 1,
+      name: 'The cave with name 7',
+    });
     const list = await request()
       .get(`${url}?networkId=1&query=Scope%20test&underground=true`)
       .expect(200);
     should(list.body.total).equal(1);
     should(list.body.points[0].id).equal(network.id);
+    should(list.body.points[0].association).eql(network.association);
     await request().get(`${url}?entranceId=1`).expect(400);
     await request().get(`${url}?networkId=2`).expect(400);
     await request().get(`${url}?caveId=1`).expect(400);
@@ -74,8 +80,9 @@ describe('Point associations (#1978)', () => {
         .set('Authorization', token)
         .send(body);
     const renamed = await patch({ label: 'renamed' }).expect(200);
-    should(renamed.body.network.id).equal(1);
+    should(renamed.body.association).eql(point.association);
     const cleared = await patch({ networkId: null }).expect(200);
+    should(cleared.body.association).be.null();
     should(cleared.body.canAssociate).equal(true);
     await patch({ entranceId: 3, onlyIfDetached: true }).expect(200);
     await patch({ networkId: 1, onlyIfDetached: true }).expect(409);
@@ -97,13 +104,33 @@ describe('Point associations (#1978)', () => {
           .get(`${url}/${point.id}`)
           .set('Authorization', token)
           .expect(200);
-      should(point.entrance.id).equal(first.id);
+      should(point.association).eql({
+        type: 'entrance',
+        id: first.id,
+        name: null,
+      });
+      await TName.create({
+        entrance: first.id,
+        name: 'Gouffre A',
+        isMain: true,
+        author: 1,
+        language: 'fra',
+        dateInscription: new Date(),
+      });
       await TEntrance.updateOne(first.id).set({ isSensitive: true });
       const publicPoint = await request().get(`${url}/${point.id}`).expect(200);
-      should(publicPoint.body.entrance).have.only.keys('id', 'name');
+      should(publicPoint.body.association).eql({
+        type: 'entrance',
+        id: first.id,
+        name: 'Gouffre A',
+      });
       should(publicPoint.body).not.have.property('canAssociate');
       const second = await add();
-      should((await detail()).body.network.id).equal(cave.id);
+      should((await detail()).body.association).eql({
+        type: 'network',
+        id: cave.id,
+        name: null,
+      });
       await request().get(`${url}?entranceId=${first.id}`).expect(400);
       await TEntrance.update({ id: [first.id, second.id] }).set({
         isDeleted: true,
@@ -111,12 +138,12 @@ describe('Point associations (#1978)', () => {
       await request().get(`${url}?entranceId=${first.id}`).expect(400);
       await request().get(`${url}?networkId=${cave.id}`).expect(400);
       const { body } = await detail();
-      should(body.entrance).equal(null);
-      should(body.network).equal(null);
+      should(body.association).be.null();
       should(body.canAssociate).equal(false);
       should((await TPoint.findOne(point.id)).cave).equal(cave.id);
     } finally {
       await TPoint.destroy({ id: point.id });
+      await TName.destroy({ entrance: first.id });
       await TEntrance.destroy({ cave: cave.id });
       await TCave.destroy({ id: cave.id });
     }

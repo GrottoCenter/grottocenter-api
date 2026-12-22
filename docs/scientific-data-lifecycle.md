@@ -30,9 +30,9 @@ and is called by `PATCH /entrances/{entranceId}/cave/{caveId}` and by
 
 ## Detached records
 
-A detached point has no stored cave. Public point responses return null for
-both `entrance` and `network`. A point with no displayable association can also
-have two null summaries. Use `canAssociate` on authenticated point responses
+A detached point has no stored cave. Public point responses return
+`association: null` for both detached points and points whose target cannot
+be displayed. Use `canAssociate` on authenticated point responses
 to distinguish free points. Search without association filters to find them.
 Use `PATCH /points/{id}` with `entranceId` or `networkId` to reassociate them.
 A drawing position outside the current scope is hidden and can reappear when

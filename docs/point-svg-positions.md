@@ -2,18 +2,26 @@
 
 ## Entrances and networks
 
-Keep the internal link in `t_point.id_cave`. Public point responses include
-`entrance` and `network` summaries with an id and name. A single displayable
-entrance represents the cave. Two or more displayable entrances represent a
-network. If neither can be shown, both summaries are null. The presentation
-changes when entrances change, without rewriting the point.
+Point details, lists and document summaries expose one `association`.
+
+```json
+{
+  "association": { "type": "entrance", "id": 101, "name": "Gouffre A" }
+}
+```
+
+A single displayable entrance gives `type: "entrance"` and its entrance id.
+Two or more give `type: "network"` and the network id. Use the pair `(type, id)`
+as the key because the two id ranges overlap. The name can be null.
+When the point is detached or no target can be shown, `association` is null.
+The presentation follows the current entrances without rewriting `t_point.id_cave`.
 
 POST and PATCH accept `entranceId` or `networkId`. On PATCH, omit both to keep
 the association or send an explicit null to clear it. A member entrance is
 represented by its network. A point may be detached even when underground.
 When attaching a free point from Science, use the authenticated `canAssociate`
 flag and send `onlyIfDetached: true` with the target on PATCH. A concurrent
-attachment returns 409. Two null summaries alone do not prove the point is free.
+attachment returns 409. A null `association` alone does not prove the point is free.
 The observation import profile keeps its own `caveId` and `newPoint` requirements.
 
 ## Drawings
@@ -39,7 +47,9 @@ A crop, rotation or redraw may require manual repositioning.
 
 Use validated SVG, JPEG and PNG files on published Topographic Drawing documents.
 Panoramas are excluded. Resolve the file scope through the direct cave and the
-caves of the linked entrances, deduplicated and presented as above. Placement
+caves of the linked entrances. `GET /files/:fileId/points` returns the eligible
+targets in `associations` even on an empty drawing. Every visible marker carries
+its own `association` with the same type, id and name as one of those targets. Placement
 requires a live underground point associated with one of those targets. For
 initial placement, send the target explicitly. No coordinates are inferred.
 

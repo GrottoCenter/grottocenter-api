@@ -134,30 +134,20 @@ async function read(fileId) {
     );
     for (const row of rows) counts.set(row.id_point, row.total);
   }
-  const targets = [...drawing.targets.values()];
   return {
     fileId,
     pageNumber: 1,
-    entrances: targets
-      .map((t) => t.entrance)
-      .filter(Boolean)
-      .sort((a, b) => a.id - b.id),
-    networks: targets
-      .map((t) => t.network)
-      .filter(Boolean)
-      .sort((a, b) => a.id - b.id),
-    points: markers.map(({ pointId, cave, label, u, v }) => {
-      const t = drawing.targets.get(cave);
-      return {
-        pointId,
-        label,
-        u,
-        v,
-        entranceId: t.entrance?.id ?? null,
-        networkId: t.network?.id ?? null,
-        documentCount: counts.get(pointId) ?? 0,
-      };
-    }),
+    associations: [...drawing.targets.values()].sort(
+      (a, b) => a.type.localeCompare(b.type) || a.id - b.id
+    ),
+    points: markers.map(({ pointId, cave, label, u, v }) => ({
+      pointId,
+      label,
+      u,
+      v,
+      association: drawing.targets.get(cave),
+      documentCount: counts.get(pointId) ?? 0,
+    })),
   };
 }
 

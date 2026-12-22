@@ -1130,8 +1130,7 @@ const c = {
   toSimplePoint: (source, authenticated = false) => ({
     id: source.id,
     label: source.label,
-    entrance: source.entrance ?? null,
-    network: source.network ?? null,
+    association: source.association ?? null,
     ...(authenticated === true && {
       canAssociate: !source.isDeleted && source.cave === null,
     }),
