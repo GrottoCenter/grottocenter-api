@@ -254,7 +254,7 @@ describe('glbRenderer', () => {
   });
 
   describe('renderGlbInWorker()', () => {
-    it('renders the model in a worker thread', async () => {
+    it('renders the model in a worker process', async () => {
       const pixels = await readPixels(
         await renderGlbInWorker(await cubeGlb({ baseColor: [1, 0, 0, 1] }))
       );

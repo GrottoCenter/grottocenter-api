@@ -1,8 +1,9 @@
-const { spawn } = require('node:child_process');
-const { once } = require('node:events');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const os = require('node:os');
+const {
+  runRendererProcess,
+  withTemporaryDirectory,
+} = require('../runRendererProcess');
 const { VARIANTS } = require('../../services/ThumbnailService');
 
 const FORMATS = new Map([
@@ -13,8 +14,6 @@ const FORMATS = new Map([
 ]);
 const MAX_SOURCE_BYTES = 100 * 1024 * 1024;
 const MAX_FRAME_BYTES = 48 * 1024 * 1024;
-const MAX_RSS_KIB = 512 * 1024;
-const MAX_STDERR_BYTES = 2048;
 class InvalidMediaError extends Error {}
 
 const ROOT = path.resolve(__dirname, '../../..');
@@ -29,87 +28,24 @@ const enabled = (mime) => {
   );
 };
 
-// Only the supervisor touches Azure and the database. Start each child directly
-// so cancellation can kill it and wait for close before removing its directory.
-async function run(command, args, cwd, signal, stdio = ['ignore', 'ignore']) {
-  signal.throwIfAborted();
-  // prlimit execs the target in place. The PID we watch and kill remains
-  // the renderer's. Fail closed on Linux hosts missing util-linux.
-  const [executable, ...argv] =
-    process.platform === 'linux'
-      ? [
-          '/usr/bin/prlimit',
-          '--core=0',
-          '--cpu=30',
-          `--fsize=${MAX_FRAME_BYTES}`,
-          '--',
-          command,
-          ...args,
-        ]
-      : [command, ...args];
-  const child = spawn(executable, argv, {
-    cwd,
-    stdio: [...stdio, 'pipe'],
-    windowsHide: true,
-    env: {
-      SystemRoot: process.env.SystemRoot,
-      MALLOC_ARENA_MAX: '2',
-      UV_THREADPOOL_SIZE: '2',
-    },
-  });
-  // once also rejects on 'error'. EMFILE/ENFILE can leave stderr unset.
-  const closed = once(child, 'close');
-  // Drain the pipe even after reaching the cap so a noisy decoder cannot block.
-  const stderr = Buffer.alloc(MAX_STDERR_BYTES);
-  let length = 0;
-  child.stderr?.on('data', (chunk) => {
-    length += chunk.copy(stderr, length);
-  });
-  const stop = () => child.kill('SIGKILL');
-  signal.addEventListener('abort', stop, { once: true });
-  // Linux reports native and WASM allocations in RSS. This watchdog supplements
-  // the platform memory limit, since V8's heap cap excludes those allocations.
-  let exceeded = false;
-  let monitor;
-  if (process.platform === 'linux' && child.pid) {
-    monitor = setInterval(async () => {
-      try {
-        const status = await fs.readFile(`/proc/${child.pid}/status`, 'utf8');
-        const rss = Number(status.match(/^VmRSS:\s+(\d+)/m)?.[1]);
-        if (rss > MAX_RSS_KIB) {
-          exceeded = true;
-          stop();
-        }
-      } catch (error) {
-        // The proc entry disappears when the process exits.
-        if (error.code !== 'ENOENT' && error.code !== 'ESRCH') stop();
-      }
-    }, 100);
-  }
-  try {
-    const [code, killedBy] = await closed;
-    signal.throwIfAborted();
-    if (exceeded) throw new InvalidMediaError('Renderer exceeded memory limit');
-    if (code !== 0) {
-      const detail = stderr
-        .toString('utf8', 0, length)
-        .trim()
-        .replace(/\s+/g, ' ');
-      const video = command === FFMPEG;
-      const name = video ? FFMPEG : 'encode.js';
-      const reason = killedBy || `code ${code}`;
-      const message = `${name} exited with ${reason}: ${detail}`;
-      // prlimit itself can fail to exec the binary. The dynamic loader also
-      // reports a missing library via stderr and exit status 127.
-      if (code === null || code === 127 || detail.startsWith('prlimit:'))
-        throw new Error(message);
-      if (video || code === 2) throw new InvalidMediaError(message);
-      throw new Error(message);
-    }
-  } finally {
-    clearInterval(monitor);
-    signal.removeEventListener('abort', stop);
-  }
+async function run(command, args, cwd, signal, stdio) {
+  const { code, killedBy, detail, exceeded } = await runRendererProcess(
+    command,
+    args,
+    { cwd, signal, stdio, cpuSeconds: 30, maxOutputBytes: MAX_FRAME_BYTES }
+  );
+  if (exceeded) throw new InvalidMediaError('Renderer exceeded memory limit');
+  if (code === 0) return;
+  const video = command === FFMPEG;
+  const name = video ? FFMPEG : 'encode.js';
+  const reason = killedBy || `code ${code}`;
+  const message = `${name} exited with ${reason}: ${detail}`;
+  // prlimit itself can fail to exec the binary. The dynamic loader also
+  // reports a missing library via stderr and exit status 127.
+  if (code === null || code === 127 || detail.startsWith('prlimit:'))
+    throw new Error(message);
+  if (video || code === 2) throw new InvalidMediaError(message);
+  throw new Error(message);
 }
 
 // Exercise the actual Linux prlimit wrapper and loader before accepting jobs.
@@ -192,14 +128,6 @@ async function render(dir, mime, { signal, timeoutMs = 30000 } = {}) {
   return buffers;
 }
 
-async function withTemporaryDirectory(fn) {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gc-media-'));
-  try {
-    return await fn(dir);
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 });
-  }
-}
 module.exports = {
   InvalidMediaError,
   checkRenderers,
@@ -207,5 +135,5 @@ module.exports = {
   MAX_SOURCE_BYTES,
   enabled,
   render,
-  withTemporaryDirectory,
+  withTemporaryDirectory: (fn) => withTemporaryDirectory('gc-media-', fn),
 };

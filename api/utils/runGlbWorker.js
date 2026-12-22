@@ -1,58 +1,63 @@
-const path = require('path');
-const { Worker } = require('worker_threads');
-const { GlbRenderError } = require('./glbValidation');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { GlbRenderError, MAX_GLB_BYTES } = require('./glbValidation');
+const {
+  runRendererProcess,
+  withTemporaryDirectory,
+} = require('./runRendererProcess');
 
 const WORKER_TIMEOUT_MS = 2 * 60 * 1000;
-// Pixel and texture buffers live outside the V8 heap; the heap only holds the
-// parsed glTF document
-const WORKER_MAX_HEAP_MB = 512;
+const WORKER_PATH = path.join(__dirname, 'glbWorker.js');
+const DEPENDENCIES = path.resolve(__dirname, '../../node_modules');
 
-module.exports = (
+module.exports = async (
   operation,
   glbBuffer,
   { timeoutMs = WORKER_TIMEOUT_MS } = {}
-) =>
-  new Promise((resolve, reject) => {
-    const worker = new Worker(path.join(__dirname, 'glbWorker.js'), {
-      workerData: { operation, glb: glbBuffer },
-      resourceLimits: { maxOldGenerationSizeMb: WORKER_MAX_HEAP_MB },
-    });
-    let settled = false;
-    let timer = null;
-    const settle = (fn, value) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      worker.terminate().then(() => fn(value), reject);
-    };
-    timer = setTimeout(
-      () =>
-        settle(
-          reject,
-          new GlbRenderError(`${operation} timed out after ${timeoutMs} ms`)
-        ),
-      timeoutMs
-    );
-    worker.on('message', ({ result, error }) => {
-      if (error) {
-        settle(
-          reject,
-          error.name === GlbRenderError.name
-            ? new GlbRenderError(error.message)
-            : new Error(error.message)
+) => {
+  if (glbBuffer.byteLength > MAX_GLB_BYTES)
+    throw new GlbRenderError('GLB source too large');
+  const signal = AbortSignal.timeout(timeoutMs);
+  try {
+    return await withTemporaryDirectory('gc-glb-', async (dir) => {
+      const source = path.join(dir, 'source.glb');
+      const output = path.join(dir, 'result');
+      await fs.writeFile(source, glbBuffer, { signal });
+      const { code, killedBy, detail, exceeded } = await runRendererProcess(
+        process.execPath,
+        [
+          '--permission',
+          '--allow-addons',
+          '--max-old-space-size=512',
+          `--allow-fs-read=${DEPENDENCIES}`,
+          `--allow-fs-read=${__dirname}`,
+          `--allow-fs-read=${source}`,
+          `--allow-fs-write=${output}`,
+          WORKER_PATH,
+          operation,
+        ],
+        { cwd: dir, signal, cpuSeconds: 120, maxOutputBytes: MAX_GLB_BYTES }
+      );
+      if (exceeded)
+        throw new GlbRenderError('GLB worker exceeded memory limit');
+      if (code === 2) throw new GlbRenderError(detail);
+      if (code !== 0)
+        throw new Error(
+          `GLB worker exited with ${killedBy || code}: ${detail}`
         );
-      } else {
-        settle(
-          resolve,
-          result &&
-            Buffer.from(result.buffer, result.byteOffset, result.byteLength)
-        );
-      }
+
+      const result = await fs.stat(output).catch((error) => {
+        if (error.code === 'ENOENT' && operation === 'Preview') return null;
+        throw error;
+      });
+      if (!result) return null;
+      if (result.size > MAX_GLB_BYTES)
+        throw new GlbRenderError('Oversized GLB worker output');
+      return fs.readFile(output, { signal });
     });
-    worker.on('error', (err) =>
-      settle(reject, new GlbRenderError(`GLB worker failed: ${err.message}`))
-    );
-    worker.on('exit', (code) =>
-      settle(reject, new GlbRenderError(`GLB worker exited with code ${code}`))
-    );
-  });
+  } catch (error) {
+    if (signal.aborted)
+      throw new GlbRenderError(`${operation} timed out after ${timeoutMs} ms`);
+    throw error;
+  }
+};

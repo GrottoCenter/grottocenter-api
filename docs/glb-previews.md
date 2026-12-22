@@ -64,8 +64,14 @@ RGBA8 texture budget with mipmaps. Those estimates exclude browser decoding,
 framebuffers and other application resources. They do not predict whether
 a particular device will render the model.
 
-The worker processes the poster and interactive preview sequentially and
-persists each independently. Failed transformations are logged. Storage
+The queue runs the poster and interactive preview sequentially in separate
+short-lived Node processes and persists each independently. The supervisor
+passes a minimal environment and uses a private temporary directory. Each
+operation has a two-minute deadline. On Linux, `/usr/bin/prlimit` caps CPU
+time and output file size, and the supervisor samples each child's resident
+memory against a 512 MiB limit. Deploy Linux workers with `prlimit` from
+util-linux and verify memory headroom on representative models. Failed
+transformations are logged. Storage
 errors have two retries. Local storage supports interactive previews without
 Azure credentials. Static poster generation still requires Azure.
 

@@ -8,6 +8,7 @@ const should = require('should');
 const sinon = require('sinon');
 const sharp = require('sharp');
 const media = require('../../../api/utils/media/render');
+const { runRendererProcess } = require('../../../api/utils/runRendererProcess');
 
 const fixture = (name) => path.resolve(__dirname, '../../fixtures/media', name);
 const processFixture = (name, mime = 'application/pdf') =>
@@ -18,7 +19,7 @@ const processFixture = (name, mime = 'application/pdf') =>
 
 describe('Media thumbnail renderers', () => {
   describe('renderer launch failures', () => {
-    // Both spawn and FFMPEG_PATH are captured when the module loads.
+    // FFMPEG_PATH is captured when the module loads.
     const loadRenderer = () => {
       const id = require.resolve('../../../api/utils/media/render');
       const cached = require.cache[id];
@@ -138,6 +139,30 @@ describe('Media thumbnail renderers', () => {
     ).be.rejectedWith({ name: 'TimeoutError' });
     await should(fs.stat(temporary)).be.rejectedWith({ code: 'ENOENT' });
   });
+  (process.platform === 'linux' ? it : it.skip)(
+    'terminates a renderer when its monitored resident memory exceeds the limit',
+    async () => {
+      const read = sinon.stub(fs, 'readFile').callThrough();
+      read
+        .withArgs(sinon.match(/^\/proc\/\d+\/status$/), 'utf8')
+        .resolves('VmRSS: 524289 kB\n');
+      try {
+        const result = await runRendererProcess(
+          process.execPath,
+          ['-e', 'setTimeout(() => {}, 4000)'],
+          {
+            cwd: __dirname,
+            signal: AbortSignal.timeout(3000),
+            cpuSeconds: 30,
+            maxOutputBytes: media.MAX_SOURCE_BYTES,
+          }
+        );
+        should(result).containDeep({ exceeded: true, killedBy: 'SIGKILL' });
+      } finally {
+        read.restore();
+      }
+    }
+  );
   // Production and CI build a restricted FFmpeg. Developers can supply an
   // equivalent local binary without provisioning one for unrelated tests.
   const video =
