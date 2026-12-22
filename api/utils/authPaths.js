@@ -1,11 +1,11 @@
 const normalizeRoutePath = require('./normalizeRoutePath');
 
 // Auth endpoints that receive credentials and need stricter limits.
-// Note: PATCH /api/v1/account is intentionally excluded — while it can accept
-// a password field, it is primarily a general profile-update endpoint (nickname,
-// email, language, etc.) that requires an existing valid token. The dedicated
-// password-change route (/api/v1/account/password) is the one exposed to
-// unauthenticated reset flows and is covered here.
+// Note: PATCH /api/v1/account is not listed: it is mostly a profile update
+// (nickname, language, etc.) and must not share the auth budget for those.
+// Only its requests that carry `currentPassword` are credential checks (a
+// password or email change); `isAccountCredentialCheck` picks them out, after
+// the body is parsed.
 const AUTH_PATHS = [
   '/api/v1/login',
   '/api/v1/signup',
@@ -20,6 +20,7 @@ const AUTH_PATHS = [
 // or `/API/v1/login`.
 const AUTH_ROUTES = AUTH_PATHS.map(normalizeRoutePath);
 const LOGIN_ROUTE = normalizeRoutePath('/api/v1/login');
+const ACCOUNT_ROUTE = normalizeRoutePath('/api/v1/account');
 
 module.exports = {
   AUTH_PATHS,
@@ -28,4 +29,16 @@ module.exports = {
     AUTH_ROUTES.includes(normalizeRoutePath(requestPath)),
   /** @param {string} requestPath - `req.path` @returns {boolean} */
   isLoginPath: (requestPath) => normalizeRoutePath(requestPath) === LOGIN_ROUTE,
+  /**
+   * Whether a request is an account update that checks the current password,
+   * which a token holder could otherwise use to guess it. Needs the parsed body.
+   * @param {object} req - `method`, `path` and `body`
+   * @returns {boolean}
+   */
+  isAccountCredentialCheck: (req) =>
+    String(req.method).toUpperCase() === 'PATCH' &&
+    normalizeRoutePath(req.path) === ACCOUNT_ROUTE &&
+    req.body !== null &&
+    typeof req.body === 'object' &&
+    req.body.currentPassword !== undefined,
 };
