@@ -3217,7 +3217,9 @@ paths:
       tags:
         - documents
       summary: Validate or refuse a document
-      description: Validate or not a document, with or without a comment.
+      description: >-
+        Accept or refuse a document. Pending modifications must be reviewed
+        through `PUT /documents/validate`. A refusal requires a comment.
       security:
         - bearerAuth: []
       parameters:
@@ -3229,7 +3231,7 @@ paths:
         - name: isValidated
           in: query
           required: false
-          description: Specify if the document is validated or refused.
+          description: Accepts `true`, `false`, `1` or `0`.
           schema:
             type: boolean
             default: true
@@ -3238,11 +3240,28 @@ paths:
           description: Comment about why the document has been validated or refused. Mandatory when isValidated param is false.
           schema:
             type: string
+      requestBody:
+        required: false
+        description: The decision and comment may also be sent as JSON.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                isValidated:
+                  oneOf:
+                    - type: boolean
+                    - type: string
+                      enum: ['true', 'false', '1', '0']
+                  default: true
+                validationComment:
+                  type: string
+                  description: Required on refusal.
       responses:
         '200':
           description: Successful operation.
         '400':
-          description: Bad request. If you are refusing a document, you must provide a validationComment.
+          description: Invalid isValidated value or missing validationComment on refusal.
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':

@@ -3,6 +3,7 @@ const DocumentService = require('../../../services/DocumentService');
 const NotificationService = require('../../../services/NotificationService');
 const RightService = require('../../../services/RightService');
 const { toDocument } = require('../../../services/mapping/converters');
+const readBoolParam = require('../../../utils/readBoolParam');
 
 // Unused by front
 // TODO Remove ?
@@ -16,9 +17,8 @@ module.exports = async (req, res) => {
     return res.forbidden('You are not authorized to validate a document.');
   }
 
-  const isValidated = req.param('isValidated')
-    ? !(req.param('isValidated').toLowerCase() === 'false')
-    : true;
+  const { value: isValidated, error } = readBoolParam(req, 'isValidated', true);
+  if (error) return res.badRequest(error);
   const validationComment = req.param('validationComment', null);
   const id = req.param('id');
 
