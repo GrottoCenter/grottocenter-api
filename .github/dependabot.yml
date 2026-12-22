@@ -37,3 +37,19 @@ updates:
       # this once the Express that Sails bundles (4.x today) depends on etag 2.
       - dependency-name: 'etag'
         update-types: ['version-update:semver-major']
+
+  # Workflow actions are pinned to commit SHAs; this keeps the SHA and its
+  # version comment current. `/` covers .github/workflows but not the
+  # composite actions under .github/actions.
+  - package-ecosystem: 'github-actions'
+    directories:
+      - '/'
+      - '/.github/actions/*'
+    schedule:
+      interval: 'monthly'
+    cooldown:
+      default-days: 4
+    groups:
+      actions:
+        patterns:
+          - '*'
