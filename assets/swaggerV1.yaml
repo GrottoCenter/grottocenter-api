@@ -2772,8 +2772,9 @@ paths:
             enum: [remove]
           description: >-
             Explicitly discard all positions, including hidden ones, on the
-            files transferred during a permanent merge into an existing
-            document of a type other than Topographic Drawing.
+            files transferred during a permanent merge. Requires
+            `isPermanent=true` and an `entityId` for another existing document
+            of a type other than Topographic Drawing.
       responses:
         '200':
           description: |
@@ -2783,7 +2784,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/Document'
         '400':
-          $ref: '#/components/responses/InvalidBoolean'
+          description: >-
+            Invalid boolean for `isPermanent`, or invalid `positionStrategy`.
+            The strategy accepts only `remove` and requires a permanent merge
+            with a valid target ID different from the source ID. A Topographic
+            Drawing target also returns 400 for this strategy. These errors
+            leave both documents unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StructuredError'
         '401':
           description: Authentication required.
         '403':
