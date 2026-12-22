@@ -2730,8 +2730,9 @@ paths:
         dropped; the legacy region links (`j_document_region`) are discarded
         even then. A permanent merge moves validated attachments and removes
         unvalidated leftovers. Positions follow transferred files into a
-        Topographic Drawing. The merge conflicts if the target has a different
-        type and a transferred file has positions, or if the pending edit
+        Topographic Drawing. For another target type, a merge with stored
+        positions returns 409 unless the administrator explicitly requests
+        `positionStrategy=remove`. The merge also conflicts if the pending edit
         still references an unvalidated source attachment. A conflict leaves
         both documents unchanged. Permanently deleting a file removes only
         its own positions.
@@ -2764,6 +2765,15 @@ paths:
             Id of the document this one is a duplicate of. Sets `redirectTo`
             on a soft-delete, and is used as the merge target on a permanent
             delete.
+        - name: positionStrategy
+          in: query
+          schema:
+            type: string
+            enum: [remove]
+          description: >-
+            Explicitly discard all positions, including hidden ones, on the
+            files transferred during a permanent merge into an existing
+            document of a type other than Topographic Drawing.
       responses:
         '200':
           description: |
@@ -2779,9 +2789,9 @@ paths:
         '403':
           description: You are not authorized to delete a document, or `isPermanent=true` without the Administrator role.
         '404':
-          description: Document not found.
+          description: Source document or explicitly confirmed merge target not found.
         '409':
-          description: A pending attachment or annotated file prevents the permanent merge.
+          description: A pending attachment or annotated file requires action before the permanent merge.
     get:
       tags:
         - documents

@@ -7,6 +7,7 @@ const { toDocument } = require('../../../services/mapping/converters');
 const FileService = require('../../../services/FileService');
 const RecentChangeService = require('../../../services/RecentChangeService');
 const isValidId = require('../../../utils/isValidId');
+const parseId = require('../../../utils/parseId');
 const readBoolParam = require('../../../utils/readBoolParam');
 const { DOCUMENT_TYPE_IDS } = require('../../../../config/constants/document');
 
@@ -34,7 +35,12 @@ async function softDelete(document, targetId, authorId, db) {
   );
 }
 
-async function beginPermanentMerge(sourceId, targetId, authorId) {
+async function beginPermanentMerge(
+  sourceId,
+  targetId,
+  authorId,
+  removePositions
+) {
   return sails.getDatastore().transaction(async (db) => {
     // Keep placements and document edits out until the merge has transferred
     // the files. Both documents are locked before any files are updated.
@@ -64,7 +70,24 @@ async function beginPermanentMerge(sourceId, targetId, authorId) {
     const target = await DocumentService.appendPopulateForFullDocument(
       TDocument.findOne(targetId).usingConnection(db)
     );
-    if (target && target.type?.id !== DOCUMENT_TYPE_IDS.TOPOGRAPHIC_DRAWING) {
+    const targetIsDrawing =
+      target?.type?.id === DOCUMENT_TYPE_IDS.TOPOGRAPHIC_DRAWING;
+    if (removePositions) {
+      if (!target) return { notFound: true };
+      if (targetIsDrawing) {
+        return {
+          badRequest:
+            'positionStrategy=remove requires a target other than a Topographic Drawing.',
+        };
+      }
+      await CommonService.query(
+        `DELETE FROM j_point_file_position AS pos
+          USING t_file AS file
+          WHERE pos.id_file = file.id AND file.id_document = $1 AND file.is_validated`,
+        [sourceId],
+        db
+      );
+    } else if (target && !targetIsDrawing) {
       const { rows } = await CommonService.query(
         `SELECT 1
            FROM t_file AS file
@@ -77,7 +100,7 @@ async function beginPermanentMerge(sourceId, targetId, authorId) {
       if (rows.length) {
         return {
           conflict:
-            'Cannot merge annotated files into a document that is not a Topographic Drawing. Remove the positions first.',
+            'The target is not a Topographic Drawing. To discard the positions on transferred files, retry the permanent merge with positionStrategy=remove.',
         };
       }
     }
@@ -128,8 +151,22 @@ module.exports = async (req, res) => {
     return res.notFound({ message: `Document of id ${documentId} not found.` });
   }
 
-  const mergeIntoId = parseInt(req.param('entityId'), 10);
+  const targetParam = req.param('entityId');
+  const mergeIntoId = parseInt(targetParam, 10);
   const hasTarget = isValidId(mergeIntoId);
+  const { positionStrategy } = req.query;
+  const removePositions = positionStrategy === 'remove';
+  if (
+    positionStrategy !== undefined &&
+    (!removePositions ||
+      !deletePermanently ||
+      !parseId(targetParam) ||
+      mergeIntoId === document.id)
+  ) {
+    return res.badRequest(
+      'positionStrategy must be remove and requires a permanent merge into another document.'
+    );
+  }
 
   // Built before the document is touched: once it is gone, there is nothing
   // left to read it from. Nothing is written until the delete went through
@@ -148,9 +185,11 @@ module.exports = async (req, res) => {
     const result = await beginPermanentMerge(
       document.id,
       mergeIntoId,
-      req.token.id
+      req.token.id,
+      removePositions
     );
     if (result.notFound) return res.notFound();
+    if (result.badRequest) return res.badRequest(result.badRequest);
     if (result.conflict) return res.conflict(result.conflict);
     mergeIntoEntity = result.target;
   } else {

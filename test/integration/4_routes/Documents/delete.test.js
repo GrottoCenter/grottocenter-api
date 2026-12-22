@@ -593,7 +593,7 @@ describe('Document delete', () => {
       await TDocument.updateOne(plan.id).set({ isDeleted: false });
       await TDocument.updateOne(section.id).set({ type: 19 });
       try {
-        await supertest(sails.hooks.http.app)
+        const { body } = await supertest(sails.hooks.http.app)
           .delete(
             `/api/v1/documents/${plan.id}?isPermanent=true&entityId=${section.id}`
           )
@@ -601,6 +601,7 @@ describe('Document delete', () => {
           .set('Accept', 'application/json')
           .expect(409);
 
+        should(body.message).match(/positionStrategy=remove/);
         should(await TDocument.findOne(plan.id)).match({
           isDeleted: false,
           redirectTo: null,
@@ -613,6 +614,37 @@ describe('Document delete', () => {
         should((await TFile.findOne(b.id)).document).equal(section.id);
         should(await JPointFilePosition.count({ file: a.id })).equal(2);
         should(await JPointFilePosition.count({ file: b.id })).equal(1);
+      } finally {
+        await JPointFilePosition.destroy({ point: pointIds });
+        await TFile.destroy({ id: [a.id, b.id] });
+        await TPoint.destroy({ id: pointIds });
+        await TDocument.destroy({ id: [plan.id, section.id] });
+      }
+    });
+
+    it('discards hidden positions from the soft-deleted source only when instructed', async () => {
+      const { plan, section, pointIds, a, b } = await createPositionedPoints();
+      const merge = (query) =>
+        supertest(sails.hooks.http.app)
+          .delete(`/api/v1/documents/${plan.id}`)
+          .query(query)
+          .set('Authorization', adminToken);
+      const remove = { isPermanent: true, positionStrategy: 'remove' };
+      try {
+        await merge(remove).expect(400);
+        await merge({ ...remove, entityId: 2147483647 }).expect(404);
+        await merge({ ...remove, entityId: section.id }).expect(400);
+
+        await TDocument.updateOne(section.id).set({ type: 19 });
+        await merge({ isPermanent: true, entityId: section.id }).expect(409);
+        should(await JPointFilePosition.count({ file: a.id })).equal(2);
+
+        await merge({ ...remove, entityId: section.id }).expect(200);
+        should(await TDocument.findOne(plan.id)).be.undefined();
+        should((await TFile.findOne(a.id)).document).equal(section.id);
+        should(await JPointFilePosition.count({ file: a.id })).equal(0);
+        should(await JPointFilePosition.count({ file: b.id })).equal(1);
+        should(await TPoint.count({ id: pointIds })).equal(2);
       } finally {
         await JPointFilePosition.destroy({ point: pointIds });
         await TFile.destroy({ id: [a.id, b.id] });

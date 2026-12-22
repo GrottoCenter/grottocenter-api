@@ -59,8 +59,10 @@ affected markers and excludes them from public counts. Their rows are retained
 for restoration. An authenticated user can remove a stored position by its
 point and file IDs even when it is hidden. A document merge transfers annotated
 files and their positions into a Topographic Drawing. A different target type
-returns 409 while the transferred files have positions. Permanent file
-deletion removes its positions.
+returns 409 while the transferred files have positions. To confirm that the
+merge should discard those positions, including hidden ones, an administrator
+can retry with `positionStrategy=remove`. Permanent file deletion removes
+its positions.
 
 ## Review and replacement
 
