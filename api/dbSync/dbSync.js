@@ -60,12 +60,15 @@ async function processCollection({ name, query, processRows, search } = {}) {
     sails.log.info(
       `[dbSync] Done processing ${ref.fetched} ${name} in ${elapsed}ms`
     );
+    return true;
   } catch (err) {
-    // One failing collection must not prevent the others from syncing
+    // One failing collection must not prevent the others from syncing:
+    // makeDbSync throws once they are all done
     sails.log.error(
       `[dbSync] Error processing ${name} (fetched: ${ref.fetched})`,
       err
     );
+    return false;
   }
 }
 
@@ -81,6 +84,8 @@ async function processCollection({ name, query, processRows, search } = {}) {
  * @param {string[]} [options.collections] names of the search collections to
  *   rebuild (`entrances`, `documents`…); all of them when omitted. An unknown
  *   name throws before anything is rebuilt.
+ * @throws once every collection was tried, when one of them failed (its alias
+ *   still points to the previous collection)
  */
 async function makeDbSync({ collections: only } = {}) {
   const collections = [
@@ -111,20 +116,30 @@ async function makeDbSync({ collections: only } = {}) {
   );
   const syncStartTime = Date.now();
 
+  const failed = [];
   for (const collection of selected) {
-    await processCollection(collection); // eslint-disable-line no-await-in-loop
+    // eslint-disable-next-line no-await-in-loop
+    if (!(await processCollection(collection))) {
+      failed.push(collection.search.schema.name);
+    }
   }
 
   const totalElapsed = Date.now() - syncStartTime;
   sails.log.info(`[dbSync] Done search DB sync in ${totalElapsed}ms`);
+  if (failed.length > 0) {
+    throw new Error(`Search DB sync failed for ${failed.join(', ')}`);
+  }
 }
 
 async function ensureSearchDbIsPopulated() {
   if (await typesense.isPopulated()) return;
   sails.log.info(`[dbSync] Search DB is empty`);
 
-  // Initial setup of the search DB
-  makeDbSync();
+  // Initial setup of the search DB, in the background: the API starts without
+  // waiting, and a failed collection is logged rather than left unhandled
+  makeDbSync().catch((err) => {
+    sails.log.error('[dbSync] Initial search DB sync failed', err);
+  });
 }
 
 module.exports = {

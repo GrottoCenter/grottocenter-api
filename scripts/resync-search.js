@@ -16,26 +16,29 @@
  *   node scripts/resync-search.js --reconcile   # Reconcile only
  *   node scripts/resync-search.js --export      # Also write the file export
  *   node scripts/resync-search.js --only entrances,caves
- *     # Rebuild + reconcile these collections only (combines with --reconcile)
+ *     # Rebuild + reconcile these collections only (combines with --reconcile;
+ *     # repeatable: --only entrances --only caves)
+ *
+ * Any other argument stops the script before it starts. A collection whose
+ * rebuild fails makes it exit 1, after the reconciliation and the export.
  */
 
 const sailsApp = require('sails');
 const { makeDbSync } = require('../api/dbSync/dbSync');
 const { makeDbExport } = require('../api/dbSync/dbExport');
 const { reconcile, COLLECTIONS } = require('../api/dbSync/reconcile');
-const { parseOnlyArg } = require('../api/dbSync/resyncArgs');
+const { parseResyncArgs } = require('../api/dbSync/resyncArgs');
 
-const withExport = process.argv.includes('--export');
-const reconcileOnly = process.argv.includes('--reconcile');
-
-// Checked before Sails lifts: a typo must not start a full resync
-let collections;
+// Checked before Sails lifts: a typo, in an option or a collection name, must
+// not start a full rebuild
+let args;
 try {
-  collections = parseOnlyArg(process.argv.slice(2), COLLECTIONS) ?? undefined;
+  args = parseResyncArgs(process.argv.slice(2), COLLECTIONS);
 } catch (e) {
   console.error(`[resync] ${e.message}`);
   process.exit(1);
 }
+const { reconcileOnly, withExport, collections } = args;
 
 const loadConfig = { hooks: { views: false, sockets: false, http: false } };
 
@@ -79,9 +82,21 @@ sailsApp.load(loadConfig, async (err) => {
         collections?.join(', ') ?? 'all'
       })`
     );
-    if (!reconcileOnly) await makeDbSync({ collections });
+    // A failed rebuild still reconciles the live collections (the other
+    // rebuilt ones need it for the writes made meanwhile), then fails the run
+    let rebuildError;
+    if (!reconcileOnly) {
+      await makeDbSync({ collections }).catch((e) => {
+        // Logged now: a failing reconciliation would hide it
+        sails.log.error('[resync] Rebuild failed, reconciling anyway:', e);
+        rebuildError = e;
+      });
+    }
     await reconcile({ collections });
+    // The export reads the database, not the index: a failed rebuild does not
+    // make it wrong
     if (withExport) await makeDbExport();
+    if (rebuildError) throw rebuildError;
   } catch (e) {
     sails.log.error('[resync] Failed:', e);
     exitCode = 1;

@@ -184,7 +184,7 @@ The script lifts Sails, runs the sync, and exits. Environment variables (databas
 
 - **Reconcile** re-indexes every row in the live collections and removes the documents whose row is gone. Use it when the index looks out of date.
 - **Rebuild** creates timestamped collections in Typesense and switches the aliases atomically, so there is no search downtime. It is only needed when a collection schema changes. Writes made during a rebuild go to the previous collections, so the script reconciles afterwards.
-- **`--only`** limits the rebuild and the reconciliation to the listed collections: `organizations`, `persons`, `massifs`, `caves`, `entrances`, `documents`, `devices`. When a schema change touches one collection, rebuild only that one: a full rebuild writes every collection again and saturates the search server's disk for minutes (`/health` answers 503 meanwhile). An unknown name stops the script before anything runs.
+- **`--only`** limits the rebuild and the reconciliation to the listed collections: `organizations`, `persons`, `massifs`, `caves`, `entrances`, `documents`, `devices`. When a schema change touches one collection, rebuild only that one: a full rebuild writes every collection again and saturates the search server's disk for minutes (`/health` answers 503 meanwhile). Repeat it or separate the names with commas, without spaces. An unknown option or collection name stops the script before anything runs, and a collection whose rebuild fails makes it exit 1.
 
 ### Tests
 
