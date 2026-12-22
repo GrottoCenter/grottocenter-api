@@ -23,6 +23,7 @@ const {
   accessorCount,
   declaredBytes,
 } = require('./glbValidation');
+const { HOST_FAILURE, workerExitCode } = require('./glbWorkerProtocol');
 const { runGlbWorker } = require('./runGlbWorker');
 
 const WIDTH = 2048;
@@ -48,7 +49,9 @@ const BYTES_PER_INDEX = 4;
 const MAX_TEXTURE_BYTES = 32 * MiB;
 // Embedded textures are downsized before sampling to bound memory use
 const MAX_TEXTURE_SIZE = 2048;
-// Larger embedded images are not decoded (base color factor only)
+// Non-progressive JPEGs shrink during load. Other formats can need a full
+// decode before resizing and use the lower input limit.
+const MAX_JPEG_INPUT_PIXELS = 8192 * 8192;
 const MAX_TEXTURE_INPUT_PIXELS = 4096 * 4096;
 // Fraction of the frame left empty around the model
 const MARGIN = 0.05;
@@ -63,9 +66,11 @@ const MODE_TRIANGLE_FAN = 6;
 const TRIANGLE_MODES = [MODE_TRIANGLES, MODE_TRIANGLE_STRIP, MODE_TRIANGLE_FAN];
 
 // Bytes the renderer allocates for one mesh instance of a primitive
-const primitiveGeometryBytes = (vertices, triangles) =>
+const primitiveGeometryBytes = (vertices, triangles, { color, uv }) =>
   vertices *
-    (GEOMETRY_BYTES_PER_VERTEX + COLOR_BYTES_PER_VERTEX + UV_BYTES_PER_VERTEX) +
+    (GEOMETRY_BYTES_PER_VERTEX +
+      (color ? COLOR_BYTES_PER_VERTEX : 0) +
+      (uv ? UV_BYTES_PER_VERTEX : 0)) +
   triangles * 3 * BYTES_PER_INDEX;
 
 // glTF requires every attribute of a primitive to have the same count; the
@@ -143,7 +148,10 @@ const checkDeclaredSizes = (json, sourceBytes) => {
           ? Math.floor(indices / 3)
           : Math.max(0, indices - 2);
       triangles += primitiveTriangles;
-      geometryBytes += primitiveGeometryBytes(vertices, primitiveTriangles);
+      geometryBytes += primitiveGeometryBytes(vertices, primitiveTriangles, {
+        color: attributes.COLOR_0 !== undefined,
+        uv: Object.keys(attributes).some((name) => /^TEXCOORD_\d+$/.test(name)),
+      });
     }
   });
   if (triangles > MAX_TRIANGLES) {
@@ -271,7 +279,7 @@ const readComponents = (accessor, size) => {
   return out;
 };
 
-const decodeTexture = async (texture, cache, maxSize) => {
+const decodeTexture = async (texture, cache, maxSize, onTextureSkipped) => {
   if (!texture) return null;
   if (cache.has(texture)) return cache.get(texture);
   let decoded = null;
@@ -282,23 +290,32 @@ const decodeTexture = async (texture, cache, maxSize) => {
       image.byteOffset,
       image.byteLength
     );
-    const { data, info } = await sharp(source, {
-      limitInputPixels: MAX_TEXTURE_INPUT_PIXELS,
-    })
-      .resize({
-        width: maxSize,
-        height: maxSize,
-        fit: 'inside',
-        withoutEnlargement: true,
-      })
-      .ensureAlpha()
-      .raw()
-      .toBuffer({ resolveWithObject: true });
-    decoded = { data, width: info.width, height: info.height };
-  } catch (err) {
+    const decoder = sharp(source, { limitInputPixels: MAX_JPEG_INPUT_PIXELS });
+    const { format, isProgressive, width, height } = await decoder.metadata();
+    const inputLimit =
+      format === 'jpeg' && isProgressive === false
+        ? MAX_JPEG_INPUT_PIXELS
+        : MAX_TEXTURE_INPUT_PIXELS;
+    if (width * height <= inputLimit) {
+      const { data, info } = await decoder
+        .resize({
+          width: maxSize,
+          height: maxSize,
+          fit: 'inside',
+          withoutEnlargement: true,
+          fastShrinkOnLoad: true,
+        })
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      decoded = { data, width: info.width, height: info.height };
+    }
+  } catch (error) {
+    if (workerExitCode(error) === HOST_FAILURE) throw error;
     // Formats sharp cannot decode (e.g. KTX2): fall back to the color factor
     decoded = null;
   }
+  if (!decoded) onTextureSkipped?.();
   cache.set(texture, decoded);
   return decoded;
 };
@@ -307,7 +324,7 @@ const decodeTexture = async (texture, cache, maxSize) => {
  * Collect every triangle primitive of the default scene, in world space.
  * @returns {Promise<Array<object>>}
  */
-const collectPrimitives = async (document, retainedBytes) => {
+const collectPrimitives = async (document, retainedBytes, onTextureSkipped) => {
   const root = document.getRoot();
   const scene = root.getDefaultScene() || root.listScenes()[0];
   if (!scene) return [];
@@ -362,9 +379,29 @@ const collectPrimitives = async (document, retainedBytes) => {
               `Model has more than ${MAX_TRIANGLES} triangles`
             );
           }
+          const material = primitive.getMaterial();
+          const factor = material
+            ? material.getBaseColorFactor()
+            : [1, 1, 1, 1];
+          const textureInfo = material && material.getBaseColorTextureInfo();
+          const texCoord = primitive.getAttribute(
+            `TEXCOORD_${textureInfo ? textureInfo.getTexCoord() : 0}`
+          );
+          // eslint-disable-next-line no-await-in-loop
+          const texture = await decodeTexture(
+            texCoord && material?.getBaseColorTexture(),
+            textureCache,
+            textureSize,
+            onTextureSkipped
+          );
+          const color = primitive.getAttribute('COLOR_0');
           geometryBytes += primitiveGeometryBytes(
             position.getCount(),
-            tris.length / 3
+            tris.length / 3,
+            {
+              color: Boolean(color),
+              uv: Boolean(texture),
+            }
           );
           if (geometryBytes > MAX_GEOMETRY_BYTES) {
             throw new GlbRenderError(
@@ -372,26 +409,10 @@ const collectPrimitives = async (document, retainedBytes) => {
             );
           }
           checkPosterBudget(retainedBytes, geometryBytes);
+
           const positions = worldPositions(position, world);
-
-          const material = primitive.getMaterial();
-          const factor = material
-            ? material.getBaseColorFactor()
-            : [1, 1, 1, 1];
-          const textureInfo = material && material.getBaseColorTextureInfo();
-          // eslint-disable-next-line no-await-in-loop
-          const texture = await decodeTexture(
-            material && material.getBaseColorTexture(),
-            textureCache,
-            textureSize
-          );
-          const texCoord = primitive.getAttribute(
-            `TEXCOORD_${textureInfo ? textureInfo.getTexCoord() : 0}`
-          );
-          const color = primitive.getAttribute('COLOR_0');
-
           const colors = color ? readComponents(color, 4) : null;
-          const uvs = texture && texCoord ? readComponents(texCoord, 2) : null;
+          const uvs = texture ? readComponents(texCoord, 2) : null;
 
           primitives.push({
             positions,
@@ -660,12 +681,14 @@ const rasterize = (primitives, camera) => {
 /**
  * Render a GLB model to a PNG preview.
  * @param {Buffer|Uint8Array} glbBuffer - The GLB file content
+ * @param {object} [opts]
+ * @param {Function} [opts.onTextureSkipped] - Called for a texture that cannot be sampled
  * @returns {Promise<Buffer>} A WIDTH × HEIGHT PNG with a transparent background
  * @throws {GlbRenderError} When the model has nothing to render or exceeds
  *   the triangle or memory budgets
  * @throws {Error} When the file is not a readable GLB
  */
-const renderGlb = async (glbBuffer) => {
+const renderGlb = async (glbBuffer, { onTextureSkipped } = {}) => {
   const bytes = new Uint8Array(
     glbBuffer.buffer,
     glbBuffer.byteOffset,
@@ -678,7 +701,11 @@ const renderGlb = async (glbBuffer) => {
   const document = await io.readBinary(bytes);
   const retainedBytes =
     inputBytes + Math.max(decodedBytes, checkDecodedSizes(document));
-  const primitives = await collectPrimitives(document, retainedBytes);
+  const primitives = await collectPrimitives(
+    document,
+    retainedBytes,
+    onTextureSkipped
+  );
   if (primitives.length === 0) {
     throw new GlbRenderError('Model has no triangle to render');
   }
@@ -694,6 +721,7 @@ const renderGlb = async (glbBuffer) => {
  * @param {Buffer|Uint8Array} glbBuffer - The GLB file content
  * @param {object} [opts]
  * @param {number} [opts.timeoutMs] - The worker is terminated past this delay
+ * @param {Function} [opts.onTextureSkipped] - Called when the poster used fallback colors
  * @returns {Promise<Buffer>} See renderGlb
  * @throws {GlbRenderError} When the model cannot be rendered or the rendering times out
  * @throws {GlbWorkerError} When the child process cannot complete due to a system failure

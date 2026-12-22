@@ -76,6 +76,7 @@ const getIO = async () => {
  *   RGBA, linear)
  * @param {string} [opts.alphaMode] - Material alpha mode (OPAQUE, MASK, BLEND)
  * @param {Buffer} [opts.texturePng] - Embedded base color texture
+ * @param {Buffer} [opts.textureJpeg] - Embedded JPEG base color texture
  * @param {object} [opts.node] - translation / rotation / scale of the node
  * @param {boolean} [opts.draco] - Compress the mesh with Draco
  * @param {boolean} [opts.meshopt] - Compress the buffers with meshopt
@@ -87,6 +88,7 @@ const cubeGlb = async ({
   vertexColor = null,
   alphaMode = 'OPAQUE',
   texturePng = null,
+  textureJpeg = null,
   node = {},
   draco = false,
   meshopt = false,
@@ -140,7 +142,8 @@ const cubeGlb = async ({
     .createMaterial()
     .setBaseColorFactor(baseColor)
     .setAlphaMode(alphaMode);
-  if (texturePng) {
+  const image = textureJpeg || texturePng;
+  if (image) {
     primitive.setAttribute(
       'TEXCOORD_0',
       doc
@@ -150,7 +153,10 @@ const cubeGlb = async ({
         .setBuffer(buffer)
     );
     material.setBaseColorTexture(
-      doc.createTexture().setImage(texturePng).setMimeType('image/png')
+      doc
+        .createTexture()
+        .setImage(image)
+        .setMimeType(textureJpeg ? 'image/jpeg' : 'image/png')
     );
   }
   primitive.setMaterial(material);

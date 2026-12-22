@@ -21,7 +21,12 @@ const ready = (file) =>
 async function generateThumbnails(file, glb) {
   let png;
   try {
-    png = await glbRenderer.renderGlbInWorker(glb);
+    png = await glbRenderer.renderGlbInWorker(glb, {
+      onTextureSkipped: () =>
+        sails.log.warn(
+          `GLB ${file.id} poster used base colors for textures outside image limits or that could not be decoded`
+        ),
+    });
   } catch (error) {
     if (!(error instanceof GlbRenderError)) throw error;
     sails.log.error(`GLB ${file.id} cannot render poster:`, error.message);

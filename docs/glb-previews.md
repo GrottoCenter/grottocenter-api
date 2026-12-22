@@ -68,8 +68,11 @@ The poster renderer accepts an estimated 224 MiB of model data, including the
 source, embedded image copies, decoded accessors and rasterizer geometry. The
 budget is checked before decoding and against the decoded geometry. It leaves
 room for frame buffers, native decoding and the runtime under the 512 MiB RSS
-watchdog. The poster shares a 32 MiB decoded texture budget across materials
-and uses the base color factor for textures above 16,777,216 input pixels.
+watchdog. The poster shares a 32 MiB decoded texture budget across materials.
+Non-progressive JPEGs use shrink-on-load and can have up to 8192 × 8192 input
+pixels. Other formats, including progressive JPEGs, are limited to 4096 × 4096
+input pixels. When the renderer skips a texture, it uses the material's base
+color factor and logs a warning for the poster.
 
 The queue runs the poster and interactive preview sequentially in separate
 short-lived Node processes and persists each independently. The supervisor

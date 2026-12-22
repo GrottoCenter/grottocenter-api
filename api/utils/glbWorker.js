@@ -1,5 +1,10 @@
 const fs = require('node:fs/promises');
 const sharp = require('sharp');
+const {
+  HOST_FAILURE,
+  TEXTURE_SKIPPED,
+  workerExitCode,
+} = require('./glbWorkerProtocol');
 
 sharp.concurrency(1);
 sharp.cache(false);
@@ -10,28 +15,23 @@ const processGlb =
     ? require('./glbPreview').generatePreview
     : require('./glbRenderer').renderGlb;
 
-// Some dependencies load native code or WASM on first use.
-const HOST_ERRORS = new Set([
-  'EMFILE',
-  'ENFILE',
-  'ENOMEM',
-  'ERR_ACCESS_DENIED',
-  'MODULE_NOT_FOUND',
-  'ERR_MODULE_NOT_FOUND',
-]);
-
 async function main() {
   const input = await fs.readFile('source.glb');
-  const result = await processGlb(input).catch((error) => {
-    if (HOST_ERRORS.has(error.code)) throw error;
+  let textureSkipped = false;
+  const result = await processGlb(input, {
+    onTextureSkipped: () => {
+      textureSkipped = true;
+    },
+  }).catch((error) => {
     process.stderr.write(error.message);
-    process.exitCode = 2;
+    process.exitCode = workerExitCode(error);
     return null;
   });
   if (result) await fs.writeFile('result', result);
+  if (textureSkipped) process.stderr.write(`${TEXTURE_SKIPPED}\n`);
 }
 
 main().catch((error) => {
   process.stderr.write(error.message);
-  process.exitCode = 1;
+  process.exitCode = HOST_FAILURE;
 });

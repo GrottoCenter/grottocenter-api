@@ -1,6 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { GlbRenderError, MAX_GLB_BYTES } = require('./glbValidation');
+const { INVALID_MODEL, TEXTURE_SKIPPED } = require('./glbWorkerProtocol');
 const {
   runRendererProcess,
   withTemporaryDirectory,
@@ -21,7 +22,7 @@ const runGlbProcess = (args, cwd, signal) =>
 
 const checkProcessResult = ({ code, killedBy, detail, exceeded }) => {
   if (exceeded) throw new GlbRenderError('GLB worker exceeded memory limit');
-  if (code === 2) throw new GlbRenderError(detail);
+  if (code === INVALID_MODEL) throw new GlbRenderError(detail);
   if (code !== 0)
     throw new Error(`GLB worker exited with ${killedBy || code}: ${detail}`);
 };
@@ -34,7 +35,7 @@ const checkGlbWorker = async () => {
 const runGlbWorker = async (
   operation,
   glbBuffer,
-  { timeoutMs = WORKER_TIMEOUT_MS } = {}
+  { timeoutMs = WORKER_TIMEOUT_MS, onTextureSkipped } = {}
 ) => {
   if (glbBuffer.byteLength > MAX_GLB_BYTES)
     throw new GlbRenderError('GLB source too large');
@@ -60,6 +61,7 @@ const runGlbWorker = async (
         signal
       );
       checkProcessResult(outcome);
+      if (outcome.detail.includes(TEXTURE_SKIPPED)) onTextureSkipped?.();
 
       const result = await fs.stat(output).catch((error) => {
         if (error.code === 'ENOENT' && operation === 'Preview') return null;

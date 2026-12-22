@@ -1,4 +1,9 @@
+const childProcess = require('node:child_process');
+const { EventEmitter } = require('node:events');
+const path = require('node:path');
 const should = require('should');
+const sharp = require('sharp');
+const sinon = require('sinon');
 const {
   WIDTH,
   HEIGHT,
@@ -7,6 +12,12 @@ const {
   renderGlb,
   renderGlbInWorker,
 } = require('../../../api/utils/glbRenderer');
+const { GlbWorkerError } = require('../../../api/utils/runGlbWorker');
+const {
+  HOST_FAILURE,
+  INVALID_MODEL,
+  workerExitCode,
+} = require('../../../api/utils/glbWorkerProtocol');
 const {
   cubeGlb,
   declaredOnlyGlb,
@@ -169,13 +180,34 @@ describe('glbRenderer', () => {
     });
 
     it('rejects combined accessor and geometry estimates above the poster budget before decoding', async () => {
-      const glb = oversizedGlb({ count: 3000000 });
+      const glb = oversizedGlb({ count: 3900000 });
       const before = process.memoryUsage().arrayBuffers;
       await should(renderGlb(glb)).be.rejectedWith(GlbRenderError, {
         message: /more than the 224 MiB poster budget/,
       });
       should(process.memoryUsage().arrayBuffers - before).be.below(
         50 * 1024 * 1024
+      );
+    });
+
+    it('does not charge for missing color or UV arrays in the poster budget', async () => {
+      const count = 3600000;
+      const manifest = {
+        buffers: [{ byteLength: 4, uri: 'external.bin' }],
+        scenes: [{ nodes: [0] }],
+        nodes: [{ mesh: 0 }],
+        meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+        accessors: [{ componentType: 5126, type: 'VEC3', count }],
+      };
+      // The external buffer prevents allocation after the poster budget check.
+      await should(renderGlb(declaredOnlyGlb(manifest))).be.rejectedWith(
+        /Cannot resolve external buffers/
+      );
+      manifest.meshes[0].primitives[0].attributes.COLOR_0 = 1;
+      manifest.accessors.push({ componentType: 5121, type: 'VEC3', count });
+      await should(renderGlb(declaredOnlyGlb(manifest))).be.rejectedWith(
+        GlbRenderError,
+        { message: /more than the 224 MiB poster budget/ }
       );
     });
 
@@ -265,6 +297,8 @@ describe('glbRenderer', () => {
   });
 
   describe('renderGlbInWorker()', () => {
+    afterEach(() => sinon.restore());
+
     it('renders the model in a worker process', async () => {
       const pixels = await readPixels(
         await renderGlbInWorker(await cubeGlb({ baseColor: [1, 0, 0, 1] }))
@@ -286,10 +320,98 @@ describe('glbRenderer', () => {
       ).be.rejectedWith(GlbRenderError, { message: /Invalid GLB manifest/ });
     });
 
+    it('samples an 8192 x 8192 non-progressive JPEG atlas', async () => {
+      const textureJpeg = await sharp({
+        create: { width: 8192, height: 8192, channels: 3, background: 'blue' },
+      })
+        .jpeg()
+        .toBuffer();
+      const onTextureSkipped = sinon.spy();
+      const pixels = await readPixels(
+        await renderGlbInWorker(await cubeGlb({ textureJpeg }), {
+          onTextureSkipped,
+        })
+      );
+      should(center(pixels).r).be.below(10);
+      should(center(pixels).b).be.above(100);
+      should(onTextureSkipped.called).be.false();
+    }).timeout(15000);
+
+    [
+      [
+        'progressive JPEG',
+        (image) => image.jpeg({ progressive: true }),
+        'textureJpeg',
+      ],
+      ['PNG', (image) => image.png(), 'texturePng'],
+    ].forEach(([format, encode, property]) => {
+      it(`reports when a large ${format} falls back to the base color`, async () => {
+        const image = sharp({
+          create: {
+            width: 4608,
+            height: 4096,
+            channels: 3,
+            background: 'blue',
+          },
+        });
+        const source = await cubeGlb({
+          [property]: await encode(image).toBuffer(),
+        });
+        const onTextureSkipped = sinon.spy();
+        const pixels = await readPixels(
+          await renderGlbInWorker(source, { onTextureSkipped })
+        );
+        should(center(pixels).r).be.above(100);
+        should(center(pixels).b).equal(center(pixels).r);
+        should(onTextureSkipped.calledOnce).be.true();
+      }).timeout(15000);
+    });
+
+    [
+      [1, null],
+      [null, 'SIGKILL'],
+    ].forEach(([code, signal]) => {
+      it(`relays a child failure with ${signal || `exit code ${code}`} as a host error`, async () => {
+        sinon.stub(childProcess, 'spawn').callsFake(() => {
+          const child = new EventEmitter();
+          process.nextTick(() => child.emit('close', code, signal));
+          return child;
+        });
+        await should(renderGlbInWorker(await cubeGlb())).be.rejectedWith(
+          GlbWorkerError,
+          { message: new RegExp(`exited with ${signal || code}`) }
+        );
+      });
+    });
+
+    it('relays a real child dependency load failure as a host error', async () => {
+      const dependencies = path.resolve(__dirname, '../../../node_modules');
+      const { spawn } = childProcess;
+      sinon.stub(childProcess, 'spawn').callsFake((command, args, options) =>
+        spawn(
+          command,
+          args.filter((arg) => arg !== `--allow-fs-read=${dependencies}`),
+          options
+        )
+      );
+      await should(renderGlbInWorker(await cubeGlb())).be.rejectedWith(
+        GlbWorkerError,
+        { message: /ERR_ACCESS_DENIED|Cannot find module 'sharp'/ }
+      );
+    });
+
     it('stops the worker past the timeout', async () => {
       await should(
         renderGlbInWorker(await cubeGlb(), { timeoutMs: 1 })
       ).be.rejectedWith(GlbRenderError, { message: /timed out/ });
     });
+  });
+
+  it('classifies errors while lazily loading dependencies as host failures', () => {
+    should(workerExitCode({ code: 'ERR_ACCESS_DENIED' })).equal(HOST_FAILURE);
+    should(workerExitCode({ code: 'ENOMEM' })).equal(HOST_FAILURE);
+    should(workerExitCode(new Error('Invalid GLB manifest'))).equal(
+      INVALID_MODEL
+    );
   });
 });
