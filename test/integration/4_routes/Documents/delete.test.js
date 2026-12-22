@@ -173,7 +173,7 @@ describe('Document delete', () => {
       });
     });
 
-    it('permanently merges after a refused update and removes its file and thumbnails', async () => {
+    it('permanently merges after a refused update and removes legacy leftover attachments', async () => {
       const base = { author: 1, type: 1, license: 1, isValidated: true };
       const source = await TDocument.create({ ...base }).fetch();
       const target = await TDocument.create({ ...base }).fetch();
@@ -206,7 +206,23 @@ describe('Document delete', () => {
           .expect(200);
         should(response.body[0].status).equal('rejected');
         should((await TDocument.findOne(source.id)).modifiedDocJson).be.null();
-        should((await TFile.findOne(file.id)).isValidated).be.false();
+        should(await TFile.findOne(file.id)).be.undefined();
+        should(
+          remove.calledOnceWithMatch({
+            id: file.id,
+            thumbnailSmall: file.thumbnailSmall,
+          })
+        ).be.true();
+
+        const leftover = await TFile.create({
+          document: source.id,
+          fileFormat: 1,
+          fileName: 'leftover.pdf',
+          path: 'leftover.pdf',
+          dateInscription: new Date(),
+          isValidated: false,
+          thumbnailSmall: 'thumbnails/small/leftover.webp',
+        }).fetch();
 
         await supertest(sails.hooks.http.app)
           .delete(
@@ -215,11 +231,12 @@ describe('Document delete', () => {
           .set('Authorization', adminToken)
           .expect(200);
         should(await TDocument.findOne(source.id)).be.undefined();
-        should(await TFile.findOne(file.id)).be.undefined();
+        should(await TFile.findOne(leftover.id)).be.undefined();
+        should(remove.callCount).equal(2);
         should(
-          remove.calledOnceWithMatch({
-            id: file.id,
-            thumbnailSmall: file.thumbnailSmall,
+          remove.secondCall.calledWithMatch({
+            id: leftover.id,
+            thumbnailSmall: leftover.thumbnailSmall,
           })
         ).be.true();
       } finally {
@@ -453,21 +470,21 @@ describe('Document delete', () => {
 
   describe('Permanent delete of a plan with points positioned on it', () => {
     // The test database is built by Waterline, without foreign keys: install
-    // the one of sql/9_35_2026_11_03_point_svg_position.sql that a hard delete
+    // the one of sql/9_58_2026_12_22_point_file_positions.sql that a hard delete
     // of a referenced plan would violate.
     before(async () => {
       await sails.sendNativeQuery(`
-        ALTER TABLE j_point_document_position
-          DROP CONSTRAINT IF EXISTS j_point_document_position_document_fk;
-        ALTER TABLE j_point_document_position
-          ADD CONSTRAINT j_point_document_position_document_fk
-          FOREIGN KEY (id_document) REFERENCES t_document(id) NOT VALID;
+        ALTER TABLE j_point_file_position
+          DROP CONSTRAINT IF EXISTS j_point_file_position_file_fk;
+        ALTER TABLE j_point_file_position
+          ADD CONSTRAINT j_point_file_position_file_fk
+          FOREIGN KEY (id_file) REFERENCES t_file(id) NOT VALID;
       `);
     });
 
     after(async () => {
       await sails.sendNativeQuery(
-        'ALTER TABLE j_point_document_position DROP CONSTRAINT IF EXISTS j_point_document_position_document_fk'
+        'ALTER TABLE j_point_file_position DROP CONSTRAINT IF EXISTS j_point_file_position_file_fk'
       );
     });
 
@@ -495,37 +512,43 @@ describe('Document delete', () => {
         }).fetch(),
       ]);
       const pointIds = points.map((p) => p.id);
-      await JPointDocumentPosition.createEach([
+      const [a, b] = await TFile.createEach(
+        [plan, section].map((d) => ({
+          fileName: 'survey.svg',
+          path: 'survey.svg',
+          document: d.id,
+          fileFormat: 103,
+          isValidated: true,
+          dateInscription: new Date(),
+        }))
+      ).fetch();
+      await JPointFilePosition.createEach([
         ...pointIds.map((point, i) => ({
           point,
-          document: plan.id,
-          x: i,
-          y: i,
+          file: a.id,
+          u: i,
+          v: i,
           dateInscription: new Date(),
         })),
         {
           point: pointIds[0],
-          document: section.id,
-          x: 9,
-          y: 9,
+          file: b.id,
+          u: 0.9,
+          v: 0.9,
           dateInscription: new Date(),
         },
       ]);
-      return { plan, section, pointIds };
+      return { plan, section, pointIds, a, b };
     };
-
-    const expectOnlyPlanPositionsRemoved = async ({
-      plan,
-      section,
-      pointIds,
-    }) => {
+    const checkPositions = async ({ section, pointIds, a, b }, target) => {
       should(await TPoint.count({ id: pointIds })).equal(2);
-      should(await JPointDocumentPosition.count({ document: plan.id })).equal(
-        0
+      should(await JPointFilePosition.count({ file: a.id })).equal(
+        target ? 2 : 0
       );
-      const kept = await JPointDocumentPosition.find({ point: pointIds });
-      should(kept.map((p) => p.document)).deepEqual([section.id]);
-      await JPointDocumentPosition.destroy({ point: pointIds });
+      if (target) should((await TFile.findOne(a.id)).document).equal(target.id);
+      should(await JPointFilePosition.count({ file: b.id })).equal(1);
+      await JPointFilePosition.destroy({ point: pointIds });
+      await TFile.destroy({ id: [a.id, b.id] });
       await TPoint.destroy({ id: pointIds });
       await TDocument.destroy({ id: section.id });
     };
@@ -540,10 +563,10 @@ describe('Document delete', () => {
         .expect(200);
 
       should(await TDocument.findOne(seeded.plan.id)).be.undefined();
-      await expectOnlyPlanPositionsRemoved(seeded);
+      await checkPositions(seeded);
     });
 
-    it('removes the positions when merging the plan into another document', async () => {
+    it('keeps positions on transferred files when merging the plan into another document', async () => {
       const seeded = await createPositionedPoints();
       const target = await TDocument.create({
         author: 1,
@@ -561,11 +584,73 @@ describe('Document delete', () => {
         .expect(200);
 
       should(await TDocument.findOne(seeded.plan.id)).be.undefined();
-      should(await JPointDocumentPosition.count({ document: target.id })).equal(
-        0
-      );
-      await expectOnlyPlanPositionsRemoved(seeded);
+      await checkPositions(seeded, target);
       await TDocument.destroy({ id: target.id });
+    });
+
+    it('refuses to merge annotated files into a map without changing either document', async () => {
+      const { plan, section, pointIds, a, b } = await createPositionedPoints();
+      await TDocument.updateOne(plan.id).set({ isDeleted: false });
+      await TDocument.updateOne(section.id).set({ type: 19 });
+      try {
+        const { body } = await supertest(sails.hooks.http.app)
+          .delete(
+            `/api/v1/documents/${plan.id}?isPermanent=true&entityId=${section.id}`
+          )
+          .set('Authorization', adminToken)
+          .set('Accept', 'application/json')
+          .expect(409);
+
+        should(body.message).match(/positionStrategy=remove/);
+        should(await TDocument.findOne(plan.id)).match({
+          isDeleted: false,
+          redirectTo: null,
+        });
+        should(await TDocument.findOne(section.id)).match({
+          type: 19,
+          isDeleted: false,
+        });
+        should((await TFile.findOne(a.id)).document).equal(plan.id);
+        should((await TFile.findOne(b.id)).document).equal(section.id);
+        should(await JPointFilePosition.count({ file: a.id })).equal(2);
+        should(await JPointFilePosition.count({ file: b.id })).equal(1);
+      } finally {
+        await JPointFilePosition.destroy({ point: pointIds });
+        await TFile.destroy({ id: [a.id, b.id] });
+        await TPoint.destroy({ id: pointIds });
+        await TDocument.destroy({ id: [plan.id, section.id] });
+      }
+    });
+
+    it('discards hidden positions from the soft-deleted source only when instructed', async () => {
+      const { plan, section, pointIds, a, b } = await createPositionedPoints();
+      const merge = (query) =>
+        supertest(sails.hooks.http.app)
+          .delete(`/api/v1/documents/${plan.id}`)
+          .query(query)
+          .set('Authorization', adminToken);
+      const remove = { isPermanent: true, positionStrategy: 'remove' };
+      try {
+        await merge(remove).expect(400);
+        await merge({ ...remove, entityId: 2147483647 }).expect(404);
+        await merge({ ...remove, entityId: section.id }).expect(400);
+
+        await TDocument.updateOne(section.id).set({ type: 19 });
+        await merge({ isPermanent: true, entityId: section.id }).expect(409);
+        should(await JPointFilePosition.count({ file: a.id })).equal(2);
+
+        await merge({ ...remove, entityId: section.id }).expect(200);
+        should(await TDocument.findOne(plan.id)).be.undefined();
+        should((await TFile.findOne(a.id)).document).equal(section.id);
+        should(await JPointFilePosition.count({ file: a.id })).equal(0);
+        should(await JPointFilePosition.count({ file: b.id })).equal(1);
+        should(await TPoint.count({ id: pointIds })).equal(2);
+      } finally {
+        await JPointFilePosition.destroy({ point: pointIds });
+        await TFile.destroy({ id: [a.id, b.id] });
+        await TPoint.destroy({ id: pointIds });
+        await TDocument.destroy({ id: [plan.id, section.id] });
+      }
     });
   });
 

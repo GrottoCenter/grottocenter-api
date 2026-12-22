@@ -30,15 +30,13 @@ and is called by `PATCH /entrances/{entranceId}/cave/{caveId}` and by
 
 ## Detached records
 
-A detached point has `caveId: null` (and `entrance: null`, `network: null` once
-the association contract of #1978 is in place). It:
-
-- is returned by `GET /points/{id}` and by `GET /points` without `caveId`, under
-  the usual rules (soft-deleted points stay hidden);
-- is no longer returned by `GET /points?caveId=…` for its former cave;
-- can be edited and reassociated with `PATCH /points/{id}` (`caveId`).
-  Detaching changes nothing but `id_cave`: no coordinates or placeholder are
-  made up, and a point that could be edited before can still be edited.
+A detached point has no stored cave. Public point responses return
+`association: null` for both detached points and points whose target cannot
+be displayed. Use `canAssociate` on authenticated point responses
+to distinguish free points. Search without association filters to find them.
+Use `PATCH /points/{id}` with `entranceId` or `networkId` to reassociate them.
+A drawing position outside the current scope is hidden and can reappear when
+its point becomes eligible again.
 
 A detached observation keeps its point when it had one. An observation recorded
 directly on the cave, without a point, is left with neither. The database
@@ -101,30 +99,54 @@ that went with them.
 
 ## Imports
 
-The JSON profile of `POST /observations/import` accepts three location modes.
+Send `POST /api/v1/observations/import` as authenticated `multipart/form-data`
+with `file` and `profile` (a JSON string). Merge one of the following fragments
+into the profile alongside `timezone`, `columnMappings`, `authorIds`, `licenseId`
+and the existing parsing options.
 
-| Intent | Location fields only |
-| --- | --- |
-| Record on a cave | `{"caveId":42}` |
-| Select an existing point | `{"pointId":123}` |
-| Create a point | `{"newPoint":{"label":"Siphon","underground":true,"caveId":42}}` |
+| Intent                                  | Location fields only                                                            |
+| --------------------------------------- | ------------------------------------------------------------------------------- |
+| Record directly on an entrance          | `{"entranceId":101}`                                                            |
+| Record directly on a network            | `{"networkId":42}`                                                              |
+| Reuse a point                           | `{"pointId":123}`                                                               |
+| Reuse a point and check the association | `{"pointId":123,"networkId":42}` or `{"pointId":123,"entranceId":101}`          |
+| Create an underground point             | `{"newPoint":{"label":"Siphon","underground":true,"networkId":42}}`             |
+| Create a surface point                  | `{"newPoint":{"label":"Gauge","underground":false,"latitude":0,"longitude":0}}` |
 
-An ID selects the active point even after a rename or when labels coincide.
-A non-null root `caveId` must match. Standalone and unclassified points remain
-usable. The import locks the effective cave before reading the point under a
-shared lock. A move or deletion during processing aborts the transaction.
-The observation takes a snapshot of the stored point. The dataset document
-links to the same selected or newly created point as the observation. Both
-also link to the cave, if any. A cave-only import leaves both point links empty.
+Use `entranceId` for the only active entrance of a cave and `networkId` for a
+network of two or more active entrances. Both are positive integers. The ID
+ranges overlap. Convert the `association` returned on a point using its `type`
+and `id`. Never send the object or both IDs. Omit unused fields, including
+when `association` is null.
 
-`newPoint` follows [the point creation rules](point-svg-positions.md#underground-and-geographic-location).
-Put its cave inside the object. Omit root IDs. The new point commits with
-the observation. Geocoding starts only after commit. Replaying a creation
-request creates another point. For repeat measurements replace `newPoint`
-with the returned `pointId`. The archived profile retains the original
-instructions and the result in `metadata`.
+A `pointId` selects an existing active point even after a rename. Supplying
+an optional association checks that it matches and never reassigns the point.
+Standalone and unclassified points remain usable. The observation takes a
+snapshot of the stored point. The dataset document and observation link to
+the same point and cave, when present. A change to the selected association
+during parsing aborts the transaction.
+
+With `newPoint`, omit all three root IDs. Either association is allowed inside
+`newPoint`. Underground points require one and may omit both coordinates.
+Surface points require both coordinates and may omit the association.
+An optional `description` contains Markdown. Geocoding starts after commit.
+Replace `newPoint` with the returned `pointId` for repeat measurements.
+Replaying a creation request creates another point. Without a point, the
+result has `pointId: null`. The archive keeps the original instructions
+and the resolved internal cave ID in `metadata.caveId` for traceability.
+
+Invalid combinations and obsolete fields produce HTTP 400 with
+`code: "IMPORT_VALIDATION_ERROR"`. Unknown, ineligible or mismatched targets
+produce HTTP 400 with `code: "IMPORT_REFERENCE_ERROR"`. Display the messages
+in `metadata.details[].message`.
 
 ### Migrating saved profiles
+
+The API rejects `caveId` and `newPoint.caveId` even when null. Remove those
+keys before reusing a saved profile. For an existing point, `pointId` alone
+suffices. Otherwise resolve the current public target or ask the user to
+select one. A cave with one entrance needs the entrance's own ID. Renaming
+`caveId` to `entranceId` can select an unrelated location.
 
 Coordinate the client and API rollout. Earlier servers ignore `pointId` and
 `newPoint`. A non-blank root `pointLabel` without either field fails validation,

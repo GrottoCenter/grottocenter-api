@@ -120,9 +120,9 @@ module.exports = {
       columnName: 'is_underground',
     },
 
-    // The SVG documents the point is drawn on, one position per document (#1961).
+    // One position per file and page (#2135).
     positions: {
-      collection: 'JPointDocumentPosition',
+      collection: 'JPointFilePosition',
       via: 'point',
     },
 

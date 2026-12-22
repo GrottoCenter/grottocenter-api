@@ -694,6 +694,13 @@ const c = {
       dateInscription: source.dateInscription,
       isValidated: source.isValidated,
       fileName: source.fileName,
+      pointCount: source.pointCount ?? 0,
+      ...(source.replacesFileId != null && {
+        replacesFileId: source.replacesFileId,
+      }),
+      ...(source.positionStrategy && {
+        positionStrategy: source.positionStrategy,
+      }),
       completePath: FileService.document.getUrl(source.path),
       modelPreviewUrl: source.modelPreviewPath
         ? FileService.document.getUrl(source.modelPreviewPath)
@@ -722,7 +729,14 @@ const c = {
   toFeaturedFile: (source) => {
     const { id, fileName, isPanorama, completePath, thumbnails } =
       c.toFile(source);
-    return { id, fileName, isPanorama, completePath, thumbnails };
+    return {
+      id,
+      fileName,
+      isPanorama,
+      completePath,
+      thumbnails,
+      pointCount: source.pointCount ?? 0,
+    };
   },
 
   // Lightweight entrance view for map popups (#1992): main name and featured
@@ -1090,8 +1104,8 @@ const c = {
   // A point with a bounded summary of its positions (the complete collection
   // is GET /points/:id/positions) and its attached documents, from
   // PointService.getPopulatedPoint()
-  toPoint: (source) => ({
-    ...c.toSimplePoint(source),
+  toPoint: (source, authenticated = false) => ({
+    ...c.toSimplePoint(source, authenticated),
     // The single description of the point, edited with the point.
     description: source.description ?? null,
     positions: toList('positions', source, c.toPointPosition, {
@@ -1113,10 +1127,13 @@ const c = {
   // The administrative area follows the entrance fields (country code,
   // region, county, city, iso3166), plus the country's display name when the
   // country was loaded (PointService.setCountries()).
-  toSimplePoint: (source) => ({
+  toSimplePoint: (source, authenticated = false) => ({
     id: source.id,
     label: source.label,
-    caveId: source.cave?.id ?? source.cave ?? null,
+    association: source.association ?? null,
+    ...(authenticated === true && {
+      canAssociate: !source.isDeleted && source.cave === null,
+    }),
     underground: source.underground ?? null,
     latitude:
       source.latitude === null || source.latitude === undefined
@@ -1144,9 +1161,6 @@ const c = {
     dateInscription: source.dateInscription ?? null,
   }),
 
-  // The position of a point on an SVG document, in the document's fixed
-  // reference frame (#1961), with a summary of the document when it was
-  // loaded by PointService.withDocumentSummaries()
   toPointPosition: (source) => ({
     pointId: source.point?.id ?? source.point,
     documentId: source.document?.id ?? source.document,
@@ -1154,8 +1168,10 @@ const c = {
       source.document instanceof Object
         ? c.toPositionDocument(source.document)
         : null,
-    x: source.x,
-    y: source.y,
+    fileId: source.file,
+    pageNumber: source.pageNumber,
+    u: source.u,
+    v: source.v,
     dateInscription: source.dateInscription ?? null,
     dateReviewed: source.dateReviewed ?? null,
   }),
@@ -1167,14 +1183,6 @@ const c = {
     title: c.toDocumentDescriptions(source.descriptions).title ?? null,
     files: toList('files', source, c.toFile),
     ...c.toDocumentValidationStatus(source),
-  }),
-
-  // A marker to draw on an SVG document, at x/y in its reference frame
-  toPointMarker: (source) => ({
-    pointId: source.id,
-    label: source.label,
-    x: source.x,
-    y: source.y,
   }),
 
   toDeletedEntity: (source) => ({

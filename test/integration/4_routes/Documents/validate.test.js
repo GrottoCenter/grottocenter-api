@@ -29,6 +29,42 @@ describe('Document validate', () => {
         .expect(400, done);
     });
 
+    [
+      { value: false, accepted: false },
+      { value: '0', accepted: false },
+      { value: true, accepted: true },
+      { value: 'invalid', accepted: false, status: 400 },
+    ].forEach(({ value, accepted, status = 200 }) => {
+      it(`handles isValidated=${JSON.stringify(value)} on single document review`, async () => {
+        const doc = await TDocument.create({
+          author: 1,
+          type: 13,
+          license: 1,
+          isValidated: false,
+        }).fetch();
+        try {
+          const { body } = await supertest(sails.hooks.http.app)
+            .put(`/api/v1/documents/${doc.id}/validate`)
+            .set('Authorization', moderatorToken)
+            .send({ isValidated: value, validationComment: 'Review decision' })
+            .expect(status);
+          const stored = await TDocument.findOne(doc.id);
+          should(stored.isValidated).equal(accepted);
+          if (status === 400) {
+            should(body).match({
+              code: 'E_BAD_REQUEST',
+              metadata: { field: 'isValidated' },
+            });
+            should(stored.dateValidation).be.null();
+          } else {
+            should.exist(stored.dateValidation);
+          }
+        } finally {
+          await TDocument.destroyOne(doc.id);
+        }
+      });
+    });
+
     it('should validate a document', async () => {
       const doc = await TDocument.create({
         author: 1,

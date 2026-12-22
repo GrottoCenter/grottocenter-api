@@ -3,6 +3,7 @@ const DocumentService = require('../../../services/DocumentService');
 const NotificationService = require('../../../services/NotificationService');
 const RightService = require('../../../services/RightService');
 const { toDocument } = require('../../../services/mapping/converters');
+const readBoolParam = require('../../../utils/readBoolParam');
 
 // Unused by front
 // TODO Remove ?
@@ -16,9 +17,8 @@ module.exports = async (req, res) => {
     return res.forbidden('You are not authorized to validate a document.');
   }
 
-  const isValidated = req.param('isValidated')
-    ? !(req.param('isValidated').toLowerCase() === 'false')
-    : true;
+  const { value: isValidated, error } = readBoolParam(req, 'isValidated', true);
+  if (error) return res.badRequest(error);
   const validationComment = req.param('validationComment', null);
   const id = req.param('id');
 
@@ -28,12 +28,26 @@ module.exports = async (req, res) => {
     );
   }
 
-  await TDocument.updateOne({ id }).set({
-    dateValidation: new Date(),
-    isValidated,
-    validationComment,
-    validator: req.token.id,
+  const updated = await sails.getDatastore().transaction(async (db) => {
+    await sails
+      .sendNativeQuery('SELECT id FROM t_document WHERE id=$1 FOR UPDATE', [id])
+      .usingConnection(db);
+    const doc = await TDocument.findOne(id).usingConnection(db);
+    if (!doc || doc.isDeleted) return { notFound: true };
+    if (doc.modifiedDocJson) return { conflict: true };
+    await TDocument.updateOne({ id })
+      .set({
+        dateValidation: new Date(),
+        isValidated,
+        validationComment,
+        validator: req.token.id,
+      })
+      .usingConnection(db);
+    return {};
   });
+  if (updated.notFound) return res.notFound('Document not found.');
+  if (updated.conflict)
+    return res.conflict('Use /documents/validate to review a modification.');
 
   const populatedDoc = await DocumentService.getPopulatedDocument(id);
 

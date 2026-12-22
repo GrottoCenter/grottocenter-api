@@ -137,8 +137,10 @@ describe('Entrance featured file (#1701)', () => {
         'fileName',
         'isPanorama',
         'completePath',
-        'thumbnails'
+        'thumbnails',
+        'pointCount'
       );
+      should(featuredFile.pointCount).equal(0);
       should(featuredFile.id).equal(files.jpg);
       should(featuredFile.fileName).equal(`featured-${documentIds[0]}-${JPG}`);
       should(featuredFile.completePath).be.a.String();

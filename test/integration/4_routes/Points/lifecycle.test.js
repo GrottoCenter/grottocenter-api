@@ -10,12 +10,14 @@ const json = (req) =>
 describe('Point lifecycle', () => {
   const tokens = {};
   let planDocumentId;
+  let fileId;
   const createdPointIds = [];
   const createdObservationIds = [];
 
   const createPoint = async (data = {}) => {
     const point = await TPoint.create({
       label: 'Lifecycle point',
+      cave: 1,
       author: 1,
       underground: true,
       ...data,
@@ -38,9 +40,21 @@ describe('Point lifecycle', () => {
     const plan = await TDocument.create({
       author: 1,
       type: 13,
+      cave: 1,
+      isValidated: true,
       license: 1,
     }).fetch();
     planDocumentId = plan.id;
+    fileId = (
+      await TFile.create({
+        document: plan.id,
+        fileFormat: 103,
+        fileName: 'plan.svg',
+        path: 'plan.svg',
+        isValidated: true,
+        dateInscription: new Date(),
+      }).fetch()
+    ).id;
   });
 
   after(async () => {
@@ -50,8 +64,9 @@ describe('Point lifecycle', () => {
     await TName.destroy({ point: createdPointIds });
     await TName.destroy({ point: createdPointIds });
     await TDocument.update({ point: createdPointIds }).set({ point: null });
-    await JPointDocumentPosition.destroy({ point: createdPointIds });
+    await JPointFilePosition.destroy({ point: createdPointIds });
     await TPoint.destroy({ id: createdPointIds });
+    await TFile.destroy({ id: fileId });
     await TDocument.destroy({ id: planDocumentId });
   });
 
@@ -151,11 +166,11 @@ describe('Point lifecycle', () => {
 
     it('brings the point back with its positions', async () => {
       const point = await createPoint({ isDeleted: true });
-      await JPointDocumentPosition.create({
+      await JPointFilePosition.create({
         point: point.id,
-        document: planDocumentId,
-        x: 1,
-        y: 2,
+        file: fileId,
+        u: 1,
+        v: 0,
       });
       const res = await request(
         'post',
@@ -299,11 +314,11 @@ describe('Point lifecycle', () => {
         license: 1,
         point: point.id,
       }).fetch();
-      await JPointDocumentPosition.create({
+      await JPointFilePosition.create({
         point: point.id,
-        document: planDocumentId,
-        x: 1,
-        y: 2,
+        file: fileId,
+        u: 1,
+        v: 0,
       });
       await TDescription.create({
         author: 1,
@@ -331,7 +346,7 @@ describe('Point lifecycle', () => {
       });
 
       should(await TPoint.findOne({ id: point.id })).be.undefined();
-      should(await JPointDocumentPosition.count({ point: point.id })).equal(0);
+      should(await JPointFilePosition.count({ point: point.id })).equal(0);
       should(await TDescription.count({ point: point.id })).equal(0);
       should(await TName.count({ point: point.id })).equal(0);
       const document = await TDocument.findOne({ id: attached.id });
@@ -349,11 +364,11 @@ describe('Point lifecycle', () => {
         isDeleted: true,
       }).fetch();
       createdObservationIds.push(observation.id);
-      await JPointDocumentPosition.create({
+      await JPointFilePosition.create({
         point: point.id,
-        document: planDocumentId,
-        x: 1,
-        y: 2,
+        file: fileId,
+        u: 1,
+        v: 0,
       });
 
       const res = await request(
@@ -368,7 +383,7 @@ describe('Point lifecycle', () => {
 
       const stored = await TPoint.findOne({ id: point.id });
       should(stored).have.property('isDeleted', false);
-      should(await JPointDocumentPosition.count({ point: point.id })).equal(1);
+      should(await JPointFilePosition.count({ point: point.id })).equal(1);
     });
   });
 });

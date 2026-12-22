@@ -11,20 +11,38 @@
 
 const isBlank = require('../../utils/isBlank');
 
-// Report the source of the cave ID both during validation and under lock.
-const missingCaveMessage = ({ pointId, newPoint, caveId }, id) => {
-  if (pointId != null && caveId == null) {
-    return `pointId: Cave ${id} of point ${pointId} not found or deleted`;
-  }
-  const field = newPoint ? 'newPoint.caveId' : 'caveId';
-  return `${field}: Cave with ID ${id} not found or deleted`;
+// Resolve only the public selection. Archived metadata is never an input.
+const resolveAssociation = async (profile, db = null) => {
+  const { entranceId, networkId } = profile.newPoint ?? profile;
+  if (entranceId == null && networkId == null) return {};
+  const field =
+    (profile.newPoint ? 'newPoint.' : '') +
+    (entranceId != null ? 'entranceId' : 'networkId');
+  const { caveId, error } =
+    await sails.services.pointassociationservice.resolve(
+      { entranceId, networkId },
+      db
+    );
+  return error
+    ? { error: `${field}: ${error} (ID ${entranceId ?? networkId})` }
+    : { field, caveId };
 };
+
+const missingCaveMessage = (profile, id, field) =>
+  field
+    ? `${field}: Cave with ID ${id} not found or deleted`
+    : `pointId: Cave ${id} of point ${profile.pointId} not found or deleted`;
 
 // Resolve the effective cave before parsing the file. The builder checks
 // the association again under locks, since a point can move during parsing.
 const resolveCave = async (profile, errors) => {
-  const { pointId, newPoint } = profile;
-  let caveId = newPoint ? newPoint.caveId : profile.caveId;
+  const { pointId } = profile;
+  const target = await resolveAssociation(profile);
+  if (target.error) {
+    errors.push(target.error);
+    return null;
+  }
+  let { caveId } = target;
   if (pointId != null) {
     const point = await TPoint.findOne({
       where: { id: pointId, isDeleted: false },
@@ -35,16 +53,14 @@ const resolveCave = async (profile, errors) => {
       return null;
     }
     if (caveId != null && caveId !== point.cave) {
-      errors.push(
-        `pointId: Point ${pointId} does not belong to cave ${caveId}`
-      );
+      errors.push(`pointId: Point ${pointId} does not match ${target.field}`);
       return null;
     }
     caveId = point.cave;
   }
   if (caveId == null) return null;
   const cave = await TCave.findOne({ id: caveId, isDeleted: false });
-  if (!cave) errors.push(missingCaveMessage(profile, caveId));
+  if (!cave) errors.push(missingCaveMessage(profile, caveId, target.field));
   return cave ?? null;
 };
 
@@ -204,4 +220,5 @@ const validate = async (profile) => {
 module.exports = {
   validate,
   missingCaveMessage,
+  resolveAssociation,
 };

@@ -237,8 +237,10 @@ describe('GET /api/v1/entrances/:entranceId/featured-image (#1992)', () => {
       'fileName',
       'isPanorama',
       'completePath',
-      'thumbnails'
+      'thumbnails',
+      'pointCount'
     );
+    should(body.featuredFile.pointCount).equal(0);
     should(body.featuredFile.id).equal(files.jpg);
     should(body.featuredFile.fileName).equal(
       `popup-${documentIds[0]}-${JPG}.img`
@@ -247,6 +249,37 @@ describe('GET /api/v1/entrances/:entranceId/featured-image (#1992)', () => {
     should(body.featuredFile.thumbnails.small).match(/small\/popup\.webp$/);
     should(body.featuredFile.thumbnails.medium).match(/medium\/popup\.webp$/);
     should(body.featuredFile.thumbnails.large).be.null();
+  });
+
+  it('counts only visible points on a featured survey file', async () => {
+    const drawing = await createDocument({ type: 13 });
+    const file = await createFile(drawing, JPG);
+    const point = await TPoint.create({
+      author: 1,
+      cave: 1,
+      label: 'Featured survey marker',
+      underground: true,
+    }).fetch();
+    try {
+      await JPointFilePosition.create({
+        point: point.id,
+        file,
+        u: 0.25,
+        v: 0.75,
+        dateInscription: new Date(),
+      });
+      await setEntrance({ featuredFile: file });
+      const count = async () =>
+        (await get().expect(200)).body.featuredFile.pointCount;
+      should(await count()).equal(1);
+      await TPoint.updateOne(point.id).set({ isDeleted: true });
+      should(await count()).equal(0);
+      await TPoint.updateOne(point.id).set({ isDeleted: false });
+      should(await count()).equal(1);
+    } finally {
+      await JPointFilePosition.destroy({ point: point.id });
+      await TPoint.destroyOne(point.id);
+    }
   });
 
   it('matches the featuredFile of the detail endpoint', async () => {

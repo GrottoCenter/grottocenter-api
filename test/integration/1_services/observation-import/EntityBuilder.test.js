@@ -34,7 +34,7 @@ function buildMinimalParams(overrides = {}) {
     parsedData: { rows: [], timestamps, measurements },
     profile: {
       timezone: 'Europe/Paris',
-      newPoint: { label: 'Test Point', caveId: 1, underground: true },
+      newPoint: { label: 'Test Point', networkId: 1, underground: true },
       authorIds: [7],
       licenseId: 1,
       dataQuality: 'raw',
@@ -93,6 +93,13 @@ function installDefaultStubs(overrides = {}) {
     transaction: async (fn) => fn('mock-db'),
   });
 
+  sinon
+    .stub(sails.services.pointassociationservice, 'resolve')
+    .resolves(
+      overrides.caveAvailable === false
+        ? { error: 'Unknown association.' }
+        : { caveId: overrides.targetCave ?? 1 }
+    );
   sinon
     .stub(CaveLifecycleService, 'lockCaveForScientificWrite')
     .resolves(overrides.caveAvailable !== false);
@@ -217,6 +224,9 @@ describe('EntityBuilder', () => {
         transaction: async (fn) => fn('mock-db'),
       });
       sinon
+        .stub(sails.services.pointassociationservice, 'resolve')
+        .resolves({ caveId: 1 });
+      sinon
         .stub(CaveLifecycleService, 'lockCaveForScientificWrite')
         .resolves(true);
       sinon.stub(TPoint, 'create').callsFake(() => ({
@@ -311,8 +321,8 @@ describe('EntityBuilder', () => {
   describe('Cave lifecycle (#1982)', () => {
     [
       [{ pointId: 42 }, 'pointId: Cave 1 of point 42 '],
-      [{ pointId: 42, caveId: 1 }, 'caveId:'],
-      [{ caveId: 1 }, 'caveId:'],
+      [{ pointId: 42, networkId: 1 }, 'networkId:'],
+      [{ networkId: 1 }, 'networkId:'],
     ].forEach(([location, prefix]) => {
       it(`reports the supplied field on lock failure for ${JSON.stringify(location)}`, async () => {
         const tracker = installDefaultStubs({ caveAvailable: false });
@@ -350,8 +360,26 @@ describe('EntityBuilder', () => {
         EntityBuilder.build(buildMinimalParams())
       ).be.rejected();
       should(err.importCode).equal('IMPORT_REFERENCE_ERROR');
-      should(err.message).startWith('newPoint.caveId:');
+      should(err.message).startWith('newPoint.networkId:');
       should(tracker.pointFindOneCalled).be.false();
+      should(tracker.observationCreateCalled).be.false();
+    });
+
+    it('refuses an entrance reassigned during parsing before creating the point', async () => {
+      const tracker = installDefaultStubs({ targetCave: 2 });
+      const params = buildMinimalParams({
+        newPoint: { label: 'Station', underground: true, entranceId: 3 },
+      });
+      const error = await should(EntityBuilder.build(params)).be.rejected();
+      should(error.importCode).equal('IMPORT_REFERENCE_ERROR');
+      should(error.message).startWith('newPoint.entranceId:');
+      should(
+        sails.services.pointassociationservice.resolve.calledOnceWith(
+          { entranceId: 3, networkId: undefined },
+          'mock-db'
+        )
+      ).be.true();
+      should(tracker.pointCreateCalled).be.false();
       should(tracker.observationCreateCalled).be.false();
     });
 
@@ -516,6 +544,7 @@ describe('EntityBuilder', () => {
 
       // Root-level metadata with entity IDs
       should(profileJson).have.property('metadata');
+      should(profileJson.metadata).have.property('caveId', 1);
       should(profileJson.metadata).have.property('observationId', 100);
       should(profileJson.metadata).have.property('pointId', 99);
       should(profileJson.metadata).have.property('documentId', 200);
@@ -608,7 +637,7 @@ describe('EntityBuilder', () => {
       should(profileJson).have.property('timezone', 'Europe/Paris');
       should(profileJson.newPoint).eql({
         label: 'Test Point',
-        caveId: 1,
+        networkId: 1,
         underground: true,
       });
       should(profileJson).have.property('dataQuality', 'raw');

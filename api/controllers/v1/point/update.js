@@ -6,7 +6,7 @@ const { toPoint } = require('../../../services/mapping/converters');
 module.exports = async (req, res) => {
   const pointId = Number(req.param('id'));
 
-  const { notFound, error } = await PointService.updatePoint(
+  const { notFound, error, conflict } = await PointService.updatePoint(
     pointId,
     PointService.readPointParams(req),
     req.token.id
@@ -14,6 +14,7 @@ module.exports = async (req, res) => {
   if (notFound) {
     return res.notFound({ message: `Point of id ${pointId} not found.` });
   }
+  if (conflict) return res.conflict('Point already associated.');
   if (error) return res.badRequest(error);
 
   const populatedPoint = await PointService.getPopulatedPoint(pointId);
@@ -27,6 +28,6 @@ module.exports = async (req, res) => {
       searchedItem: `Point of id ${pointId}`,
     },
     res,
-    toPoint
+    (point) => toPoint(point, Boolean(req.token))
   );
 };

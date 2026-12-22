@@ -22,6 +22,6 @@ module.exports = async (req, res) => {
       searchedItem: `Point of id ${pointId}`,
     },
     res,
-    toPoint
+    (data) => toPoint(data, Boolean(req.token))
   );
 };

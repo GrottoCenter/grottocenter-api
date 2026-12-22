@@ -28,6 +28,6 @@ module.exports = async (req, res) => {
     populatedPoint,
     { controllerMethod: 'PointController.create' },
     res,
-    toPoint
+    (point) => toPoint(point, Boolean(req.token))
   );
 };

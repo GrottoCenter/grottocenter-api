@@ -21,7 +21,7 @@ const validBase = () => ({
   timezone: 'Europe/Paris',
   authorIds: [1],
   licenseId: 1,
-  caveId: 42,
+  networkId: 42,
   dateFormat: 'YYYY-MM-DD HH:mm:ss',
   columnMappings: [
     { columnIndex: 0, role: 'timestamp', timestampType: 'datetime' },
@@ -257,7 +257,7 @@ describe('ProfileValidator', () => {
     const validate = (location) =>
       ProfileValidator.validate({
         ...validBase(),
-        caveId: undefined,
+        networkId: undefined,
         ...location,
       });
 
@@ -266,13 +266,13 @@ describe('ProfileValidator', () => {
     });
 
     it('explains how to omit an unused point selection', () => {
-      should(validate({ caveId: 42, pointId: null })).eql([
+      should(validate({ networkId: 42, pointId: null })).eql([
         'pointId cannot be null. Omit pointId unless reusing a point.',
       ]);
     });
 
     it('reports a null newPoint once, without a location conflict', () => {
-      should(validate({ caveId: 42, newPoint: null })).eql([
+      should(validate({ networkId: 42, newPoint: null })).eql([
         'newPoint cannot be null. Omit newPoint unless creating a point.',
       ]);
     });
@@ -289,7 +289,7 @@ describe('ProfileValidator', () => {
       ).eql([]);
     });
 
-    const newPoint = { label: 'Station', underground: true, caveId: 42 };
+    const newPoint = { label: 'Station', underground: true, networkId: 42 };
     describe('location contract shared with OpenAPI', () => {
       let matchesSchema;
       before(() => {
@@ -305,20 +305,47 @@ describe('ProfileValidator', () => {
       });
 
       [
-        [{ caveId: 42 }, true],
-        [{ caveId: 42, pointId: null }, false],
-        [{ caveId: 42, newPoint: null }, false],
-        [{ caveId: 42, pointLabel: null }, true],
-        [{ caveId: 42, pointLabel: '  ' }, true],
-        [{ caveId: 42, pointLabel: 'Station' }, false],
+        [{ networkId: 42 }, true],
+        [{ networkId: 42, pointId: null }, false],
+        [{ networkId: 42, newPoint: null }, false],
+        [{ networkId: 42, pointLabel: null }, true],
+        [{ networkId: 42, pointLabel: '  ' }, true],
+        [{ networkId: 42, pointLabel: 'Station' }, false],
         [{ pointId: 1, pointLabel: 'Old' }, true],
-        [{ pointId: 1, caveId: 42 }, true],
+        [{ pointId: 1, networkId: 42 }, true],
         [{ newPoint, pointLabel: 'Old' }, true],
         [{ newPoint, pointId: 1 }, false],
-        [{ newPoint, pointId: 1, caveId: 42 }, false],
-        [{ newPoint, caveId: null }, true],
-        [{ newPoint, caveId: 42 }, false],
-        [{ newPoint, caveId: 42, pointLabel: 'Old' }, false],
+        [{ newPoint, pointId: 1, networkId: 42 }, false],
+        [{ newPoint, networkId: null }, false],
+        [{ entranceId: 3 }, true],
+        [{ pointId: 1, entranceId: 3 }, true],
+        [{ pointId: 1, entranceId: 3, networkId: 1 }, false],
+        [{ pointId: 1, entranceId: null }, false],
+        [{ pointId: 1, networkId: '1' }, false],
+        [{ pointId: 1, association: { type: 'network', id: 1 } }, false],
+        [{ pointId: 1, caveId: null }, false],
+        [{ caveId: 1 }, false],
+        [{ newPoint: { ...newPoint, caveId: 1 } }, false],
+        [{ newPoint: { ...newPoint, entranceId: 3 } }, false],
+        [{ newPoint: { ...newPoint, networkId: undefined } }, false],
+        [
+          { newPoint: { ...newPoint, networkId: undefined, entranceId: 3 } },
+          true,
+        ],
+        [
+          {
+            newPoint: {
+              label: 'Gauge',
+              underground: false,
+              latitude: 0,
+              longitude: 0,
+              entranceId: 3,
+            },
+          },
+          true,
+        ],
+        [{ newPoint, networkId: 42 }, false],
+        [{ newPoint, networkId: 42, pointLabel: 'Old' }, false],
         [{ newPoint }, true],
         [{ newPoint: { ...newPoint, latitude: null, longitude: null } }, true],
         [{ newPoint: { ...newPoint, latitude: null } }, true],
@@ -329,7 +356,7 @@ describe('ProfileValidator', () => {
         [{ newPoint: { ...newPoint, latitude: 0, longitude: 0 } }, true],
       ].forEach(([location, valid]) => {
         it(`${valid ? 'accepts' : 'rejects'} ${JSON.stringify(location)}`, () => {
-          const profile = { ...validBase(), caveId: undefined, ...location };
+          const profile = { ...validBase(), networkId: undefined, ...location };
           const errors = ProfileValidator.validate(profile);
           should(errors.length === 0).equal(valid, errors.join(', '));
           should(matchesSchema(profile)).equal(valid);
@@ -349,7 +376,7 @@ describe('ProfileValidator', () => {
       ).eql([]);
     });
 
-    it('accepts explicit creation without root caveId', () => {
+    it('accepts explicit creation without root networkId', () => {
       should(validate({ newPoint })).eql([]);
     });
 
@@ -357,19 +384,19 @@ describe('ProfileValidator', () => {
       {},
       { pointId: -1 },
       { pointId: '1' },
-      { pointId: 0, caveId: 1 },
+      { pointId: 0, networkId: 1 },
       { pointId: 2147483648 },
       { newPoint: [] },
       { newPoint: 'Station' },
       { pointId: 1, newPoint },
-      { caveId: 42, newPoint },
+      { networkId: 42, newPoint },
       { pointLabel: 'Station' },
-      { pointLabel: 'Station', caveId: 42 },
+      { pointLabel: 'Station', networkId: 42 },
       { newPoint: { ...newPoint, label: '  ' } },
       { newPoint: { ...newPoint, label: 'x'.repeat(201) } },
       { newPoint: { ...newPoint, description: 'x'.repeat(10001) } },
       { newPoint: { ...newPoint, underground: null } },
-      { newPoint: { ...newPoint, caveId: null } },
+      { newPoint: { ...newPoint, networkId: null } },
       { newPoint: { ...newPoint, underground: false } },
     ].forEach((location) => {
       it(`rejects ${JSON.stringify(location).slice(0, 100)}`, () => {
@@ -706,7 +733,7 @@ describe('ProfileValidator', () => {
       const profile = {
         timezone: 'Europe/Paris',
         // missing authorIds, licenseId, columnMappings
-        caveId: 1,
+        networkId: 1,
       };
       const errors = ProfileValidator.validate(profile);
       should(errors.some((e) => e.includes('authorIds'))).be.true();

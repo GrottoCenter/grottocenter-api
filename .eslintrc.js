@@ -29,7 +29,7 @@ module.exports = {
     JCaverCaveExplorer: 'readonly',
     JCaverEntrancePractice: 'readonly',
     JDocumentEntrance: 'readonly',
-    JPointDocumentPosition: 'readonly',
+    JPointFilePosition: 'readonly',
     JDocumentCaverAuthor: 'readonly',
     JDocumentGrottoAuthor: 'readonly',
     JDocumentLanguage: 'readonly',

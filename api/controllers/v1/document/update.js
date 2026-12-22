@@ -1,3 +1,4 @@
+const DrawingReviewService = require('../../../services/DrawingReviewService');
 const ControllerService = require('../../../services/ControllerService');
 const DocumentService = require('../../../services/DocumentService');
 const NotificationService = require('../../../services/NotificationService');
@@ -94,11 +95,23 @@ module.exports = async (req, res) => {
     return res.badRequest(DocumentService.toBadRequestBody(req, changedFiles));
   const { modifiedFiles, deletedFiles } = changedFiles;
 
+  const review = await DrawingReviewService.prepare(
+    document.id,
+    effectiveType,
+    uploadedFiles,
+    req.body.newFilesMetadata,
+    newFilePanoramas.panoramas,
+    modifiedFiles,
+    deletedFiles
+  );
+  if (review.error)
+    return res.badRequest(DocumentService.toBadRequestBody(req, review));
+
   // Add new files
   const newFiles = [];
   if (uploadedFiles.length > 0) {
     try {
-      await Promise.all(
+      const results = await Promise.allSettled(
         uploadedFiles.map(async (file, index) => {
           const createdFile = await FileService.document.create(
             file,
@@ -109,10 +122,19 @@ module.exports = async (req, res) => {
             newFileOffsets.offsets[index],
             newFilePanoramas.panoramas[index]
           );
-          newFiles.push(createdFile);
+          return { ...createdFile, ...review.metadata[index] };
         })
       );
+      for (const result of results)
+        if (result.status === 'fulfilled') newFiles.push(result.value);
+      const failure = results.find((result) => result.status === 'rejected');
+      if (failure) throw failure.reason;
     } catch (err) {
+      await Promise.all(
+        newFiles.map((f) =>
+          FileService.document.delete(f).catch((e) => sails.log.error(e))
+        )
+      );
       const { message, fileName } = err;
       switch (message) {
         case INVALID_FORMAT:

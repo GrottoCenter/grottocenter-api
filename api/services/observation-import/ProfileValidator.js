@@ -32,6 +32,30 @@ const isValidTimezone = (tz) => {
   }
 };
 
+// A missing selection is allowed in some modes. Explicit nulls should never
+// turn a failed selection into an import without an association.
+const validateAssociation = (location, prefix, errors) => {
+  for (const field of ['caveId', 'association']) {
+    if (location[field] !== undefined) {
+      errors.push(
+        `${prefix}${field} is not supported. Use ${prefix}entranceId or ${prefix}networkId.`
+      );
+    }
+  }
+  const fields = ['entranceId', 'networkId'].filter(
+    (key) => location[key] !== undefined
+  );
+  if (fields.length > 1) {
+    errors.push(`Choose either ${prefix}entranceId or ${prefix}networkId.`);
+  }
+  for (const field of fields) {
+    if (!isValidId(location[field])) {
+      errors.push(`${prefix}${field} must be a positive integer.`);
+    }
+  }
+  return fields.length > 0;
+};
+
 /**
  * Validates profile structure without any DB lookups.
  * Accumulates all errors before returning.
@@ -68,7 +92,7 @@ const validate = (profile) => {
   }
 
   // 1c. Referenced ID fields must be positive integers when present
-  const idFields = ['caveId', 'pointId', 'licenseId'];
+  const idFields = ['pointId', 'licenseId'];
   idFields.forEach((field) => {
     const val = profile[field];
     if (field === 'pointId' && val === null) {
@@ -230,7 +254,8 @@ const validate = (profile) => {
   }
 
   // An explicit selection or creation takes precedence over legacy root fields.
-  const { pointId, newPoint, caveId } = profile;
+  const { pointId, newPoint } = profile;
+  const hasTarget = validateAssociation(profile, '', errors);
   if (newPoint !== undefined) {
     if (newPoint === null) {
       errors.push(
@@ -239,9 +264,15 @@ const validate = (profile) => {
     } else if (typeof newPoint !== 'object' || Array.isArray(newPoint)) {
       errors.push('newPoint must be an object');
     } else {
-      if (pointId != null || caveId != null) {
+      if (pointId != null || hasTarget) {
         errors.push(
-          'newPoint cannot be combined with pointId or a root caveId'
+          'newPoint cannot be combined with pointId, entranceId or networkId at the root'
+        );
+      }
+      const hasNewTarget = validateAssociation(newPoint, 'newPoint.', errors);
+      if (newPoint.underground === true && !hasNewTarget) {
+        errors.push(
+          'An underground point requires newPoint.entranceId or newPoint.networkId.'
         );
       }
       const { error } = PointService.validatePointFields(newPoint);
@@ -252,8 +283,8 @@ const validate = (profile) => {
       errors.push(
         'Legacy pointLabel is no longer supported. Select a pointId or provide newPoint.'
       );
-    } else if (caveId == null) {
-      errors.push('Provide a caveId, pointId or newPoint');
+    } else if (!hasTarget) {
+      errors.push('Provide an entranceId, networkId, pointId or newPoint');
     }
   }
 

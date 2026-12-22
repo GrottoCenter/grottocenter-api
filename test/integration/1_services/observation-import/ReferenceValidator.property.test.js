@@ -4,7 +4,7 @@
  *
  * Property 13: Reference validation completeness
  *
- * For any profile containing M entity references (caveId, licenseId, authorIds,
+ * For any profile containing M entity references (networkId, licenseId, authorIds,
  * mediumId per column, sensorConfigurationId per column), if K of
  * those references point to nonexistent entities, the reference validator SHALL
  * report exactly K errors.
@@ -43,7 +43,7 @@ const existsArb = fc.boolean();
 const profileWithExistenceArb = fc
   .record({
     // Top-level entity IDs and their existence flags
-    caveId: fc.option(idArb, { nil: undefined }),
+    networkId: fc.option(idArb, { nil: undefined }),
     caveExists: existsArb,
 
     licenseId: idArb,
@@ -107,7 +107,7 @@ const profileWithExistenceArb = fc
 
         return fc.tuple(...colArbs).map((columnMappings) => ({
           profile: {
-            caveId: base.caveId,
+            networkId: base.networkId,
             licenseId: base.licenseId,
             authorIds: base.authorIds,
             columnMappings,
@@ -148,9 +148,9 @@ function installStubs(
   const sensorConfigMap = new Map();
 
   // Top-level entities
-  if (profile.caveId !== undefined && profile.caveId !== null) {
+  if (profile.networkId !== undefined && profile.networkId !== null) {
     if (topLevel.caveExists)
-      caveMap.set(profile.caveId, { id: profile.caveId });
+      caveMap.set(profile.networkId, { id: profile.networkId });
   }
   if (profile.licenseId !== undefined && profile.licenseId !== null) {
     if (topLevel.licenseExists)
@@ -182,6 +182,9 @@ function installStubs(
   });
 
   // Stub TCave.findOne
+  sinon
+    .stub(sails.services.pointassociationservice, 'resolve')
+    .callsFake(async ({ networkId }) => ({ caveId: networkId }));
   sinon.stub(TCave, 'findOne').callsFake((criteria) => ({
     then: (resolve) => Promise.resolve(caveMap.get(criteria.id)).then(resolve),
   }));
@@ -232,7 +235,7 @@ function countExpectedErrors(
   let count = 0;
 
   // Top-level
-  if (profile.caveId !== undefined && profile.caveId !== null) {
+  if (profile.networkId !== undefined && profile.networkId !== null) {
     if (!topLevel.caveExists) count += 1;
   }
   if (profile.licenseId !== undefined && profile.licenseId !== null) {
@@ -344,7 +347,7 @@ describe('ReferenceValidator - Property 13: Reference validation completeness', 
 
     // A profile where all referenced entities exist
     const allExistProfile = {
-      caveId: 1,
+      networkId: 1,
       licenseId: 2,
       authorIds: [3],
       columnMappings: [
@@ -392,7 +395,7 @@ describe('ReferenceValidator - Property 13: Reference validation completeness', 
     this.timeout(10000);
 
     const profile = {
-      caveId: 999,
+      networkId: 999,
       licenseId: 888,
       authorIds: [777],
       columnMappings: [
@@ -428,17 +431,17 @@ describe('ReferenceValidator - Property 13: Reference validation completeness', 
       sinon.restore();
     }
 
-    // 5 errors: caveId, licenseId, authorIds, sensorConfigurationId, mediumId
+    // 5 errors: networkId, licenseId, authorIds, sensorConfigurationId, mediumId
     should(result.errors.length).equal(5);
 
     const errorText = result.errors.join('\n');
-    should(errorText).containEql('999'); // caveId
+    should(errorText).containEql('999'); // networkId
     should(errorText).containEql('888'); // licenseId
     should(errorText).containEql('777'); // authorIds
     should(errorText).containEql('555'); // sensorConfigurationId
     should(errorText).containEql('444'); // mediumId
 
-    should(errorText).containEql('caveId');
+    should(errorText).containEql('networkId');
     should(errorText).containEql('licenseId');
     should(errorText).containEql('authorIds');
     should(errorText).containEql('sensorConfigurationId');
@@ -449,7 +452,7 @@ describe('ReferenceValidator - Property 13: Reference validation completeness', 
     this.timeout(10000);
 
     const profile = {
-      caveId: 1,
+      networkId: 1,
       licenseId: 2,
       authorIds: [3, 777, 888],
       columnMappings: [
@@ -479,6 +482,9 @@ describe('ReferenceValidator - Property 13: Reference validation completeness', 
       ],
     ]);
 
+    sinon
+      .stub(sails.services.pointassociationservice, 'resolve')
+      .callsFake(async ({ networkId }) => ({ caveId: networkId }));
     sinon.stub(TCave, 'findOne').callsFake((criteria) => ({
       then: (resolve) =>
         Promise.resolve(caveMap.get(criteria.id)).then(resolve),

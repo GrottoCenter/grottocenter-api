@@ -3,30 +3,10 @@ const waitForLockWait = require('../waitForLockWait');
 
 describe('PointService', () => {
   let PointService;
-  let planDocumentId;
-  let deletedPlanDocumentId;
-  const ARTICLE_DOCUMENT_ID = 5; // fixture, type 1 (not a plan)
-
   before(async () => {
     // eslint-disable-next-line global-require
     PointService = require('../../../api/services/PointService');
-    const [plan, deletedPlan] = await Promise.all([
-      TDocument.create({ author: 1, type: 13, license: 1 }).fetch(),
-      TDocument.create({
-        author: 1,
-        type: 19,
-        license: 1,
-        isDeleted: true,
-      }).fetch(),
-    ]);
-    planDocumentId = plan.id;
-    deletedPlanDocumentId = deletedPlan.id;
   });
-
-  after(async () => {
-    await TDocument.destroy({ id: [planDocumentId, deletedPlanDocumentId] });
-  });
-
   describe('validatePointInput on creation', () => {
     it('accepts an underground point without coordinates', async () => {
       const result = await PointService.validatePointInput({
@@ -229,49 +209,25 @@ describe('PointService', () => {
     });
   });
 
-  describe('validatePositionInput', () => {
-    it('accepts a position at 0, 0 on a plan', async () => {
-      const result = await PointService.validatePositionInput(planDocumentId, {
-        x: 0,
-        y: 0,
-      });
-      should(result).deepEqual({ data: { x: 0, y: 0 } });
-    });
-
-    it('rejects non-numeric coordinates', async () => {
-      const result = await PointService.validatePositionInput(planDocumentId, {
-        x: '1',
-        y: 2,
-      });
-      should(result).match({ status: 'badRequest' });
-    });
-
-    it('rejects a missing coordinate', async () => {
-      const result = await PointService.validatePositionInput(planDocumentId, {
-        x: 1,
-      });
-      should(result).match({ status: 'badRequest' });
-    });
-
-    it('rejects a document that is not a plan', async () => {
-      const result = await PointService.validatePositionInput(
-        ARTICLE_DOCUMENT_ID,
-        { x: 1, y: 2 }
-      );
-      should(result).match({ status: 'badRequest' });
-    });
-
-    it('answers not found for a deleted or unknown document', async () => {
-      const deleted = await PointService.validatePositionInput(
-        deletedPlanDocumentId,
-        { x: 1, y: 2 }
-      );
-      should(deleted).match({ status: 'notFound' });
-      const unknown = await PointService.validatePositionInput(999999, {
-        x: 1,
-        y: 2,
-      });
-      should(unknown).match({ status: 'notFound' });
+  describe('normalized file coordinates', () => {
+    it('accepts both edges, rejects non-numeric, nonfinite, and out-of-bounds inputs', () => {
+      // eslint-disable-next-line global-require
+      const { validPosition } = require('../../../api/services/DrawingService');
+      should(validPosition({ u: 0, v: 1 })).equal(true);
+      for (const value of [
+        null,
+        undefined,
+        '1',
+        NaN,
+        Infinity,
+        -Infinity,
+        -0.01,
+        1.01,
+      ]) {
+        should(validPosition({ u: value, v: 0 })).equal(false);
+        should(validPosition({ u: 0, v: value })).equal(false);
+      }
+      should(validPosition({ u: 0, v: 1, pageNumber: 2 })).equal(false);
     });
   });
 

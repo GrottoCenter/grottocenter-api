@@ -1,3 +1,4 @@
+const DrawingService = require('./DrawingService');
 /**
  * EntranceFeaturedFileService.js
  *
@@ -112,6 +113,7 @@ module.exports = {
   async getDisplayableFile(entranceId, fileId) {
     if (fileId == null) return null;
     const { file } = await module.exports.checkEligibility(entranceId, fileId);
+    if (file) await DrawingService.setCounts([file]);
     return file;
   },
 

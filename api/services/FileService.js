@@ -458,11 +458,19 @@ module.exports = {
     // Storage cannot be rolled back: remove it with deleteStorage() once that
     // transaction has committed. Resolves to undefined if the row is gone.
     async deleteRecord(file, connection = null) {
-      let query = TFile.destroyOne(file.id);
-      if (connection) {
-        query = query.usingConnection(connection);
-      }
-      return query;
+      if (!connection)
+        return sails
+          .getDatastore()
+          .transaction((db) => this.deleteRecord(file, db));
+      await sails
+        .sendNativeQuery('SELECT id FROM t_file WHERE id=$1 FOR UPDATE', [
+          file.id,
+        ])
+        .usingConnection(connection);
+      await JPointFilePosition.destroy({ file: file.id }).usingConnection(
+        connection
+      );
+      return TFile.destroyOne(file.id).usingConnection(connection);
     },
 
     // Remove the original and its derivatives after permanent deletion.

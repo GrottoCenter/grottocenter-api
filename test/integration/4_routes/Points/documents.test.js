@@ -23,7 +23,7 @@ describe('Point documents features', () => {
     planId = plan.id;
     photoId = photo.id;
     const [point, otherPoint] = await Promise.all([
-      TPoint.create({ label: 'Doc point', author: 1 }).fetch(),
+      TPoint.create({ label: 'Doc point', author: 1, cave: 1 }).fetch(),
       TPoint.create({ label: 'Other point', author: 1 }).fetch(),
     ]);
     pointId = point.id;
@@ -140,7 +140,11 @@ describe('Point documents features', () => {
       const res = await json(
         supertest(sails.hooks.http.app).get(`/api/v1/documents/${photoId}`)
       ).expect(200);
-      should(res.body.point).match({ id: pointId, label: 'Doc point' });
+      should(res.body.point).match({
+        id: pointId,
+        label: 'Doc point',
+        association: { type: 'network', id: 1, name: 'The cave with name 7' },
+      });
     });
   });
 
@@ -169,73 +173,6 @@ describe('Point documents features', () => {
       ).expect(204);
       const document = await TDocument.findOne({ id: photoId });
       should(document.point).be.null();
-    });
-  });
-
-  describe('GET /api/v1/documents/:id/points', () => {
-    let markedId;
-    let deletedMarkedId;
-
-    before(async () => {
-      const [marked, deletedMarked] = await Promise.all([
-        TPoint.create({ label: 'Marker', author: 1 }).fetch(),
-        TPoint.create({
-          label: 'Deleted marker',
-          author: 1,
-          isDeleted: true,
-        }).fetch(),
-      ]);
-      markedId = marked.id;
-      deletedMarkedId = deletedMarked.id;
-      await JPointDocumentPosition.createEach([
-        {
-          point: markedId,
-          document: planId,
-          x: 5.5,
-          y: 6.5,
-          dateInscription: new Date(),
-        },
-        {
-          point: deletedMarkedId,
-          document: planId,
-          x: 1,
-          y: 1,
-          dateInscription: new Date(),
-        },
-      ]);
-    });
-
-    after(async () => {
-      await JPointDocumentPosition.destroy({
-        point: [markedId, deletedMarkedId],
-      });
-      await TPoint.destroy({ id: [markedId, deletedMarkedId] });
-    });
-
-    it('returns 404 for an unknown document', async () => {
-      await json(
-        supertest(sails.hooks.http.app).get('/api/v1/documents/999999/points')
-      ).expect(404);
-    });
-
-    it('returns the markers of the plan', async () => {
-      const res = await json(
-        supertest(sails.hooks.http.app).get(
-          `/api/v1/documents/${planId}/points`
-        )
-      ).expect(200);
-      should(res.body).deepEqual({
-        points: [{ pointId: markedId, label: 'Marker', x: 5.5, y: 6.5 }],
-      });
-    });
-
-    it('returns an empty list for a document without markers', async () => {
-      const res = await json(
-        supertest(sails.hooks.http.app).get(
-          `/api/v1/documents/${photoId}/points`
-        )
-      ).expect(200);
-      should(res.body).deepEqual({ points: [] });
     });
   });
 });

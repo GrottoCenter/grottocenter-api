@@ -1,3 +1,4 @@
+const DrawingReviewService = require('../../../services/DrawingReviewService');
 const CommonService = require('../../../services/CommonService');
 const DocumentService = require('../../../services/DocumentService');
 const FileService = require('../../../services/FileService');
@@ -19,12 +20,30 @@ const validatedFields = (validationComment, validationAuthor) => ({
 });
 
 async function markDocumentValidated(
-  documentId,
+  document,
   validationComment,
   validationAuthor
 ) {
-  await TDocument.updateOne(documentId).set(
-    validatedFields(validationComment, validationAuthor)
+  await sails.getDatastore().transaction(async (db) => {
+    await DrawingReviewService.lockProposal(document, db);
+    await TDocument.updateOne(document.id)
+      .set(validatedFields(validationComment, validationAuthor))
+      .usingConnection(db);
+  });
+}
+
+async function cleanStorage(documentId, files) {
+  await Promise.all(
+    files.map((file) =>
+      FileService.document
+        .deleteStorage(file)
+        .catch((err) =>
+          sails.log.error(
+            `Document ${documentId} committed but the storage of file ${file.id} (${file.path}) could not be deleted`,
+            err
+          )
+        )
+    )
   );
 }
 
@@ -34,42 +53,8 @@ async function markDocumentValidated(
 // credited to the last reviewer, or a 'create' of a refused submission.
 // app.document_skip_log makes the trigger skip it. SET LOCAL scopes the flag to
 // this transaction, so it reverts when the transaction ends.
-async function markModificationRejected(
-  documentId,
-  validationComment,
-  validationAuthor
-) {
-  await sails.getDatastore().transaction(async (db) => {
-    await CommonService.query(
-      `SET LOCAL app.document_skip_log TO 'true'`,
-      [],
-      db
-    );
-    await TDocument.updateOne(documentId)
-      .set(validatedFields(validationComment, validationAuthor))
-      .usingConnection(db);
-  });
-}
-
-// A document that was never accepted stays unvalidated when it is refused, with
-// the decision recorded (#1907): isValidated false with a dateValidation is the
-// refused state find-all.js tells apart from a pending one. Any modification
-// submitted before the decision goes with it. The trigger only logs a document
-// that becomes validated, so this write needs no app.document_skip_log.
-async function markSubmissionRejected(
-  documentId,
-  validationComment,
-  validationAuthor
-) {
-  await TDocument.updateOne(documentId).set({
-    ...validatedFields(validationComment, validationAuthor),
-    isValidated: false,
-  });
-}
-
-// Refuse whatever is pending on the document: a modification of an accepted
-// document returns it to that accepted version, a submission that was never
-// accepted is refused outright.
+// When the submission was never accepted it stays unvalidated. Discard
+// only unpublished uploads from this proposal, never the originals.
 async function markDocumentRejected(
   document,
   validationComment,
@@ -77,10 +62,34 @@ async function markDocumentRejected(
 ) {
   const wasValidated =
     await DocumentService.wasValidatedBeforeModification(document);
-  const markRejected = wasValidated
-    ? markModificationRejected
-    : markSubmissionRejected;
-  await markRejected(document.id, validationComment, validationAuthor);
+  const discarded = await sails.getDatastore().transaction(async (db) => {
+    await DrawingReviewService.lockProposal(document, db);
+    if (wasValidated) {
+      await CommonService.query(
+        `SET LOCAL app.document_skip_log TO 'true'`,
+        [],
+        db
+      );
+    }
+    await TDocument.updateOne(document.id)
+      .set({
+        ...validatedFields(validationComment, validationAuthor),
+        isValidated: wasValidated,
+      })
+      .usingConnection(db);
+    const uploads = (document.modifiedDocJson?.newFiles ?? [])
+      .map((f) => f.id)
+      .filter(isValidId);
+    if (!uploads.length) return [];
+    return TFile.destroy({
+      id: uploads,
+      document: document.id,
+      isValidated: false,
+    })
+      .fetch()
+      .usingConnection(db);
+  });
+  await cleanStorage(document.id, discarded);
 }
 
 // The seven m2m associations on TDocument that must be handled via replaceCollection.
@@ -217,10 +226,12 @@ async function validateAndUpdateDocument(
     const destroyedFiles = [];
 
     await sails.getDatastore().transaction(async (db) => {
+      await DrawingReviewService.lockProposal(document, db);
       // Update associated data not handled by TDocument manually
       // Updated before the TDocument update so the last_change_document DB trigger will fetch the last updated name
+      // Waterline rewrites keys passed to .set(), so keep the proposal intact for retries.
       await TDescription.updateOne({ document: document.id })
-        .set(descriptionData)
+        .set({ ...descriptionData })
         .usingConnection(db);
 
       await TDocument.updateOne(document.id)
@@ -244,6 +255,8 @@ async function validateAndUpdateDocument(
         resolvedCollectionData,
         db
       );
+
+      await DrawingReviewService.apply(document, effectiveTypeId, db);
 
       // Every file row is written through the transaction, so a failure
       // anywhere leaves the attachments as they were and the pending
@@ -272,18 +285,7 @@ async function validateAndUpdateDocument(
     // Storage cannot be rolled back, so it is only touched once the rows are
     // committed. A failure here leaves an orphaned object, logged for cleanup,
     // but the document is validated and must be reported as such.
-    await Promise.all(
-      destroyedFiles.map((file) =>
-        FileService.document
-          .deleteStorage(file)
-          .catch((err) =>
-            sails.log.error(
-              `Document ${document.id} validated but the storage of file ${file.id} (${file.path}) could not be deleted`,
-              err
-            )
-          )
-      )
-    );
+    await cleanStorage(document.id, destroyedFiles);
 
     // Logged after the commit, not before it: the line asserts the document was
     // validated, and an attempt that loses the race never validates anything. A
@@ -415,7 +417,7 @@ async function processDocument(document, change, userId) {
     }
   } else {
     // Likely a document creation
-    await markDocumentValidated(document.id, change.validationComment, userId);
+    await markDocumentValidated(document, change.validationComment, userId);
   }
 
   const populatedDoc = await populateAndNotify(document.id, userId).catch(
@@ -542,7 +544,14 @@ module.exports = async (req, res) => {
           `Document ${document.id} multiple-validate processing error`,
           err
         );
-        outcome = { status: OUTCOME.ERROR, reason: UNEXPECTED_ERROR_REASON };
+        outcome = {
+          status: OUTCOME.ERROR,
+          ...(err.code === 'E_DRAWING_REVIEW' && err.decision),
+          reason:
+            err.code === 'E_DRAWING_REVIEW'
+              ? err.message
+              : UNEXPECTED_ERROR_REASON,
+        };
       }
     }
     results.push({ id: change.id, ...outcome });

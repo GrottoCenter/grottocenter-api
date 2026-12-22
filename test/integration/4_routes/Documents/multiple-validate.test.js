@@ -1119,7 +1119,12 @@ describe('Document multiple-validate', () => {
               reviewerId: 2,
               wasValidated: true,
               documentData: { type: 1, authors: [6] },
-              descriptionData: { title: 'Racing applied', body: 'New body' },
+              descriptionData: {
+                author: 2,
+                language: 'eng',
+                title: 'Racing applied',
+                body: 'New body',
+              },
             },
           }).fetch();
           createdDocIds.push(doc.id);
@@ -1157,6 +1162,8 @@ describe('Document multiple-validate', () => {
           should(updated.authors.map((a) => a.id)).deepEqual([6]);
           const updatedDesc = await TDescription.findOne({ document: doc.id });
           should(updatedDesc.title).equal('Racing applied');
+          should(updatedDesc.author).equal(2);
+          should(updatedDesc.language).equal('eng');
         });
 
         it('should auto-reject after every attempt loses the race', async () => {
