@@ -20,6 +20,42 @@ describe('Positions on survey files (#2135)', () => {
   const place = (file, u = 0, v = 1) =>
     api().put(position(file)).set('Authorization', token).send({ u, v });
   const read = (file) => api().get(url(file)).expect(200);
+  const updateWithNewEntities = (body) =>
+    api()
+      .put(`/api/v1/documents/${doc.id}/new-entities`)
+      .set('Authorization', moderator)
+      .send(body);
+  const updateDuringCollectionResolution = async (body, concurrentChanges) => {
+    const paused = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    const { resolveM2MMembers } = documentService;
+    sinon
+      .stub(documentService, 'resolveM2MMembers')
+      .callThrough()
+      .onFirstCall()
+      .callsFake(async (collections) => {
+        paused.resolve();
+        await resume.promise;
+        return resolveM2MMembers(collections);
+      });
+
+    const pendingEdit = updateWithNewEntities(body).then(
+      (response) => response
+    );
+    try {
+      await Promise.race([
+        paused.promise,
+        pendingEdit.then(() => {
+          throw new Error('The pending edit completed before it could pause.');
+        }),
+      ]);
+      await concurrentChanges();
+    } finally {
+      resume.resolve();
+      await Promise.allSettled([pendingEdit]);
+    }
+    return pendingEdit;
+  };
   const newFile = (name, validated = true, extra = {}) =>
     TFile.create({
       fileName: name,
@@ -225,11 +261,9 @@ describe('Positions on survey files (#2135)', () => {
 
   it('rolls back a type change with new entities on an annotated drawing', async () => {
     await place(plan, 0.2, 0.8).expect(200);
-    const { body } = await api()
-      .put(`/api/v1/documents/${doc.id}/new-entities`)
-      .set('Authorization', moderator)
-      .send({ document: { type: 19 }, newAuthors: [], newDescriptions: [] })
-      .expect(400);
+    const { body } = await updateWithNewEntities({
+      document: { type: 19 },
+    }).expect(400);
 
     should(body.message).match(/Remove drawing positions/);
     should((await TDocument.findOne(doc.id)).type).equal(13);
@@ -240,47 +274,34 @@ describe('Positions on survey files (#2135)', () => {
 
   it('rejects a type change with new entities after a concurrent conversion and placement', async () => {
     await TDocument.updateOne(doc.id).set({ type: 19 });
-    const changeType = (type) =>
-      api()
-        .put(`/api/v1/documents/${doc.id}/new-entities`)
-        .set('Authorization', moderator)
-        .send({ document: { type }, newAuthors: [], newDescriptions: [] });
-    const paused = Promise.withResolvers();
-    const resume = Promise.withResolvers();
-    const { resolveM2MMembers } = documentService;
-    sinon
-      .stub(documentService, 'resolveM2MMembers')
-      .callThrough()
-      .onFirstCall()
-      .callsFake(async (collections) => {
-        paused.resolve();
-        await resume.promise;
-        return resolveM2MMembers(collections);
-      });
+    const { status, body } = await updateDuringCollectionResolution(
+      { document: { type: 19 } },
+      async () => {
+        await updateWithNewEntities({ document: { type: 13 } }).expect(200);
+        await place(plan, 0.2, 0.8).expect(200);
+      }
+    );
+    should(status).equal(400);
+    should(body.message).match(/Remove drawing positions/);
+    should((await TDocument.findOne(doc.id)).type).equal(13);
+    should((await read(plan)).body.points).match([
+      { pointId: point.id, u: 0.2, v: 0.8 },
+    ]);
+  });
 
-    const pendingEdit = changeType(19).then((response) => response);
-    try {
-      await Promise.race([
-        paused.promise,
-        pendingEdit.then(() => {
-          throw new Error('The pending edit completed before it could pause.');
-        }),
-      ]);
-      await changeType(13).expect(200);
-      await place(plan, 0.2, 0.8).expect(200);
+  it('creates no author when the document is deleted during an update with new entities', async () => {
+    const name = 'Concurrent update author';
+    const { status } = await updateDuringCollectionResolution(
+      { document: { type: 19 }, newAuthors: [{ name }] },
+      () => TDocument.updateOne(doc.id).set({ isDeleted: true })
+    );
 
-      resume.resolve();
-      const { status, body } = await pendingEdit;
-      should(status).equal(400);
-      should(body.message).match(/Remove drawing positions/);
-      should((await TDocument.findOne(doc.id)).type).equal(13);
-      should((await read(plan)).body.points).match([
-        { pointId: point.id, u: 0.2, v: 0.8 },
-      ]);
-    } finally {
-      resume.resolve();
-      await Promise.allSettled([pendingEdit]);
-    }
+    should(status).equal(404);
+    should(await TCaver.count({ name })).equal(0);
+    should(await TDocument.findOne(doc.id)).match({
+      type: 13,
+      isDeleted: true,
+    });
   });
 
   it('rejects a proposed type or panorama change on an annotated drawing', async () => {
