@@ -8,6 +8,9 @@ on:
       - 'docker/superset/**'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
@@ -41,8 +44,33 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Trigger Azure deployment
-        env:
-          WEBHOOK_URL: ${{ secrets.AZURE_SUPERSET_WEBHOOK_URL }}
-        run: |
-          curl -sf -X POST "$WEBHOOK_URL"
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build-and-push
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: Superset
+      url: ${{ steps.deploy-to-webapp.outputs.webapp-url }}
+
+    steps:
+      # OIDC: Entra app `github-grottocenter-superset-deploy` trusts only
+      # `repo:GrottoCenter/grottocenter-api:environment:Superset` and holds
+      # Website Contributor on the `grottocenter-superset` web app. The IDs are
+      # Superset environment variables, not secrets.
+      - name: Log in to Azure
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # Pins the container to the image this run built, so a deploy is
+      # reproducible and a rollback is a redeploy of an older SHA.
+      - name: Deploy to Azure Web App
+        id: deploy-to-webapp
+        uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3.0.8
+        with:
+          app-name: grottocenter-superset
+          images: ghcr.io/grottocenter/superset:${{ github.sha }}

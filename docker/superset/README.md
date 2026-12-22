@@ -57,7 +57,9 @@ On push to `develop` with changes in `docker/superset/**`, the GitHub Actions wo
 
 1. Builds the image for `linux/amd64`
 2. Pushes to `ghcr.io/grottocenter/superset:latest` and `:$SHA`
-3. Calls the Azure webhook to trigger a container pull + restart
+3. Logs in to Azure with OIDC (`Superset` environment, `develop` only) and points the web app at `:$SHA`, which restarts it on that image
+
+The Entra app `github-grottocenter-superset-deploy` trusts only `repo:GrottoCenter/grottocenter-api:environment:Superset` and holds Website Contributor on `grottocenter-superset` alone. Its IDs are `Superset` environment variables; there is no deploy secret.
 
 ## Base Image Upgrade
 
@@ -73,28 +75,19 @@ When you need to deploy outside of CI (e.g., hotfix, config change):
 
 ```bash
 # 1. Build and push (from repo root)
+TAG=$(git rev-parse HEAD)
 docker buildx build --platform linux/amd64 \
-  -t ghcr.io/grottocenter/superset:latest \
+  -t ghcr.io/grottocenter/superset:$TAG \
   docker/superset/ --push
 
-# 2. Set credentials and image tag on Azure
-# Use a GitHub PAT with read:packages scope. Prefer a machine/bot account
-# (e.g., a dedicated org member) so credentials don't depend on one person.
-TOKEN="<GITHUB_PAT_WITH_READ_PACKAGES>"
+# 2. Point the web app at that tag (restarts it on the new image)
 az webapp config container set \
   --name grottocenter-superset \
   --resource-group grottocenter-api \
-  --container-image-name ghcr.io/grottocenter/superset:latest \
-  --docker-registry-server-url https://ghcr.io \
-  --docker-registry-server-user GrottoCenter \
-  --docker-registry-server-password "$TOKEN"
-
-# 3. Trigger restart via webhook (URL stored in GitHub Secrets as AZURE_SUPERSET_WEBHOOK_URL)
-curl -sf -X POST \
-  'https://grottocenter-superset:<webhook-password>@grottocenter-superset.scm.azurewebsites.net/docker/hook'
+  --container-image-name ghcr.io/grottocenter/superset:$TAG
 ```
 
-The webhook URL (with credentials) is stored in GitHub Secrets as `AZURE_SUPERSET_WEBHOOK_URL`.
+To roll back, run step 2 with the SHA of an earlier image. Registry credentials are already set on the app (`DOCKER_REGISTRY_SERVER_*`); to replace them, add `--docker-registry-server-url https://ghcr.io --docker-registry-server-user GrottoCenter --docker-registry-server-password "<GITHUB_PAT_WITH_READ_PACKAGES>"` to step 2 (prefer a machine/bot account's PAT so credentials don't depend on one person).
 
 ## Troubleshooting
 
@@ -111,18 +104,18 @@ az webapp config container show --name grottocenter-superset --resource-group gr
 
 ## Environment Variables (Azure App Settings)
 
-| Variable | Purpose |
-|----------|---------|
-| `SQLALCHEMY_DATABASE_URI` | Superset metadata DB (PostgreSQL on Azure) |
-| `SUPERSET_SECRET_KEY` | Flask session encryption |
-| `SUPERSET_SSO_SECRET` | SSO signing secret; must match `SSO_SALT_SUPERSET` on the API |
-| `SUPERSET_ADMIN_USERNAME` | Admin account username |
-| `SUPERSET_ADMIN_PASSWORD` | Admin account password |
-| `SUPERSET_ADMIN_EMAIL` | Admin account email |
-| `SESSION_COOKIE_SECURE` | Set to `true` in production (HTTPS); defaults to `false` |
-| `REDIS_URL` | Redis connection; empty means in-memory `SimpleCache` |
-| `WEBSITES_PORT` | `8088` |
-| `DOCKER_REGISTRY_SERVER_*` | GHCR pull credentials |
+| Variable                   | Purpose                                                       |
+| -------------------------- | ------------------------------------------------------------- |
+| `SQLALCHEMY_DATABASE_URI`  | Superset metadata DB (PostgreSQL on Azure)                    |
+| `SUPERSET_SECRET_KEY`      | Flask session encryption                                      |
+| `SUPERSET_SSO_SECRET`      | SSO signing secret; must match `SSO_SALT_SUPERSET` on the API |
+| `SUPERSET_ADMIN_USERNAME`  | Admin account username                                        |
+| `SUPERSET_ADMIN_PASSWORD`  | Admin account password                                        |
+| `SUPERSET_ADMIN_EMAIL`     | Admin account email                                           |
+| `SESSION_COOKIE_SECURE`    | Set to `true` in production (HTTPS); defaults to `false`      |
+| `REDIS_URL`                | Redis connection; empty means in-memory `SimpleCache`         |
+| `WEBSITES_PORT`            | `8088`                                                        |
+| `DOCKER_REGISTRY_SERVER_*` | GHCR pull credentials                                         |
 
 ## Notes
 
