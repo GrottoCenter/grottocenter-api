@@ -202,7 +202,7 @@ module.exports = {
    * field is optional but at least one must be provided, and the omitted
    * fields keep their current value. Either way the resulting point is
    * validated: a complete pair of coordinates or none, and coordinates for a
-   * surface point. The import validator also requires a cave for an underground point.
+   * surface point. Association checks run separately.
    *
    * @param {Object} params - { label, description, caveId, underground,
    *   latitude, longitude } plus any legacy position field the client sent
@@ -294,18 +294,6 @@ module.exports = {
     const locationError = validateResultingLocation(resultingLocation);
     if (locationError) return { error: locationError };
 
-    // A cave deletion may leave a historical point detached. Allow edits
-    // unrelated to its association or classification until it is reassociated.
-    const cave = caveId === undefined ? currentPoint?.cave : caveId;
-    if (
-      !params[PUBLIC_INPUT] &&
-      resultingLocation.underground === true &&
-      !cave &&
-      (underground !== undefined || caveId !== undefined)
-    ) {
-      return { error: 'An underground point must have a cave.' };
-    }
-
     // t_point stores coordinates as numeric, read and written as strings.
     if (latitude !== undefined) {
       data.latitude = latitude === null ? null : String(latitude);
@@ -319,7 +307,21 @@ module.exports = {
 
   validatePointInput: async (params, currentPoint = null, db = null) => {
     const result = module.exports.validatePointFields(params, currentPoint);
-    if (result.error || !result.data.cave) return result;
+    if (result.error) return result;
+    const { underground, caveId } = params;
+    // A cave deletion may leave a historical point detached. Allow edits
+    // unrelated to its association or classification until it is reassociated.
+    const cave = caveId === undefined ? currentPoint?.cave : caveId;
+    if (
+      !params[PUBLIC_INPUT] &&
+      (underground ?? currentPoint?.underground) === true &&
+      !cave &&
+      (underground !== undefined || caveId !== undefined)
+    ) {
+      return { error: 'An underground point must have a cave.' };
+    }
+
+    if (!result.data.cave) return result;
     const error = await validateCave(result.data.cave, db);
     return error ? { error, missingCave: true } : result;
   },

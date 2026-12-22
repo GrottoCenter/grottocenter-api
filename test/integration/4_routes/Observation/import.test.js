@@ -22,7 +22,7 @@ const VALID_PROFILE = JSON.stringify({
   timezone: 'Europe/Paris',
   authorIds: [1],
   licenseId: 1,
-  caveId: 1,
+  networkId: 1,
   columnMappings: [
     { columnIndex: 0, role: 'timestamp', timestampType: 'datetime' },
     { columnIndex: 1, role: 'measurement', sensorConfigurationId: 1 },
@@ -196,7 +196,7 @@ describe('POST /api/v1/observations/import - E2E pipeline (EntityBuilder stubbed
       timezone: 'Europe/Paris',
       authorIds: [99999],
       licenseId: 99999,
-      caveId: 99999,
+      networkId: 99999,
       columnMappings: [
         { columnIndex: 0, role: 'timestamp', timestampType: 'datetime' },
         { columnIndex: 1, role: 'measurement', sensorConfigurationId: 99999 },
@@ -349,7 +349,7 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
   const submit = async (location, status = 200) => {
     const profile = {
       ...JSON.parse(VALID_PROFILE),
-      caveId: undefined,
+      networkId: undefined,
       ...location,
     };
     const res = await supertest(sails.hooks.http.app)
@@ -397,7 +397,7 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
       await TPoint.updateOne({ id: pointId }).set({ label: 'Renamed' });
       const second = await submit({
         pointId,
-        caveId: cave,
+        networkId: cave ?? undefined,
         pointLabel: 'Station',
         latitude: 40,
         longitude: 50,
@@ -430,7 +430,7 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
       latitude: 40,
       longitude: 50,
       newPoint: {
-        caveId: 1,
+        networkId: 1,
         label: ' Station ',
         underground: true,
         description: `  ${markdown}  `,
@@ -480,8 +480,46 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
     should(geocode.calledOnceWithExactly(result.pointId, 'point')).be.true();
   });
 
-  it('imports directly on a cave', async () => {
-    const result = await submit({ caveId: 1 });
+  it('rejects legacy caveId even when null or combined with a valid target', async () => {
+    for (const [location, field] of [
+      [{ caveId: 1 }, 'caveId'],
+      [{ pointId: 1, caveId: null }, 'caveId'],
+      [{ networkId: 1, caveId: 1 }, 'caveId'],
+      [
+        { newPoint: { label: 'Station', underground: true, caveId: 1 } },
+        'newPoint.caveId',
+      ],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      const result = await submit(location, 400);
+      should(result.code).equal('IMPORT_VALIDATION_ERROR');
+      should(result.metadata.details[0].message).containEql(field);
+    }
+    should(upload.called).be.false();
+  });
+
+  it('resolves an entrance distinct from its cave in all three modes', async () => {
+    const direct = await submit({ entranceId: 3 });
+    should(direct.pointId).be.null();
+    const created = await submit({
+      newPoint: { label: 'Station', underground: true, entranceId: 3 },
+    });
+    should(await TPoint.findOne({ id: created.pointId })).match({ cave: 2 });
+    const reused = await submit({ pointId: created.pointId, entranceId: 3 });
+    should(reused.pointId).equal(created.pointId);
+    for (const result of [direct, created, reused]) {
+      // eslint-disable-next-line no-await-in-loop
+      const [observation, document] = await Promise.all([
+        TObservation.findOne({ id: result.observationId }),
+        TDocument.findOne({ id: result.documentId }),
+      ]);
+      should(observation).match({ cave: 2, point: result.pointId });
+      should(document).match({ cave: 2, point: result.pointId });
+    }
+  });
+
+  it('imports directly on a network', async () => {
+    const result = await submit({ networkId: 1 });
     should(result.pointId).be.null();
     should(await TObservation.findOne({ id: result.observationId })).match({
       point: null,
@@ -500,15 +538,17 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
     should(inferred.metadata.details[0].message).startWith(
       `pointId: Cave ${caveId} of point ${pointId} `
     );
-    const explicit = await submit({ pointId, caveId }, 400);
-    should(explicit.metadata.details[0].message).startWith('caveId:');
+    const explicit = await submit({ pointId, networkId: caveId }, 400);
+    should(explicit.metadata.details[0].message).startWith('networkId:');
     const creation = await submit(
       {
-        newPoint: { label: 'Station', underground: true, caveId },
+        newPoint: { label: 'Station', underground: true, networkId: caveId },
       },
       400
     );
-    should(creation.metadata.details[0].message).startWith('newPoint.caveId:');
+    should(creation.metadata.details[0].message).startWith(
+      'newPoint.networkId:'
+    );
   });
 
   it('refuses missing, deleted and mismatched references without falling back', async () => {
@@ -519,9 +559,18 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
     for (const location of [
       { pointId: deleted },
       { pointId: 2147483647, pointLabel: 'Station' },
-      { pointId: standalone, caveId: 1 },
-      { pointId: attached, caveId: 2 },
-      { newPoint: { label: 'Station', underground: true, caveId: 2147483647 } },
+      { pointId: standalone, networkId: 1 },
+      { pointId: attached, entranceId: 3 },
+      { pointId: attached, networkId: 3 },
+      { networkId: 2 },
+      { entranceId: 1 },
+      {
+        newPoint: {
+          label: 'Station',
+          underground: true,
+          networkId: 2147483647,
+        },
+      },
     ]) {
       // eslint-disable-next-line no-await-in-loop
       const result = await submit(location, 400);
@@ -532,13 +581,13 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
   });
 
   it('rejects legacy labels, mixed instructions and invalid locations', async () => {
-    const newPoint = { label: 'Station', underground: true, caveId: 1 };
+    const newPoint = { label: 'Station', underground: true, networkId: 1 };
     for (const location of [
-      { pointLabel: 'Station', caveId: 1 },
-      { pointId: null, caveId: 1 },
+      { pointLabel: 'Station', networkId: 1 },
+      { pointId: null, networkId: 1 },
       { pointId: 1, newPoint },
       { newPoint: { ...newPoint, underground: false } },
-      { newPoint: { ...newPoint, caveId: null } },
+      { newPoint: { ...newPoint, networkId: null } },
     ]) {
       // eslint-disable-next-line no-await-in-loop
       const result = await submit(location, 400);

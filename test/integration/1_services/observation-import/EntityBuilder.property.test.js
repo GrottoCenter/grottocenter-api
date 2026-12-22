@@ -52,7 +52,7 @@ function buildParsedData(timestamps, columnIndices) {
 function buildProfile(columnIndices, overrides = {}) {
   return {
     timezone: 'Europe/Paris',
-    newPoint: { label: 'Test Point', caveId: 1, underground: true },
+    newPoint: { label: 'Test Point', networkId: 1, underground: true },
     authorIds: [7],
     licenseId: 1,
     dataQuality: 'raw',
@@ -134,6 +134,9 @@ function installStubs({
   });
 
   // --- TPoint ---
+  sinon
+    .stub(sails.services.pointassociationservice, 'resolve')
+    .resolves({ caveId: 1 });
   sinon.stub(CaveLifecycleService, 'lockCaveForScientificWrite').resolves(true);
   sinon.stub(TPoint, 'create').callsFake(() => ({
     usingConnection: () => ({

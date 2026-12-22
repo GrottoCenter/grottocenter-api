@@ -22,7 +22,8 @@ represented by its network. A point may be detached even when underground.
 When attaching a free point from Science, use the authenticated `canAssociate`
 flag and send `onlyIfDetached: true` with the target on PATCH. A concurrent
 attachment returns 409. A null `association` alone does not prove the point is free.
-The observation import profile keeps its own `caveId` and `newPoint` requirements.
+[Observation imports](scientific-data-lifecycle.md#imports) use the same two IDs.
+Omit unused IDs in an import. A new underground point requires a target there.
 
 ## Drawings
 

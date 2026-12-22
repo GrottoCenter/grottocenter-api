@@ -23,7 +23,10 @@
 const CaveLifecycleService = require('../CaveLifecycleService');
 const PointService = require('../PointService');
 const PartitionManager = require('./PartitionManager');
-const { missingCaveMessage } = require('./ReferenceValidator');
+const {
+  missingCaveMessage,
+  resolveAssociation,
+} = require('./ReferenceValidator');
 
 const BATCH_SIZE = 1000;
 
@@ -97,7 +100,7 @@ const buildProfileWithMetadata = (
       },
     };
   }),
-  metadata: importResult,
+  metadata: { ...importResult, caveId: resolvedEntities.cave?.id ?? null },
 });
 
 const resolveQuantityKindCode = (sensorConfig) => {
@@ -289,9 +292,18 @@ const processColumn = async ({
 // Re-read the current snapshot under the lock. A move since validation
 // invalidates the cave we locked, including a move to or from no cave.
 const resolvePoint = async (profile, caveId, authorId, db, now) => {
+  // The same entrance can still be eligible after moving to another cave.
+  const target = await resolveAssociation(profile, db);
+  if (target.error) throw importFailure('IMPORT_REFERENCE_ERROR', target.error);
+  if (target.field && target.caveId !== caveId) {
+    throw importFailure(
+      'IMPORT_REFERENCE_ERROR',
+      `${target.field}: Association changed during import`
+    );
+  }
   if (profile.newPoint) {
     const result = await PointService.createPointInTransaction(
-      profile.newPoint,
+      { ...profile.newPoint, caveId },
       authorId,
       db,
       now
@@ -299,7 +311,7 @@ const resolvePoint = async (profile, caveId, authorId, db, now) => {
     if (result.missingCave) {
       throw importFailure(
         'IMPORT_REFERENCE_ERROR',
-        missingCaveMessage(profile, profile.newPoint.caveId)
+        missingCaveMessage(profile, caveId, target.field)
       );
     }
     if (result.error) {
@@ -312,6 +324,7 @@ const resolvePoint = async (profile, caveId, authorId, db, now) => {
   }
 
   if (
+    !target.field &&
     caveId &&
     !(await CaveLifecycleService.lockCaveForScientificWrite(caveId, db))
   ) {

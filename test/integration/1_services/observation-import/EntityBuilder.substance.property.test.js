@@ -31,6 +31,9 @@ function installStubs({ timeSeriesBaseId }) {
     transaction: async (fn) => fn('mock-db-connection'),
   });
 
+  sinon
+    .stub(sails.services.pointassociationservice, 'resolve')
+    .resolves({ caveId: 1 });
   sinon.stub(CaveLifecycleService, 'lockCaveForScientificWrite').resolves(true);
   sinon.stub(TName, 'findOne').callsFake(() => ({
     usingConnection: () => Promise.resolve(null),
@@ -241,7 +244,7 @@ describe('EntityBuilder - Property 5: Denormalized substance propagation', () =>
 
           const profile = {
             timezone: 'UTC',
-            caveId: 1,
+            networkId: 1,
             authorId: 7,
             licenseId: 1,
             dataQuality: 'raw',
@@ -333,7 +336,7 @@ describe('EntityBuilder - Property 5: Denormalized substance propagation', () =>
 
           const profile = {
             timezone: 'UTC',
-            caveId: 1,
+            networkId: 1,
             authorId: 7,
             licenseId: 1,
             dataQuality: 'raw',
@@ -422,7 +425,7 @@ describe('EntityBuilder - Property 5: Denormalized substance propagation', () =>
 
           const profile = {
             timezone: 'UTC',
-            caveId: 1,
+            networkId: 1,
             authorId: 7,
             licenseId: 1,
             dataQuality: 'raw',

@@ -11708,8 +11708,8 @@ paths:
         Accepts a raw CSV/TSV/TXT data file and a profile JSON describing how to
         parse it. Performs an atomic ETL operation creating the full observation
         data chain (optional point, observation, document, time series and measurements).
-        Choose a cave only, select an existing point by ID, or create a point
-        explicitly. See `ObservationImportProfile` for examples and migration
+        Choose an entrance or network directly, select an existing point by ID,
+        or create a point explicitly. See `ObservationImportProfile` for examples and migration
         from label-based imports.
 
         Devices and sensor configurations must exist before import — they are not
@@ -11744,7 +11744,7 @@ paths:
                     See the ObservationImportProfile schema for the full structure.
                     Key fields: encoding, headerRow, skipFirstRows, skipLastRows,
                     timezone, dateFormat/dateOnlyFormat/timeOnlyFormat, numberLocale,
-                    columnMappings, caveId/pointId/newPoint, authorIds, licenseId,
+                    columnMappings, entranceId/networkId/pointId/newPoint, authorIds, licenseId,
                     documentTitle, documentLanguage, observationName, dataQuality,
                     samplingIntervalSeconds.
 
@@ -11765,12 +11765,12 @@ paths:
                   pointId:
                     type: integer
                     nullable: true
-                    description: Selected or created point ID, null for a cave-only import.
+                    description: Selected or created point ID, null for an import without a point.
                   documentId:
                     type: integer
                     description: |
                       ID of the dataset document linked to the same point and
-                      cave as the observation. A cave-only import links the
+                      cave as the observation. An import without a point links the
                       document to the cave alone.
                   timeSeriesMap:
                     type: object
@@ -11800,8 +11800,8 @@ paths:
             - IMPORT_MALFORMED_PROFILE: The `profile` field is not valid JSON
             - IMPORT_FILE_TOO_LARGE: The file is over 20 MB (a request body over 22 MB is answered 413 instead)
             - IMPORT_LIMIT_EXCEEDED: The file has more than 200,000 data rows, a line of more than 100 columns or 10,000 characters, or more than 1,000,000 cells; reading stops at the first line over the limit, which the message names
-            - IMPORT_VALIDATION_ERROR: Invalid profile, conflicting locations, legacy label without an ID, or invalid newPoint fields
-            - IMPORT_REFERENCE_ERROR: Missing or deleted reference, point/cave mismatch, or a point moved or cave removed during import
+            - IMPORT_VALIDATION_ERROR: Invalid profile, obsolete caveId, conflicting locations, legacy label without an ID, or invalid newPoint fields
+            - IMPORT_REFERENCE_ERROR: Missing, deleted, ineligible or mismatched association, or a location changed during import
             - IMPORT_PARSE_ERROR: File cannot be parsed (encoding, delimiter, empty)
             - IMPORT_TIMESTAMP_ERROR: Timestamp columns missing, unpaired, format mismatch, or epoch value out of range (1900–2100)
             - IMPORT_CONVERSION_ERROR: SI unit conversion failure or measurement column index not found in parsed data
@@ -15854,6 +15854,27 @@ components:
           description: 'Trace ID for support and debugging. The value matches X-Trace-Id in the response header.'
           example: '3b241101-e2bb-4255-8caf-4136c566a962.01932e9e-1234-7000-8000-abcdef123456'
 
+    ImportAssociation:
+      type: object
+      description: >-
+        Omit unused fields. An entrance must be the sole active entrance of its
+        cave. A network must have at least two active entrances. The read-only
+        association object and the legacy caveId field are rejected, even if null.
+      not:
+        anyOf:
+          - required: [caveId]
+          - required: [association]
+          - required: [entranceId, networkId]
+      properties:
+        entranceId:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        networkId:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+
     ObservationImportProfile:
       type: object
       description: |
@@ -15861,17 +15882,19 @@ components:
         Passed as a JSON string in the multipart `profile` field.
         Use one of these locations. Examples omit the other required fields.
 
-        - Cave only: `{"caveId":42}`.
+        - Without a point: `{"entranceId":101}` or `{"networkId":42}`.
         - Existing point: `{"pointId":123}`. Its stored label, coordinates
-          and cave (possibly none) are copied to the observation. A non-null
-          root `caveId` must match. Detached and unclassified points are allowed.
-        - New underground point: `{"newPoint":{"label":"Upstream siphon","underground":true,"caveId":42,"description":"**Station A**\n\nAbove the high-water mark."}}`.
+          and cave (possibly none) are copied to the observation. An optional
+          root `entranceId` or `networkId` must match the existing association
+          and never changes it. Detached and unclassified points are allowed.
+        - New underground point: `{"newPoint":{"label":"Upstream siphon","underground":true,"networkId":42,"description":"**Station A**\n\nAbove the high-water mark."}}`.
         - New surface point: `{"newPoint":{"label":"Gauge","underground":false,"latitude":0,"longitude":0}}`.
 
         Creation always makes a fresh point, even when labels match. Replace
         `newPoint` with the returned `pointId` to reuse it on subsequent imports.
         Omit unused `pointId` and `newPoint` fields. Explicit `null` is invalid for both.
-        Never combine `newPoint` with a non-null root `caveId`.
+        With `newPoint`, supply the association inside that object only.
+        Never send `caveId` or `newPoint.caveId`, including in saved profiles.
         A non-blank root `pointLabel` requires `pointId` or `newPoint` and is
         ignored in both modes. Root coordinates and `locationMode` never
         determine the location.
@@ -15880,12 +15903,14 @@ components:
         - columnMappings
         - authorIds
         - licenseId
+      allOf:
+        - $ref: '#/components/schemas/ImportAssociation'
       oneOf:
-        - title: Cave only
-          required: [caveId]
+        - title: Entrance or network without a point
+          anyOf:
+            - required: [entranceId]
+            - required: [networkId]
           properties:
-            caveId:
-              type: integer
             pointLabel:
               type: string
               nullable: true
@@ -15901,12 +15926,10 @@ components:
         - title: Create a point
           required: [newPoint]
           not:
-            required: [pointId]
-          properties:
-            caveId:
-              type: integer
-              nullable: true
-              enum: [null]
+            anyOf:
+              - required: [pointId]
+              - required: [entranceId]
+              - required: [networkId]
       properties:
         encoding:
           type: string
@@ -15998,12 +16021,6 @@ components:
                 minimum: 1
                 maximum: 2147483647
                 description: Required when role is "measurement". Must be a positive integer.
-        caveId:
-          type: integer
-          minimum: 1
-          maximum: 2147483647
-          description: Cave-only target or consistency check for an existing point.
-          nullable: true
         pointId:
           type: integer
           minimum: 1
@@ -16015,7 +16032,7 @@ components:
           type: string
           nullable: true
           deprecated: true
-          description: Ignored with pointId or newPoint. Must be blank or omitted for cave-only imports.
+          description: Ignored with pointId or newPoint. Must be blank or omitted for imports without a point.
         latitude:
           type: number
           nullable: true
@@ -16467,9 +16484,10 @@ components:
     ImportPointCreate:
       description: >-
         A non-blank label and explicit classification are required. Underground
-        points require an active cave and may omit both coordinates. Surface
-        points require both coordinates, including when a cave is given.
+        points require an entranceId or networkId and may omit both coordinates.
+        Surface points require both coordinates and may omit the association.
       allOf:
+        - $ref: '#/components/schemas/ImportAssociation'
         - $ref: '#/components/schemas/PointLocationFields'
         - type: object
           required:
@@ -16486,19 +16504,14 @@ components:
               description: >-
                 Markdown source stored on the point. Trimmed with internal line
                 breaks preserved. Blank or `null` clears it.
-            caveId:
-              type: integer
-              minimum: 1
-              maximum: 2147483647
-              nullable: true
           oneOf:
-            - required: [caveId]
+            - anyOf:
+                - required: [entranceId]
+                - required: [networkId]
               properties:
                 underground:
                   type: boolean
                   enum: [true]
-                caveId:
-                  type: integer
               oneOf:
                 - properties:
                     latitude:

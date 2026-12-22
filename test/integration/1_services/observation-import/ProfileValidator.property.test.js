@@ -91,7 +91,7 @@ const minimalValidProfileArb = fc.record({
       )
     )
     .map((cols) => (Array.isArray(cols) ? cols : [cols])),
-  caveId: idArb,
+  networkId: idArb,
 });
 
 // ---------------------------------------------------------------------------
@@ -138,7 +138,7 @@ const VIOLATIONS = [
     name: 'no location',
     apply: (p) => {
       const q = { ...p };
-      delete q.caveId;
+      delete q.networkId;
       return q;
     },
   },
@@ -242,7 +242,7 @@ function countExpectedProfileErrors(profile) {
   }
 
   // These generated profiles only use cave locations.
-  if (profile.caveId == null) count += 1;
+  if (profile.networkId == null) count += 1;
 
   // numberLocale (only if provided)
   if (
@@ -362,7 +362,7 @@ const profileWithTimezone = (tz) => ({
   timezone: tz,
   authorIds: [1],
   licenseId: 1,
-  caveId: 1,
+  networkId: 1,
   columnMappings: [
     { columnIndex: 0, role: 'timestamp', timestampType: 'datetime' },
     { columnIndex: 1, role: 'measurement', sensorConfigurationId: 5 },
