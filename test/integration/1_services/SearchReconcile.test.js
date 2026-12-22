@@ -112,6 +112,28 @@ describe('search reconciliation', () => {
       should(exportStub.args.map(([name]) => name)).eql(COLLECTIONS);
     });
 
+    it('reconciles only the listed collections', async () => {
+      await reconcile({ collections: ['entrances', 'devices'] });
+
+      should([...new Set(syncStub.args.map(([name]) => name))]).eql([
+        'entrances',
+        'devices',
+      ]);
+      should(exportStub.args.map(([name]) => name)).eql([
+        'entrances',
+        'devices',
+      ]);
+    });
+
+    it('reconciles nothing when a listed collection is unknown', async () => {
+      await reconcile({
+        collections: ['devices', 'device'],
+      }).should.be.rejectedWith('Unknown search collection device');
+
+      should(syncStub.called).be.false();
+      should(exportStub.called).be.false();
+    });
+
     it('goes on with the other collections when one fails, then throws', async () => {
       syncStub.withArgs('caves').rejects(new Error('Typesense unreachable'));
 

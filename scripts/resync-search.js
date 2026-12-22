@@ -15,15 +15,27 @@
  *   node scripts/resync-search.js               # Rebuild + reconcile
  *   node scripts/resync-search.js --reconcile   # Reconcile only
  *   node scripts/resync-search.js --export      # Also write the file export
+ *   node scripts/resync-search.js --only entrances,caves
+ *     # Rebuild + reconcile these collections only (combines with --reconcile)
  */
 
 const sailsApp = require('sails');
 const { makeDbSync } = require('../api/dbSync/dbSync');
 const { makeDbExport } = require('../api/dbSync/dbExport');
-const { reconcile } = require('../api/dbSync/reconcile');
+const { reconcile, COLLECTIONS } = require('../api/dbSync/reconcile');
+const { parseOnlyArg } = require('../api/dbSync/resyncArgs');
 
 const withExport = process.argv.includes('--export');
 const reconcileOnly = process.argv.includes('--reconcile');
+
+// Checked before Sails lifts: a typo must not start a full resync
+let collections;
+try {
+  collections = parseOnlyArg(process.argv.slice(2), COLLECTIONS) ?? undefined;
+} catch (e) {
+  console.error(`[resync] ${e.message}`);
+  process.exit(1);
+}
 
 const loadConfig = { hooks: { views: false, sockets: false, http: false } };
 
@@ -63,10 +75,12 @@ sailsApp.load(loadConfig, async (err) => {
   let exitCode = 0;
   try {
     sails.log.info(
-      `[resync] Starting manual resync (reconcile only: ${reconcileOnly}, file export: ${withExport})`
+      `[resync] Starting manual resync (reconcile only: ${reconcileOnly}, file export: ${withExport}, collections: ${
+        collections?.join(', ') ?? 'all'
+      })`
     );
-    if (!reconcileOnly) await makeDbSync();
-    await reconcile();
+    if (!reconcileOnly) await makeDbSync({ collections });
+    await reconcile({ collections });
     if (withExport) await makeDbExport();
   } catch (e) {
     sails.log.error('[resync] Failed:', e);

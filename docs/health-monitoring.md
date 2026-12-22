@@ -92,7 +92,8 @@ contains `"status":"healthy"` for the database service, so it would never fire.
 
 ## When you add a field to a search schema
 
-Adding a field to an entity's `search.schema` needs a full resync right after the deploy
-(`node scripts/resync-search.js`, see the PR's **Deployment** section). `/health` reports
-`degraded` until it is done, and returns to `healthy` within 10 s of the new collection
-going live.
+Adding a field to an entity's `search.schema` needs a resync of that collection right after
+the deploy (`node scripts/resync-search.js --only <collection>`, see the PR's **Deployment**
+section). A resync of every collection also works but loads the search server for longer.
+`/health` reports `degraded` until it is done, and returns to `healthy` within 10 s of the
+new collection going live.

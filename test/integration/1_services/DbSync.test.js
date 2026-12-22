@@ -49,6 +49,29 @@ describe('DbSync', () => {
       should(switchAliasStub.getCalls().map((c) => c.args[0])).eql(names);
     });
 
+    it('rebuilds only the listed collections, in the usual order', async () => {
+      await makeDbSync({ collections: ['documents', 'entrances'] });
+
+      should(createCollectionStub.getCalls().map((c) => c.args[0].name)).eql([
+        'entrances',
+        'documents',
+      ]);
+      should(switchAliasStub.getCalls().map((c) => c.args[0])).eql([
+        'entrances',
+        'documents',
+      ]);
+    });
+
+    it('rebuilds nothing when a listed collection is unknown', async () => {
+      await makeDbSync({
+        collections: ['entrances', 'entrance'],
+      }).should.be.rejectedWith(/Unknown search collection entrance \(/);
+
+      should(createCollectionStub.called).be.false();
+      should(importDocumentsStub.called).be.false();
+      should(switchAliasStub.called).be.false();
+    });
+
     it('imports the fixture rows into the timestamped collections', async () => {
       await makeDbSync();
 
