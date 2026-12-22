@@ -27,11 +27,26 @@ describe('Location restore features', () => {
         .expect(404, done);
     });
 
-    it('should return 404 on non-deleted location', (done) => {
-      supertest(sails.hooks.http.app)
-        .post('/api/v1/locations/1/restore')
-        .set('Authorization', moderatorToken)
-        .expect(404, done);
+    it('should return 404 on non-deleted location', async () => {
+      // Its own location: fixture rows can be soft-deleted by earlier tests
+      // (PUT /entrances/1/new-entities with `locations: []`).
+      const location = await TLocation.create({
+        author: 1,
+        entrance: 1,
+        language: 'eng',
+      }).fetch();
+
+      try {
+        await supertest(sails.hooks.http.app)
+          .post(`/api/v1/locations/${location.id}/restore`)
+          .set('Authorization', moderatorToken)
+          .expect(404);
+
+        const unchanged = await TLocation.findOne(location.id);
+        unchanged.isDeleted.should.be.false();
+      } finally {
+        await TLocation.destroyOne(location.id);
+      }
     });
 
     it('should return 200 to an administrator without the Moderator role and restore deleted location', async () => {
