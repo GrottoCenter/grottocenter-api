@@ -63,6 +63,13 @@ module.exports = {
       model: 'TDocument',
     },
 
+    modelPreviewPath: {
+      type: 'string',
+      allowNull: true,
+      columnName: 'model_preview_path',
+      maxLength: 1000,
+    },
+
     thumbnailSmall: {
       type: 'string',
       allowNull: true,

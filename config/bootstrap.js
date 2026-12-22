@@ -125,10 +125,10 @@ module.exports.bootstrap = async function (done) {
 
   // Rendered previews of uploaded GLB models
   try {
-    await sails.services.glbthumbnailqueueservice.start();
+    await sails.services.glbprocessingqueueservice.start();
   } catch (err) {
-    sails.log.error('Failed to start GlbThumbnailQueueService:', err.message);
-    sails.log.warn('GLB uploads will have no thumbnail');
+    sails.log.error('Failed to start GlbProcessingQueueService:', err.message);
+    sails.log.warn('GLB uploads will have no previews');
   }
 
   // Real-time search indexing from the outbox the database triggers fill

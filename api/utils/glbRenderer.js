@@ -12,13 +12,18 @@
  *   morph targets, instancing and texture transforms are ignored.
  */
 
-const path = require('path');
-const { Worker } = require('worker_threads');
 const { NodeIO } = require('@gltf-transform/core');
 const { ALL_EXTENSIONS } = require('@gltf-transform/extensions');
 const draco3d = require('draco3dgltf');
 const { MeshoptDecoder } = require('meshoptimizer');
 const sharp = require('sharp');
+const {
+  GlbRenderError,
+  readGlbJson,
+  accessorCount,
+  declaredBytes,
+} = require('./glbValidation');
+const runGlbWorker = require('./runGlbWorker');
 
 const WIDTH = 2048;
 const HEIGHT = 1536;
@@ -53,72 +58,10 @@ const FOV_Y = (40 * Math.PI) / 180;
 const AZIMUTH = (35 * Math.PI) / 180;
 const ELEVATION = (25 * Math.PI) / 180;
 const AMBIENT = 0.45;
-const WORKER_TIMEOUT_MS = 2 * 60 * 1000;
-// Pixel and texture buffers live outside the V8 heap; the heap only holds the
-// parsed glTF document
-const WORKER_MAX_HEAP_MB = 512;
-
 const MODE_TRIANGLES = 4;
 const MODE_TRIANGLE_STRIP = 5;
 const MODE_TRIANGLE_FAN = 6;
 const TRIANGLE_MODES = [MODE_TRIANGLES, MODE_TRIANGLE_STRIP, MODE_TRIANGLE_FAN];
-
-const GLB_MAGIC = 0x46546c67; // 'glTF'
-const GLB_JSON_CHUNK = 0x4e4f534a; // 'JSON'
-const COMPONENT_BYTES = {
-  5120: 1,
-  5121: 1,
-  5122: 2,
-  5123: 2,
-  5125: 4,
-  5126: 4,
-};
-const TYPE_COMPONENTS = {
-  SCALAR: 1,
-  VEC2: 2,
-  VEC3: 3,
-  VEC4: 4,
-  MAT2: 4,
-  MAT3: 9,
-  MAT4: 16,
-};
-
-class GlbRenderError extends Error {}
-
-/**
- * Read the JSON chunk of a GLB without decoding anything else.
- * @returns {object|null} null when the buffer is not a GLB (left to the parser)
- */
-const readGlbJson = (glbBuffer) => {
-  const buffer = Buffer.from(
-    glbBuffer.buffer,
-    glbBuffer.byteOffset,
-    glbBuffer.byteLength
-  );
-  if (buffer.length < 20 || buffer.readUInt32LE(0) !== GLB_MAGIC) return null;
-  const jsonLength = buffer.readUInt32LE(12);
-  if (
-    buffer.readUInt32LE(16) !== GLB_JSON_CHUNK ||
-    20 + jsonLength > buffer.length
-  ) {
-    return null;
-  }
-  try {
-    return JSON.parse(buffer.toString('utf8', 20, 20 + jsonLength));
-  } catch (err) {
-    return null;
-  }
-};
-
-const nonNegativeInteger = (value, what) => {
-  if (!Number.isSafeInteger(value) || value < 0) {
-    throw new GlbRenderError(`Model has an invalid ${what}`);
-  }
-  return value;
-};
-
-const accessorCount = (accessor) =>
-  nonNegativeInteger(accessor && accessor.count, 'accessor');
 
 // Bytes the renderer allocates for one mesh instance of a primitive
 const primitiveGeometryBytes = (vertices, triangles) =>
@@ -144,22 +87,7 @@ const checkAttributeCounts = (counts, vertices) => {
 const checkDeclaredSizes = (json) => {
   const accessors = json.accessors || [];
 
-  let decodedBytes = 0;
-  accessors.forEach((accessor) => {
-    const components = TYPE_COMPONENTS[accessor.type] || 16;
-    const bytes = COMPONENT_BYTES[accessor.componentType] || 4;
-    decodedBytes += accessorCount(accessor) * components * bytes;
-  });
-  // Every meshopt view is decoded into count × byteStride bytes, whether an
-  // accessor uses it or not
-  (json.bufferViews || []).forEach((view) => {
-    const meshopt = view.extensions && view.extensions.EXT_meshopt_compression;
-    if (meshopt) {
-      decodedBytes +=
-        nonNegativeInteger(meshopt.count, 'buffer view') *
-        nonNegativeInteger(meshopt.byteStride, 'buffer view');
-    }
-  });
+  const decodedBytes = declaredBytes(json);
   if (decodedBytes > MAX_DECODED_BYTES) {
     throw new GlbRenderError(
       `Model declares ${Math.round(decodedBytes / MiB)} MiB of data, more than ${MAX_DECODED_BYTES / MiB} MiB`
@@ -714,7 +642,11 @@ const rasterize = (primitives, camera) => {
  * @throws {Error} When the file is not a readable GLB
  */
 const renderGlb = async (glbBuffer) => {
-  const bytes = new Uint8Array(glbBuffer);
+  const bytes = new Uint8Array(
+    glbBuffer.buffer,
+    glbBuffer.byteOffset,
+    glbBuffer.byteLength
+  );
   const json = readGlbJson(bytes);
   if (json) checkDeclaredSizes(json);
   const io = await getIO();
@@ -740,51 +672,8 @@ const renderGlb = async (glbBuffer) => {
  * @throws {GlbRenderError} When the model cannot be rendered, the worker
  *   crashes or the rendering times out
  */
-const renderGlbInWorker = (glbBuffer, { timeoutMs = WORKER_TIMEOUT_MS } = {}) =>
-  new Promise((resolve, reject) => {
-    const worker = new Worker(path.join(__dirname, 'glbRenderWorker.js'), {
-      workerData: { glb: glbBuffer },
-      resourceLimits: { maxOldGenerationSizeMb: WORKER_MAX_HEAP_MB },
-    });
-    let settled = false;
-    let timer = null;
-    const settle = (fn, value) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      worker.terminate();
-      fn(value);
-    };
-    timer = setTimeout(
-      () =>
-        settle(
-          reject,
-          new GlbRenderError(`Rendering timed out after ${timeoutMs} ms`)
-        ),
-      timeoutMs
-    );
-    worker.on('message', ({ png, error }) => {
-      if (error) {
-        settle(
-          reject,
-          error.name === GlbRenderError.name
-            ? new GlbRenderError(error.message)
-            : new Error(error.message)
-        );
-      } else {
-        settle(resolve, Buffer.from(png));
-      }
-    });
-    worker.on('error', (err) =>
-      settle(reject, new GlbRenderError(`Render worker failed: ${err.message}`))
-    );
-    worker.on('exit', (code) =>
-      settle(
-        reject,
-        new GlbRenderError(`Render worker exited with code ${code}`)
-      )
-    );
-  });
+const renderGlbInWorker = (glbBuffer, options) =>
+  runGlbWorker('Rendering', glbBuffer, options);
 
 module.exports = {
   WIDTH,
