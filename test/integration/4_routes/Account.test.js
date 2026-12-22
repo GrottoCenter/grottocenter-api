@@ -64,7 +64,10 @@ describe('Account features', () => {
       it('should return code 409', (done) => {
         supertest(sails.hooks.http.app)
           .patch('/api/v1/account')
-          .send({ email: 'admin1@admin1.com' })
+          .send({
+            email: 'admin1@admin1.com',
+            currentPassword: AuthTokenService.TEST_PASSWORD,
+          })
           .set('Authorization', userToken)
           .set('Content-type', 'application/json')
           .set('Accept', 'application/json')
@@ -75,7 +78,10 @@ describe('Account features', () => {
       it('should store email in pendingMail and return code 204', async () => {
         await supertest(sails.hooks.http.app)
           .patch('/api/v1/account')
-          .send({ email: 'newmail@newmail.com' })
+          .send({
+            email: 'newmail@newmail.com',
+            currentPassword: AuthTokenService.TEST_PASSWORD,
+          })
           .set('Authorization', userToken)
           .set('Content-type', 'application/json')
           .set('Accept', 'application/json')

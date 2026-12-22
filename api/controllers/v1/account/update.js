@@ -6,8 +6,9 @@ const {
 } = require('../../../utils/caverCustomMessage');
 
 // Fields that can be updated via this endpoint. `currentPassword` is handled
-// as an out-of-band credential (required when changing password) and is not
-// persisted — it is listed here only so it passes the unknown-property guard.
+// as an out-of-band credential (required when changing the password or the
+// email) and is not persisted — it is listed here only so it passes the
+// unknown-property guard.
 const UPDATABLE_PROPERTIES = [
   'currentPassword',
   'customMessage',
@@ -20,8 +21,23 @@ const UPDATABLE_PROPERTIES = [
   'surname',
 ];
 
+const CURRENT_PASSWORD_INCORRECT = 'Current password is incorrect.';
+
+// Checks the current password sent along a sensitive change: 'missing',
+// 'mismatch', or null when it matches the caver's.
+const checkCurrentPassword = async (caver, currentPassword) => {
+  if (!currentPassword || typeof currentPassword !== 'string') {
+    return 'missing';
+  }
+  if (!(await AuthService.verifyPassword(caver.password, currentPassword))) {
+    return 'mismatch';
+  }
+  return null;
+};
+
 module.exports = async (req, res) => {
   const updates = {};
+  let isCurrentPasswordVerified = false;
   let verificationEmail = null;
   let cancelsPendingEmail = false;
   let caver = null;
@@ -70,6 +86,24 @@ module.exports = async (req, res) => {
       updates.activationCode = null;
       updates.mailIsValid = true;
     } else {
+      // A session token alone must not be enough to move the account to
+      // another mailbox (password resets would then go there). Checked before
+      // the uniqueness lookup, which would otherwise tell a token holder
+      // whether an address has an account.
+      const passwordError = await checkCurrentPassword(
+        caver,
+        req.body.currentPassword
+      );
+      if (passwordError === 'missing') {
+        return res.badRequest(
+          'You must provide your current password to change your email.'
+        );
+      }
+      if (passwordError === 'mismatch') {
+        return res.forbidden(CURRENT_PASSWORD_INCORRECT);
+      }
+      isCurrentPasswordVerified = true;
+
       // Check uniqueness against both mail and pendingMail (exclude self)
       const alreadyInUse = await TCaver.findOne({
         id: { '!=': req.token.id },
@@ -108,17 +142,19 @@ module.exports = async (req, res) => {
     if (!req.body.password) {
       return res.badRequest('You must provide a password.');
     }
-    if (!req.body.currentPassword) {
-      return res.badRequest(
-        'You must provide your current password to set a new one.'
+    if (!isCurrentPasswordVerified) {
+      const passwordError = await checkCurrentPassword(
+        caver,
+        req.body.currentPassword
       );
-    }
-    const isMatch = await AuthService.verifyPassword(
-      caver.password,
-      req.body.currentPassword
-    );
-    if (!isMatch) {
-      return res.forbidden('Current password is incorrect.');
+      if (passwordError === 'missing') {
+        return res.badRequest(
+          'You must provide your current password to set a new one.'
+        );
+      }
+      if (passwordError === 'mismatch') {
+        return res.forbidden(CURRENT_PASSWORD_INCORRECT);
+      }
     }
     const validation = AuthService.validatePassword(req.body.password);
     if (!validation.valid) {

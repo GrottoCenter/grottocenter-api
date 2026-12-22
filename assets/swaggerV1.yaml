@@ -917,7 +917,11 @@ paths:
                     New password, at least 12 characters, with an uppercase letter, a lowercase letter, a digit and a special character (one of !@#$%^&*()_+-=[]{}|;:'",.<>?/~`)
                 currentPassword:
                   type: string
-                  description: Current password (required when changing password)
+                  description: >-
+                    Current password, required to change the password or to
+                    request a change to a new email address (not to cancel a
+                    pending change). Checked before the new email's
+                    availability.
                 language:
                   type: string
                   description: Preferred language as an ISO 639-3 code (e.g. "fra", "eng", "deu")
@@ -977,7 +981,7 @@ paths:
         '401':
           description: Unauthorized — valid JWT required.
         '403':
-          description: Current password is incorrect.
+          description: Current password is incorrect (sent with a new password or a new email address).
         '404':
           description: Caver not found.
         '409':
@@ -6398,7 +6402,8 @@ paths:
       security:
         - {}
         - bearerAuth: []
-      description: Update the user password by using a reset password token issued by the /forgotPassword route. A reset also clears the failed password counter, which lifts a temporary administrator login lockout caused by failed passwords. The failed TOTP counter is kept, so a lockout caused by failed TOTP codes stays in effect.
+      description: >-
+        Update the user password, either with a session (bearer token plus the current password in `currentPassword`) or with a reset password token issued by the /forgotPassword route. A session token alone is not enough. A reset also clears the failed password counter, which lifts a temporary administrator login lockout caused by failed passwords. The failed TOTP counter is kept, so a lockout caused by failed TOTP codes stays in effect.
       parameters:
         - name: password
           in: query
@@ -6408,10 +6413,16 @@ paths:
           schema:
             type: string
             minLength: 12
+        - name: currentPassword
+          in: query
+          description: Current password of the account. Required with a bearer token, ignored with a reset password token.
+          required: false
+          schema:
+            type: string
         - name: token
           in: query
-          description: Reset password token issued by the /forgotPassword route.
-          required: true
+          description: Reset password token issued by the /forgotPassword route. Required without a bearer token.
+          required: false
           schema:
             type: string
       responses:
@@ -6419,9 +6430,11 @@ paths:
           description: Successful operation
         '400':
           description: >-
-            You must provide a password and a reset password token (a string whose payload holds a numeric userId) in the body of your request. The password must have at least 12 characters, with an uppercase letter, a lowercase letter, a digit and a special character (one of !@#$%^&*()_+-=[]{}|;:'",.<>?/~`).
+            With a bearer token, the current password is missing. Otherwise you must provide a password and a reset password token (a string whose payload holds a numeric userId) in the body of your request. The password must have at least 12 characters, with an uppercase letter, a lowercase letter, a digit and a special character (one of !@#$%^&*()_+-=[]{}|;:'",.<>?/~`).
         '403':
-          description: The password reset token has expired, is invalid, was not issued for a password reset, names an unknown account, the account is banned, or the account was banned or its password changed while the reset was processed. The response is intentionally identical for all cases to prevent information leakage.
+          description: With a bearer token, the current password is incorrect. Otherwise the password reset token has expired, is invalid, was not issued for a password reset, names an unknown account, the account is banned, or the account was banned or its password changed while the reset was processed. The response is intentionally identical for all cases to prevent information leakage.
+        '404':
+          description: With a bearer token, the caver no longer exists.
         '500':
           description: The password reset token could not be verified because of an unexpected error.
 

@@ -46,7 +46,10 @@ describe('Account update - notifications', () => {
   it('should trigger notifyEmailChanged with old email when email change is verified', async () => {
     await supertest(sails.hooks.http.app)
       .patch('/api/v1/account')
-      .send({ email: 'newemail@example.com' })
+      .send({
+        email: 'newemail@example.com',
+        currentPassword: AuthTokenService.TEST_PASSWORD,
+      })
       .set('Authorization', userToken)
       .set('Accept', 'application/json')
       .expect(204);
@@ -123,7 +126,10 @@ describe('Account update - notifications', () => {
 
     await supertest(sails.hooks.http.app)
       .patch('/api/v1/account')
-      .send({ email: 'failtest@example.com' })
+      .send({
+        email: 'failtest@example.com',
+        currentPassword: AuthTokenService.TEST_PASSWORD,
+      })
       .set('Authorization', userToken)
       .set('Accept', 'application/json')
       .expect(204);

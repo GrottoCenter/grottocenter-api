@@ -46,7 +46,10 @@ describe('Change password - token revocation', () => {
 
     await supertest(sails.hooks.http.app)
       .patch('/api/v1/account/password')
-      .send({ password: NEW_PASSWORD })
+      .send({
+        password: NEW_PASSWORD,
+        currentPassword: AuthTokenService.TEST_PASSWORD,
+      })
       .set('Authorization', adminToken)
       .set('Accept', 'application/json')
       .expect(204);
@@ -77,7 +80,10 @@ describe('Change password - token revocation', () => {
 
     await supertest(sails.hooks.http.app)
       .patch('/api/v1/account/password')
-      .send({ password: NEW_PASSWORD })
+      .send({
+        password: NEW_PASSWORD,
+        currentPassword: AuthTokenService.TEST_PASSWORD,
+      })
       .set('Authorization', userToken)
       .set('Accept', 'application/json')
       .expect(204);
@@ -112,7 +118,10 @@ describe('Change password - token revocation', () => {
 
     await supertest(sails.hooks.http.app)
       .patch('/api/v1/account/password')
-      .send({ password: NEW_PASSWORD })
+      .send({
+        password: NEW_PASSWORD,
+        currentPassword: AuthTokenService.TEST_PASSWORD,
+      })
       .set('Authorization', adminToken)
       .set('Accept', 'application/json')
       .expect(204);
@@ -148,7 +157,10 @@ describe('Change password - token revocation', () => {
     // Change the admin password (triggers revocation)
     await supertest(sails.hooks.http.app)
       .patch('/api/v1/account/password')
-      .send({ password: NEW_PASSWORD })
+      .send({
+        password: NEW_PASSWORD,
+        currentPassword: AuthTokenService.TEST_PASSWORD,
+      })
       .set('Authorization', adminToken)
       .set('Accept', 'application/json')
       .expect(204);

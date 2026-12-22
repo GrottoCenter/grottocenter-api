@@ -43,17 +43,70 @@ describe('Account change-email', () => {
       const otherUser = otherUsers[0];
       await supertest(sails.hooks.http.app)
         .patch('/api/v1/account')
-        .send({ email: otherUser.mail })
+        .send({
+          email: otherUser.mail,
+          currentPassword: AuthTokenService.TEST_PASSWORD,
+        })
         .set('Authorization', userToken)
         .set('Accept', 'application/json')
         .expect(409);
+    });
+
+    it('should return 400 and keep the account unchanged when the current password is missing', async () => {
+      const before = await TCaver.findOne({ id: userId });
+      const res = await supertest(sails.hooks.http.app)
+        .patch('/api/v1/account')
+        .send({ email: 'no-password@example.com' })
+        .set('Authorization', userToken)
+        .set('Accept', 'application/json')
+        .expect(400);
+
+      should(res.body.message).equal(
+        'You must provide your current password to change your email.'
+      );
+      const after = await TCaver.findOne({ id: userId });
+      should(after.pendingMail).equal(before.pendingMail);
+      should(after.activationCode).equal(before.activationCode);
+    });
+
+    it('should return 403 and keep the account unchanged when the current password is wrong', async () => {
+      const before = await TCaver.findOne({ id: userId });
+      const res = await supertest(sails.hooks.http.app)
+        .patch('/api/v1/account')
+        .send({
+          email: 'wrong-password@example.com',
+          currentPassword: 'Wrong_password1!',
+        })
+        .set('Authorization', userToken)
+        .set('Accept', 'application/json')
+        .expect(403);
+
+      should(res.body.message).equal('Current password is incorrect.');
+      const after = await TCaver.findOne({ id: userId });
+      should(after.pendingMail).equal(before.pendingMail);
+      should(after.activationCode).equal(before.activationCode);
+    });
+
+    it('should check the current password before telling whether the email is in use', async () => {
+      const otherUsers = await TCaver.find({ mail: { '!=': userMail } }).limit(
+        1
+      );
+      await supertest(sails.hooks.http.app)
+        .patch('/api/v1/account')
+        .send({ email: otherUsers[0].mail })
+        .set('Authorization', userToken)
+        .set('Accept', 'application/json')
+        .expect(400);
     });
 
     it('should store new email in pendingMail, activationCode and set mailIsValid to false', async () => {
       const newEmail = 'newemail@example.com';
       await supertest(sails.hooks.http.app)
         .patch('/api/v1/account')
-        .send({ email: newEmail })
+        .send({
+          email: newEmail,
+          currentPassword: AuthTokenService.TEST_PASSWORD,
+        })
         .set('Authorization', userToken)
         .set('Accept', 'application/json')
         .expect(204);
@@ -69,7 +122,10 @@ describe('Account change-email', () => {
       const firstEmail = 'first@example.com';
       await supertest(sails.hooks.http.app)
         .patch('/api/v1/account')
-        .send({ email: firstEmail })
+        .send({
+          email: firstEmail,
+          currentPassword: AuthTokenService.TEST_PASSWORD,
+        })
         .set('Authorization', userToken)
         .set('Accept', 'application/json')
         .expect(204);
@@ -80,7 +136,10 @@ describe('Account change-email', () => {
       const secondEmail = 'second@example.com';
       await supertest(sails.hooks.http.app)
         .patch('/api/v1/account')
-        .send({ email: secondEmail })
+        .send({
+          email: secondEmail,
+          currentPassword: AuthTokenService.TEST_PASSWORD,
+        })
         .set('Authorization', userToken)
         .set('Accept', 'application/json')
         .expect(204);
@@ -95,7 +154,10 @@ describe('Account change-email', () => {
       const pendingEmail = 'same-pending@example.com';
       await supertest(sails.hooks.http.app)
         .patch('/api/v1/account')
-        .send({ email: pendingEmail })
+        .send({
+          email: pendingEmail,
+          currentPassword: AuthTokenService.TEST_PASSWORD,
+        })
         .set('Authorization', userToken)
         .set('Accept', 'application/json')
         .expect(204);
@@ -105,7 +167,10 @@ describe('Account change-email', () => {
 
       await supertest(sails.hooks.http.app)
         .patch('/api/v1/account')
-        .send({ email: pendingEmail })
+        .send({
+          email: pendingEmail,
+          currentPassword: AuthTokenService.TEST_PASSWORD,
+        })
         .set('Authorization', userToken)
         .set('Accept', 'application/json')
         .expect(204);
@@ -124,7 +189,10 @@ describe('Account change-email', () => {
       // First user claims it
       await supertest(sails.hooks.http.app)
         .patch('/api/v1/account')
-        .send({ email: sharedPendingEmail })
+        .send({
+          email: sharedPendingEmail,
+          currentPassword: AuthTokenService.TEST_PASSWORD,
+        })
         .set('Authorization', userToken)
         .set('Accept', 'application/json')
         .expect(204);
@@ -132,7 +200,10 @@ describe('Account change-email', () => {
       // Second user tries to claim the SAME email - should get 409
       await supertest(sails.hooks.http.app)
         .patch('/api/v1/account')
-        .send({ email: sharedPendingEmail })
+        .send({
+          email: sharedPendingEmail,
+          currentPassword: AuthTokenService.TEST_PASSWORD,
+        })
         .set('Authorization', secondUserToken)
         .set('Accept', 'application/json')
         .expect(409);
@@ -151,7 +222,10 @@ describe('Account change-email', () => {
       // Initiate change
       await supertest(sails.hooks.http.app)
         .patch('/api/v1/account')
-        .send({ email: newEmail })
+        .send({
+          email: newEmail,
+          currentPassword: AuthTokenService.TEST_PASSWORD,
+        })
         .set('Authorization', userToken)
         .expect(204);
 
@@ -172,7 +246,10 @@ describe('Account change-email', () => {
       // 1. Initiate a change
       await supertest(sails.hooks.http.app)
         .patch('/api/v1/account')
-        .send({ email: 'temporary@example.com' })
+        .send({
+          email: 'temporary@example.com',
+          currentPassword: AuthTokenService.TEST_PASSWORD,
+        })
         .set('Authorization', userToken)
         .expect(204);
 
@@ -252,7 +329,10 @@ describe('Account change-email', () => {
       const newEmail = 'verified@example.com';
       await supertest(sails.hooks.http.app)
         .patch('/api/v1/account')
-        .send({ email: newEmail })
+        .send({
+          email: newEmail,
+          currentPassword: AuthTokenService.TEST_PASSWORD,
+        })
         .set('Authorization', userToken)
         .expect(204);
 
@@ -274,7 +354,10 @@ describe('Account change-email', () => {
       const newEmail = 'taken@example.com';
       await supertest(sails.hooks.http.app)
         .patch('/api/v1/account')
-        .send({ email: newEmail })
+        .send({
+          email: newEmail,
+          currentPassword: AuthTokenService.TEST_PASSWORD,
+        })
         .set('Authorization', userToken)
         .expect(204);
 

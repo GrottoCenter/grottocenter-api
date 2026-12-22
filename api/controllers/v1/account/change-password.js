@@ -25,21 +25,41 @@ module.exports = async (req, res) => {
   }
 
   if (req.token) {
-    // password update
-    await TCaver.updateOne({
+    // Password change from a session: a session token alone must not be
+    // enough to take the account over, so the current password is required.
+    const currentPassword = req.param('currentPassword');
+    if (!currentPassword || typeof currentPassword !== 'string') {
+      return res.badRequest(
+        'You must provide your current password to set a new one.'
+      );
+    }
+    const caver = await TCaver.findOne({ id: req.token.id });
+    if (!caver) {
+      return res.notFound({
+        message: `Caver with id ${req.token.id} not found.`,
+      });
+    }
+    if (!(await AuthService.verifyPassword(caver.password, currentPassword))) {
+      return res.forbidden('Current password is incorrect.');
+    }
+
+    // Write only if the password is still the one just verified: a concurrent
+    // change in the meantime leaves no row to update.
+    const updatedCaver = await TCaver.updateOne({
       id: req.token.id,
+      password: caver.password,
     }).set({
       password: await AuthService.createHashedPassword(password),
     });
-
-    const caver = await TCaver.findOne({ id: req.token.id });
-    if (caver) {
-      AccountNotificationService.notifyPasswordChanged({
-        email: caver.mail,
-        nickname: caver.nickname,
-        languageId: caver.language,
-      });
+    if (!updatedCaver) {
+      return res.forbidden('Current password is incorrect.');
     }
+
+    AccountNotificationService.notifyPasswordChanged({
+      email: caver.mail,
+      nickname: caver.nickname,
+      languageId: caver.language,
+    });
 
     // Revoke all existing tokens for admin users (fire-and-forget)
     const isAdmin = RightService.hasGroup(

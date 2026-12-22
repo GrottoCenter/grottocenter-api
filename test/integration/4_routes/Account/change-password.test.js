@@ -1,5 +1,7 @@
+const should = require('should');
 const supertest = require('supertest');
 const AuthTokenService = require('../../AuthTokenService');
+const AuthService = require('../../../../api/services/AuthService');
 
 describe('Account change-password', () => {
   let userToken;
@@ -57,13 +59,71 @@ describe('Account change-password', () => {
         .expect(400);
     });
 
-    it('should change password when authenticated', async () => {
-      await supertest(sails.hooks.http.app)
-        .patch('/api/v1/account/password')
-        .send({ password: 'New_password1!' })
-        .set('Authorization', userToken)
-        .set('Accept', 'application/json')
-        .expect(204);
+    describe('with a session token', () => {
+      const NEW_PASSWORD = 'New_password1!';
+
+      afterEach(async () => {
+        await TCaver.updateOne({ id: 3 }).set({
+          password: originalPasswordHash,
+        });
+      });
+
+      it('should return 400 and keep the password when the current password is missing', async () => {
+        const res = await supertest(sails.hooks.http.app)
+          .patch('/api/v1/account/password')
+          .send({ password: NEW_PASSWORD })
+          .set('Authorization', userToken)
+          .set('Accept', 'application/json')
+          .expect(400);
+
+        should(res.body.message).equal(
+          'You must provide your current password to set a new one.'
+        );
+        const caver = await TCaver.findOne({ id: 3 });
+        should(caver.password).equal(originalPasswordHash);
+      });
+
+      it('should return 400 and keep the password when the current password is not a string', async () => {
+        await supertest(sails.hooks.http.app)
+          .patch('/api/v1/account/password')
+          .send({ password: NEW_PASSWORD, currentPassword: ['testtest'] })
+          .set('Authorization', userToken)
+          .set('Accept', 'application/json')
+          .expect(400);
+
+        const caver = await TCaver.findOne({ id: 3 });
+        should(caver.password).equal(originalPasswordHash);
+      });
+
+      it('should return 403 and keep the password when the current password is wrong', async () => {
+        const res = await supertest(sails.hooks.http.app)
+          .patch('/api/v1/account/password')
+          .send({ password: NEW_PASSWORD, currentPassword: 'Wrong_password1!' })
+          .set('Authorization', userToken)
+          .set('Accept', 'application/json')
+          .expect(403);
+
+        should(res.body.message).equal('Current password is incorrect.');
+        const caver = await TCaver.findOne({ id: 3 });
+        should(caver.password).equal(originalPasswordHash);
+      });
+
+      it('should set the new password when the current password matches', async () => {
+        await supertest(sails.hooks.http.app)
+          .patch('/api/v1/account/password')
+          .send({
+            password: NEW_PASSWORD,
+            currentPassword: AuthTokenService.TEST_PASSWORD,
+          })
+          .set('Authorization', userToken)
+          .set('Accept', 'application/json')
+          .expect(204);
+
+        const caver = await TCaver.findOne({ id: 3 });
+        should(
+          await AuthService.verifyPassword(caver.password, NEW_PASSWORD)
+        ).be.true();
+      });
     });
   });
 
