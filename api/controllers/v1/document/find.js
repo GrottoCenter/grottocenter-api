@@ -1,3 +1,4 @@
+const DrawingService = require('../../../services/DrawingService');
 const ControllerService = require('../../../services/ControllerService');
 const DocumentService = require('../../../services/DocumentService');
 const RightService = require('../../../services/RightService');
@@ -89,6 +90,11 @@ async function getModifiedDocumentData(documentId, canViewDeleted) {
 
   // The proposed snapshot holds no moderation metadata: the preview keeps the
   // status of the stored document, pending or modificationPending (#2005).
+  await DrawingService.setCounts([
+    ...populatedDoc.files,
+    ...(populatedDoc.modifiedFiles ?? []),
+    ...(populatedDoc.deletedFiles ?? []),
+  ]);
   await DocumentService.setValidationStatuses([source]);
   populatedDoc.validationStatus = source.validationStatus;
 

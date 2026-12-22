@@ -1,50 +1,80 @@
-# Point positions on SVG documents
+# Points on survey files
 
-A point (`t_point`) can be drawn on several SVG documents at once, for instance
-a plan and a section of the same cave. Each position is a row of
-`j_point_document_position`: `(id_point, id_document, x, y)`, unique per point
-and document.
+## Entrances and networks
 
-| Endpoint                                     | Purpose                                     |
-| -------------------------------------------- | ------------------------------------------- |
-| `PUT /api/v1/points/:id/positions/:docId`    | Create or replace one position (idempotent) |
-| `DELETE /api/v1/points/:id/positions/:docId` | Remove that position only                   |
-| `GET /api/v1/points/:id/positions`           | List a point's positions (`page`, `size`)   |
-| `GET /api/v1/documents/:id/points`           | The markers to draw on one document         |
+Keep the internal link in `t_point.id_cave`. Public point responses include
+`entrance` and `network` summaries with an id and name. A single displayable
+entrance represents the cave. Two or more displayable entrances represent a
+network. If neither can be shown, both summaries are null. The presentation
+changes when entrances change, without rewriting the point.
 
-`GET /api/v1/points/:id` returns the first 20 positions and `positionCount`.
-Each position carries a `document` summary (type, title, validated files),
-loaded for the whole page at once, so a client can list and open the plans
-without a request per position.
+POST and PATCH accept `entranceId` or `networkId`. On PATCH, omit both to keep
+the association or send an explicit null to clear it. A member entrance is
+represented by its network. A point may be detached even when underground.
+When attaching a free point from Science, use the authenticated `canAssociate`
+flag and send `onlyIfDetached: true` with the target on PATCH. A concurrent
+attachment returns 409. Two null summaries alone do not prove the point is free.
+The observation import profile keeps its own `caveId` and `newPoint` requirements.
 
-Positions are separate from the documents **attached** to a point
-(`t_document.id_point`, `PUT /api/v1/points/:id/documents/:docId`): a photo can
-document a point without the point being drawn on it.
+## Drawings
 
-## The reference frame is fixed per document
+Each row in `j_point_file_position` locates a point on one file and page.
+A plan and section in the same document can both show the same point.
+The point, its observations and attached reports (`t_document.id_point`) are shared.
+A report can reference at most one point. Removing a position leaves these links intact.
 
-`x` and `y` are stored against the **document**, not against one of its files.
-They are in the user units of the document's SVG `viewBox`: the frontend uses
-them directly as `cx`/`cy`. The backend stores no width, height or transform.
+| Endpoint under `/api/v1`                                 | Use                                                                                                  |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `GET /files/:fileId/points?pageNumber=1`                 | Eligible entrances and networks and visible markers, even on an empty drawing                        |
+| `POST /points`                                           | Optional `initialPosition` with fileId, pageNumber, u and v, saved in the point creation transaction |
+| `PUT /points/:id/file-positions/:fileId`                 | Idempotent placement or move with pageNumber, u and v                                                |
+| `DELETE /points/:id/file-positions/:fileId?pageNumber=1` | Remove just this position                                                                            |
+| `GET /points/:id/positions`                              | Page through visible positions ordered by document, file and page                                    |
+| `GET /points/:id`                                        | First 20 positions and total positionCount                                                           |
 
-For the stored positions to stay valid, the reference frame of a document never
-changes:
+Only page 1 is supported and is the default. Use finite normalized coordinates
+from 0 to 1, measured right and down from the top left of the complete oriented
+image, including SVG viewport margins. A change of zoom has no effect.
+A crop, rotation or redraw may require manual repositioning.
 
-- A replacement SVG (a new file validated in place of the old one) keeps the
-  same origin, units and orientation, and the same correspondence between
-  coordinates and the locations they represent.
-- Every SVG file used for positioning within one document shares that frame.
-- An unchanged `viewBox` is not enough: redrawing the survey at another scale,
-  shifting it, or flipping an axis inside the same `viewBox` moves every point.
+Use validated SVG, JPEG and PNG files on published Topographic Drawing documents.
+Panoramas are excluded. Resolve the file scope through the direct cave and the
+caves of the linked entrances, deduplicated and presented as above. Placement
+requires a live underground point associated with one of those targets. For
+initial placement, send the target explicitly. No coordinates are inferred.
 
-A survey redrawn in a different frame is a new document; its points are
-positioned on it afresh. There is no reference-file field and no restriction on
-replacing a document's SVG: the invariant is a contract on the content of the
-files.
+An incompatible association, reclassification or temporary deletion hides the
+affected markers and excludes them from public counts. Their rows are retained
+for restoration. A document merge can transfer the original file and its
+positions. Permanent file deletion removes its positions.
 
-When a document is permanently deleted or merged into another one, its
-positions are removed: their coordinates mean nothing in another document's
-frame. Soft-deleting a document hides its positions without removing them.
+## Review and replacement
+
+During `modificationPending` the published file and its current links remain
+active. Only accepted uploads can receive markers. On multipart PUT, list the
+old file in `deletedFiles` and pair its id with the new binary using
+`newFilesMetadata[i][replacesFileId]`. Send `newFilesMetadata[i][positionStrategy]`
+as `preserve` for a compatible drawing or `remove` to discard its positions.
+For deletion alone, send `deletedFiles[i][positionStrategy]=remove`.
+A rename keeps the file identity.
+
+Approval locks and rechecks the proposal and files. Decisions cover all stored
+positions, including hidden ones and late edits. If a decision is missing,
+review fails for this document and the proposal remains pending for correction.
+Look for `POSITION_STRATEGY_REQUIRED` and `metadata.fileId` in a submission
+error (400) or in the affected result of batch review (207). The server
+does not list hidden points. Rejection discards only the proposed uploads.
+Use `PUT /documents/validate` for modifications and inspect each result on 207.
+Rejection keeps the last published drawing. Storage cleanup follows commit.
+
+## Deployment
+
+Apply `sql/9_57_2026_12_22_point_file_positions.sql` manually before the API
+deploy. Coordinate the breaking points contract with the web client. After
+stopping legacy writes, check `SELECT count(*) FROM j_point_document_position`.
+Resolve any unexpected rows before cutover. Their document coordinates cannot
+identify a unique file. Retain the old table through deployment and remove it
+in a separate migration once all old code and references are gone.
 
 ## Underground and geographic location
 
@@ -52,10 +82,8 @@ frame. Soft-deleting a document hides its positions without removing them.
 `NULL` for points created before the flag existed. Those are not classified
 from their cave or their coordinates: they stay `null` until a user sets the
 flag through `PATCH /api/v1/points/:id`, and cannot be set back to `null`. A new
-point must state it. Both `POST /points` and `newPoint` in observation
-imports require a valid cave for an underground point. A PATCH that sets
-the classification or cave must also leave an underground point associated.
-Other edits remain possible after a cave deletion detaches a point.
+point must state it. An initial drawing placement requires an explicit association.
+The import of a new underground point still requires a valid cave.
 
 `latitude` and `longitude` are a complete pair or both `null`, finite and within
 ±90 / ±180, and required for a surface point. `PATCH` validates the point that
@@ -118,7 +146,7 @@ Lists (`GET /points`) and the map endpoints never return a deleted point.
 | `sw_lat`, `sw_lng`, `ne_lat`, `ne_lng` | All four or none: the points whose coordinates are inside               |
 | `country`                              | ISO 3166-1 alpha-2 code                                                 |
 | `region`, `county`, `city`             | Names as returned in the rows, case-insensitive                         |
-| `caveId`                               | The cave of the point, until #1978 replaces it                          |
+| `entranceId` or `networkId`            | One eligible target, mutually exclusive                                 |
 
 Each row carries `dateInscription` (creation), `dateReviewed` (last change,
 `null` if never changed) and the administrative area, so a results table needs
@@ -184,15 +212,14 @@ values, as for entrances. `iso3166` is the most precise ISO 3166-2 code known.
 
 Both take the four bounds and the optional `underground` filter, and share
 the same SQL predicate (`PointService.mapConditions`): non-deleted points with
-a geometry, so SVG-only points never appear. Neither truncates its result;
+a geometry, so Drawing-only points never appear. Neither truncates its result;
 `/geoloc/points` refuses a viewport over 35 000 km² (`BBOX_AREA_EXCEEDED`)
 instead. Both are `Cache-Control: public, max-age=60`; filters are query
 parameters, so each combination is its own cache entry. There is no snapshot
 as for entrances: measure the transfer size and the client memory on
 representative devices before adding one, or server-side aggregates.
 
-Association summaries (`entrance` / `network`) wait for #1978; `caveId` is not
-part of the map payloads.
+Map payloads omit association summaries. Use the point detail endpoint for those.
 
 ## Description, names and observations
 

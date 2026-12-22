@@ -9,11 +9,22 @@ describe('Point features', () => {
   let userToken;
   let moderatorToken;
   let planDocumentId;
+  let fileId;
+  const makeFile = (document) =>
+    TFile.create({
+      document,
+      fileName: 'survey.svg',
+      path: 'survey.svg',
+      fileFormat: 103,
+      isValidated: true,
+      dateInscription: new Date(),
+    }).fetch();
   const createdPointIds = [];
 
   const createPoint = async (data = {}) => {
     const point = await TPoint.create({
       label: 'Fixture point',
+      cave: 1,
       author: 1,
       underground: true,
       ...data,
@@ -28,15 +39,19 @@ describe('Point features', () => {
     const plan = await TDocument.create({
       author: 1,
       type: 13,
+      cave: 1,
+      isValidated: true,
       license: 1,
     }).fetch();
     planDocumentId = plan.id;
+    fileId = (await makeFile(plan.id)).id;
   });
 
   after(async () => {
     await TDocument.update({ point: createdPointIds }).set({ point: null });
-    await JPointDocumentPosition.destroy({ point: createdPointIds });
+    await JPointFilePosition.destroy({ point: createdPointIds });
     await TPoint.destroy({ id: createdPointIds });
+    await TFile.destroy({ id: fileId });
     await TDocument.destroy({ id: planDocumentId });
   });
 
@@ -105,12 +120,12 @@ describe('Point features', () => {
         supertest(sails.hooks.http.app)
           .post('/api/v1/points')
           .set('Authorization', userToken)
-          .send({ label: '  Lac terminal  ', caveId: 1, underground: true })
+          .send({ label: '  Lac terminal  ', networkId: 1, underground: true })
       ).expect(200);
       createdPointIds.push(res.body.id);
       should(res.body).match({
         label: 'Lac terminal',
-        caveId: 1,
+        network: { id: 1 },
         underground: true,
         latitude: null,
         longitude: null,
@@ -123,8 +138,8 @@ describe('Point features', () => {
       should(res.body.author).have.property('nickname', 'User1');
     });
 
-    it('requires a cave for an underground point even with coordinates', async () => {
-      await json(
+    it('accepts an independent underground point without a drawing', async () => {
+      const created = await json(
         supertest(sails.hooks.http.app)
           .post('/api/v1/points')
           .set('Authorization', userToken)
@@ -134,7 +149,9 @@ describe('Point features', () => {
             latitude: 0,
             longitude: 0,
           })
-      ).expect(400);
+      ).expect(200);
+      createdPointIds.push(created.body.id);
+      should(created.body.canAssociate).equal(true);
     });
 
     it('creates a point with a trimmed description', async () => {
@@ -144,7 +161,7 @@ describe('Point features', () => {
           .set('Authorization', userToken)
           .send({
             label: 'Described',
-            caveId: 1,
+            networkId: 1,
             underground: true,
             description: '  Vasque au pied du puits  ',
           })
@@ -203,11 +220,11 @@ describe('Point features', () => {
 
     it('returns the point with its positions and its documents', async () => {
       const point = await createPoint();
-      await JPointDocumentPosition.create({
+      await JPointFilePosition.create({
         point: point.id,
-        document: planDocumentId,
-        x: 10,
-        y: 20,
+        file: fileId,
+        u: 0.1,
+        v: 0.2,
         dateInscription: new Date(),
       });
       const [linked, deletedLinked] = await Promise.all([
@@ -234,8 +251,9 @@ describe('Point features', () => {
         should(res.body.positions[0]).match({
           pointId: point.id,
           documentId: planDocumentId,
-          x: 10,
-          y: 20,
+          fileId,
+          u: 0.1,
+          v: 0.2,
         });
         should(res.body.documents.map((d) => d.id)).deepEqual([linked.id]);
       } finally {
@@ -247,16 +265,19 @@ describe('Point features', () => {
       const plan = await TDocument.create({
         author: 1,
         type: 13,
+        cave: 1,
+        isValidated: true,
         license: 1,
         isDeleted: true,
       }).fetch();
+      const file = await makeFile(plan.id);
       try {
         const point = await createPoint();
-        await JPointDocumentPosition.create({
+        await JPointFilePosition.create({
           point: point.id,
-          document: plan.id,
-          x: 1,
-          y: 2,
+          file: file.id,
+          u: 0.1,
+          v: 0.2,
           dateInscription: new Date(),
         });
 
@@ -265,7 +286,8 @@ describe('Point features', () => {
         ).expect(200);
         should(res.body).match({ positions: [], positionCount: 0 });
       } finally {
-        await JPointDocumentPosition.destroy({ document: plan.id });
+        await JPointFilePosition.destroy({ file: file.id });
+        await TFile.destroy({ id: file.id });
         await TDocument.destroy({ id: plan.id });
       }
     });
@@ -278,13 +300,13 @@ describe('Point features', () => {
         createPoint({ cave: 2, isDeleted: true }),
       ]);
       const res = await json(
-        supertest(sails.hooks.http.app).get('/api/v1/points?caveId=2')
+        supertest(sails.hooks.http.app).get('/api/v1/points?entranceId=3')
       ).expect(200);
       should(res.body).match({ page: 1, size: 50 });
       const ids = res.body.points.map((p) => p.id);
       should(ids).containEql(kept.id);
       should(ids).not.containEql(deleted.id);
-      res.body.points.forEach((p) => should(p.caveId).equal(2));
+      res.body.points.forEach((p) => should(p.entrance.id).equal(3));
     });
 
     it('paginates with page and size, in a stable id order', async () => {
@@ -292,7 +314,7 @@ describe('Point features', () => {
       const get = (page) =>
         json(
           supertest(sails.hooks.http.app).get(
-            `/api/v1/points?caveId=3&page=${page}&size=2`
+            `/api/v1/points?networkId=3&page=${page}&size=2`
           )
         ).expect(200);
 
@@ -363,7 +385,7 @@ describe('Point features', () => {
       ).expect(400);
     });
 
-    it('rejects detaching an underground point or classifying a standalone point underground', async () => {
+    it('allows association and classification to change independently', async () => {
       const attached = await createPoint({ cave: 1 });
       const standalone = await createPoint({ underground: null });
       const patch = (id, fields) =>
@@ -373,9 +395,11 @@ describe('Point features', () => {
             .set('Authorization', userToken)
             .send(fields)
         );
-      await patch(attached.id, { caveId: null }).expect(400);
-      await patch(standalone.id, { underground: true }).expect(400);
-      await patch(standalone.id, { underground: true, caveId: 1 }).expect(200);
+      await patch(attached.id, { networkId: null }).expect(200);
+      await patch(standalone.id, { underground: true }).expect(200);
+      await patch(standalone.id, { underground: true, networkId: 1 }).expect(
+        200
+      );
     });
 
     it('changes the label and keeps the omitted fields', async () => {
@@ -393,7 +417,7 @@ describe('Point features', () => {
       ).expect(200);
       should(res.body).match({
         label: 'Renamed',
-        caveId: 1,
+        network: { id: 1 },
         underground: false,
         latitude: 45.5,
         longitude: 6.25,
@@ -430,11 +454,11 @@ describe('Point features', () => {
 
     it('keeps the positions of the point', async () => {
       const point = await createPoint();
-      await JPointDocumentPosition.create({
+      await JPointFilePosition.create({
         point: point.id,
-        document: planDocumentId,
-        x: 1,
-        y: 1,
+        file: fileId,
+        u: 0.1,
+        v: 0.2,
         dateInscription: new Date(),
       });
       const res = await json(
@@ -532,7 +556,7 @@ describe('Point features', () => {
           .set('Authorization', userToken)
           .send({
             label: 'Georeferenced',
-            caveId: 1,
+            networkId: 1,
             underground: true,
             latitude: 45.5,
             longitude: 6.25,

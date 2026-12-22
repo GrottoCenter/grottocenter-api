@@ -7,10 +7,13 @@ const isValidId = require('../utils/isValidId');
 const parseBool = require('../utils/parseBool');
 const escapeLike = require('../utils/escapeLike');
 
-// Document types a point can be positioned on (sql/2_2021_09_26_1_doc_types.sql):
-// Topographic Drawing, Topographic Data and Map — plans and sections.
-const POSITION_DOCUMENT_TYPE_IDS = [13, 14, 19];
+const Association = require('./PointAssociationService');
+const DrawingService = require('./DrawingService');
+const parseId = require('../utils/parseId');
 
+// Only route input allows an unassociated underground point. A JSON import
+// cannot opt out of its stricter location rules.
+const PUBLIC_INPUT = Symbol('publicPointInput');
 const LABEL_MAX_LENGTH = 200;
 const DESCRIPTION_MAX_LENGTH = 10000;
 
@@ -166,7 +169,6 @@ const validateResultingLocation = ({ underground, latitude, longitude }) => {
 };
 
 module.exports = {
-  POSITION_DOCUMENT_TYPE_IDS,
   LABEL_MAX_LENGTH,
   DESCRIPTION_MAX_LENGTH,
   POSITIONS_SUMMARY_SIZE,
@@ -178,13 +180,19 @@ module.exports = {
    * @param {Object} req
    * @returns {Object}
    */
-  readPointParams: (req) =>
-    Object.fromEntries(
-      [...UPDATABLE_FIELDS, ...LEGACY_POSITION_FIELDS].map((field) => [
-        field,
-        req.param(field),
-      ])
+  readPointParams: (req) => ({
+    [PUBLIC_INPUT]: true,
+    ...Object.fromEntries(
+      [
+        'entranceId',
+        'networkId',
+        'initialPosition',
+        'onlyIfDetached',
+        ...UPDATABLE_FIELDS,
+        ...LEGACY_POSITION_FIELDS,
+      ].map((field) => [field, req.param(field)])
     ),
+  }),
 
   /**
    * Validate the body of a point creation (no `currentPoint`) or of a partial
@@ -194,8 +202,7 @@ module.exports = {
    * field is optional but at least one must be provided, and the omitted
    * fields keep their current value. Either way the resulting point is
    * validated: a complete pair of coordinates or none, and coordinates for a
-   * surface point. Creating or explicitly associating an underground point
-   * requires a cave.
+   * surface point. The import validator also requires a cave for an underground point.
    *
    * @param {Object} params - { label, description, caveId, underground,
    *   latitude, longitude } plus any legacy position field the client sent
@@ -212,15 +219,17 @@ module.exports = {
     );
     if (legacyField) {
       return {
-        error: `${legacyField} is not a point field: positions on SVG documents are managed through PUT and DELETE /api/v1/points/{id}/positions/{documentId}.`,
+        error: `${legacyField} is not a point field: use /api/v1/points/{id}/file-positions/{fileId}.`,
       };
     }
 
     if (isUpdate && UPDATABLE_FIELDS.every((f) => params[f] === undefined)) {
       return {
-        error: `You must provide at least one updatable field (${UPDATABLE_FIELDS.join(
-          ', '
-        )}).`,
+        error: `You must provide at least one updatable field (${UPDATABLE_FIELDS.filter(
+          (field) => field !== 'caveId'
+        )
+          .concat('entranceId', 'networkId')
+          .join(', ')}).`,
       };
     }
 
@@ -289,6 +298,7 @@ module.exports = {
     // unrelated to its association or classification until it is reassociated.
     const cave = caveId === undefined ? currentPoint?.cave : caveId;
     if (
+      !params[PUBLIC_INPUT] &&
       resultingLocation.underground === true &&
       !cave &&
       (underground !== undefined || caveId !== undefined)
@@ -338,11 +348,47 @@ module.exports = {
    * @returns {Promise<{error: string}|{point: Object}>}
    */
   createPoint: async (params, authorId) => {
-    const result = await sails
-      .getDatastore()
-      .transaction(async (db) =>
-        module.exports.createPointInTransaction(params, authorId, db)
+    const result = await sails.getDatastore().transaction(async (db) => {
+      if (!params[PUBLIC_INPUT])
+        return module.exports.createPointInTransaction(params, authorId, db);
+      if (params.onlyIfDetached !== undefined)
+        return { error: 'onlyIfDetached is for PATCH only.' };
+      const { caveId, error } = await Association.resolve(params, db);
+      if (error) return { error };
+      const position = params.initialPosition;
+      if (position !== undefined) {
+        if (
+          !position ||
+          !DrawingService.validPosition(position) ||
+          params.underground !== true ||
+          !caveId
+        )
+          return {
+            error:
+              'Invalid initialPosition or missing underground association.',
+          };
+        const checked = await DrawingService.check(
+          { underground: true, cave: caveId },
+          position.fileId,
+          db
+        );
+        if (!checked.document)
+          return { error: 'Invalid drawing or association.' };
+      }
+      const created = await module.exports.createPointInTransaction(
+        { ...params, caveId },
+        authorId,
+        db
       );
+      if (created.point && position)
+        await DrawingService.upsert(
+          created.point.id,
+          position.fileId,
+          position,
+          db
+        );
+      return created;
+    });
     // After the commit: the worker must find the point it is asked to geocode.
     if (result.point && result.point.latitude !== null) {
       await module.exports.requestAdministrativeArea(result.point.id);
@@ -397,7 +443,13 @@ module.exports = {
       // a lifecycle operation holding this cave and waiting for the point
       // would otherwise wait for this transaction while it waits for the cave.
       // validatePointInput() checks the cave again on this same lock.
-      if (isValidId(params.caveId)) {
+      if (params.initialPosition !== undefined)
+        return { error: 'initialPosition is for creation only.' };
+      const target = params[PUBLIC_INPUT]
+        ? await Association.resolve(params, db)
+        : { caveId: params.caveId };
+      if (target.error) return target;
+      if (!params[PUBLIC_INPUT] && isValidId(params.caveId)) {
         await CaveLifecycleService.lockCaveForScientificWrite(
           params.caveId,
           db
@@ -413,8 +465,10 @@ module.exports = {
       const point = await TPoint.findOne({ id: pointId }).usingConnection(db);
       if (!point || point.isDeleted) return { notFound: true };
 
+      if (params.onlyIfDetached && point.cave != null)
+        return { conflict: true };
       const { error, data } = await module.exports.validatePointInput(
-        params,
+        { ...params, caveId: target.caveId },
         point,
         db
       );
@@ -444,104 +498,13 @@ module.exports = {
       };
     }),
 
-  /**
-   * Validate the coordinates of a position and the document it is on.
-   *
-   * @param {number} documentId
-   * @param {Object} params - { x, y }
-   * @returns {Promise<{error: string, status: 'badRequest'|'notFound'}|{data: {x: number, y: number}}>}
-   */
-  validatePositionInput: async (documentId, { x, y }) => {
-    if (!isFiniteNumber(x) || !isFiniteNumber(y)) {
-      return {
-        status: 'badRequest',
-        error: 'x and y must be finite numbers.',
-      };
-    }
-    const document = await TDocument.findOne({
-      id: documentId,
-      isDeleted: false,
-    });
-    if (!document) {
-      return {
-        status: 'notFound',
-        error: `Document of id ${documentId} not found.`,
-      };
-    }
-    if (!POSITION_DOCUMENT_TYPE_IDS.includes(document.type)) {
-      return {
-        status: 'badRequest',
-        error: `Document of id ${documentId} is not a plan: a point can only be positioned on a topographic drawing, topographic data or a map.`,
-      };
-    }
-    return { data: { x, y } };
-  },
-
-  /**
-   * Create or replace the position of a point on a document, in one statement:
-   * concurrent requests for the same (point, document) cannot create two rows.
-   *
-   * @returns {Promise<{position: Object, created: boolean}>}
-   */
-  upsertPosition: async (pointId, documentId, { x, y }) => {
-    const result = await sails.sendNativeQuery(
-      `INSERT INTO j_point_document_position
-         (id_point, id_document, x, y, date_inscription)
-       VALUES ($1, $2, $3, $4, now())
-       ON CONFLICT (id_point, id_document)
-       DO UPDATE SET x = EXCLUDED.x, y = EXCLUDED.y, date_reviewed = now()
-       RETURNING id_point, id_document, x, y, date_inscription, date_reviewed,
-         (xmax = 0) AS created`,
-      [pointId, documentId, x, y]
-    );
-    const row = result.rows[0];
-    return {
-      created: row.created,
-      position: {
-        point: row.id_point,
-        document: row.id_document,
-        x: row.x,
-        y: row.y,
-        dateInscription: row.date_inscription,
-        dateReviewed: row.date_reviewed,
-      },
-    };
-  },
-
-  /**
-   * The positions of a point on non-deleted documents, by document id.
-   *
-   * @param {number} pointId
-   * @param {Object} [page] - { skip, limit }; every position when omitted
-   * @returns {Promise<{positions: Object[], total: number}>}
-   */
   getPointPositions: async (pointId, { skip = 0, limit } = {}) => {
-    const allPositions = await JPointDocumentPosition.find({
-      where: { point: pointId },
-      select: ['document'],
-    });
-    const documentIds = allPositions.map((p) => p.document);
-    const liveDocumentIds =
-      documentIds.length === 0
-        ? []
-        : (
-            await TDocument.find({
-              where: { id: documentIds, isDeleted: false },
-              select: ['id'],
-            })
-          ).map((d) => d.id);
-
-    const where = { point: pointId, document: liveDocumentIds };
-    let query = JPointDocumentPosition.find(where).sort('document ASC');
-    if (skip) query = query.skip(skip);
-    if (limit !== undefined) query = query.limit(limit);
-    const [positions, total] = await Promise.all([
-      liveDocumentIds.length === 0 ? [] : query,
-      liveDocumentIds.length === 0 ? 0 : JPointDocumentPosition.count(where),
-    ]);
+    const rows = await DrawingService.positions(pointId);
     return {
-      positions: await module.exports.withDocumentSummaries(positions),
-      total,
+      positions: await module.exports.withDocumentSummaries(
+        rows.slice(skip, limit === undefined ? undefined : skip + limit)
+      ),
+      total: rows.length,
     };
   },
 
@@ -622,32 +585,11 @@ module.exports = {
     point.names = names;
     point.observations = observations;
     point.observationCount = observationCount;
-    await module.exports.setCountries([point]);
+    await Promise.all([
+      module.exports.setCountries([point]),
+      Association.attach([point]),
+    ]);
     return point;
-  },
-
-  /**
-   * The non-deleted points positioned on a document: the markers of its SVG.
-   *
-   * @param {number} documentId
-   * @returns {Promise<Object[]>} { id, label, x, y }, by point id
-   */
-  getPointsOnDocument: async (documentId) => {
-    const positions = await JPointDocumentPosition.find({
-      document: documentId,
-    });
-    if (positions.length === 0) return [];
-    const points = await TPoint.find({
-      where: { id: positions.map((p) => p.point), isDeleted: false },
-      select: ['id', 'label'],
-    }).sort('id ASC');
-    const positionByPoint = new Map(positions.map((p) => [p.point, p]));
-    return points.map((point) => ({
-      id: point.id,
-      label: point.label,
-      x: positionByPoint.get(point.id).x,
-      y: positionByPoint.get(point.id).y,
-    }));
   },
 
   // ===========================================================================
@@ -781,7 +723,7 @@ module.exports = {
    * observation (deleted or not), a rigging or a history still references the
    * point, nothing is written and the dependencies are returned, so that they
    * are reassigned or deleted first. Otherwise:
-   * - its positions on SVG documents are removed (their coordinates mean
+   * - its positions on drawings are removed (their coordinates mean
    *   nothing without the point);
    * - the documents attached to it are kept and detached (id_point = NULL);
    * - its descriptions and names, with the notifications about them, are
@@ -822,7 +764,7 @@ module.exports = {
       ]);
       const descriptionIds = ids(descriptions);
 
-      await on(JPointDocumentPosition.destroy({ point: pointId }));
+      await on(JPointFilePosition.destroy({ point: pointId }));
       if (documents.length > 0) {
         await on(TDocument.update({ point: pointId }).set({ point: null }));
       }
@@ -881,7 +823,7 @@ module.exports = {
    * - `country` (ISO 3166-1 alpha-2), `region`, `county`, `city`: the
    *   administrative area resolved from the point's own coordinates, names
    *   compared case-insensitively;
-   * - `caveId`: the cave the point is associated with.
+   * - `entranceId` or `networkId`: the displayed association.
    *
    * @param {Object} req
    * @returns {{error: string}|{filters: Object}}
@@ -942,14 +884,18 @@ module.exports = {
       filters[name] = value.value;
     }
 
-    const caveId = raw('caveId');
-    if (caveId !== undefined) {
-      const num = Number(caveId);
-      if (typeof caveId !== 'string' || !Number.isInteger(num) || num < 1) {
-        return { error: 'caveId must be a positive integer.' };
+    if (raw('caveId') !== undefined)
+      return { error: 'Use entranceId or networkId.' };
+    for (const key of ['entranceId', 'networkId']) {
+      const value = raw(key);
+      if (value !== undefined) {
+        if (typeof value !== 'string' || !parseId(value))
+          return { error: 'Invalid association filter.' };
+        filters[key] = parseId(value);
       }
-      filters.caveId = num;
     }
+    if (filters.entranceId && filters.networkId)
+      return { error: 'Choose a single filter.' };
 
     return { filters };
   },
@@ -998,9 +944,9 @@ module.exports = {
         conditions.push(`lower(p.${name}) = lower(${bind(filters[name])})`);
       }
     }
-    if (filters.caveId !== undefined) {
-      conditions.push(`p.id_cave = ${bind(filters.caveId)}`);
-    }
+    const target = await Association.resolve(filters);
+    if (target.error) return target;
+    if (target.caveId) conditions.push(`p.id_cave = ${bind(target.caveId)}`);
 
     const where = conditions.join(' AND ');
     const filterValues = [...values];
@@ -1019,6 +965,7 @@ module.exports = {
       CommonService.query(pageSql, values),
     ]);
     const total = Number(countResult.rows[0].total);
+    await Association.attach(pageResult.rows);
     return {
       points: await module.exports.setCountries(pageResult.rows),
       total,

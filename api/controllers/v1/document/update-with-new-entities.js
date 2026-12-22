@@ -161,6 +161,24 @@ module.exports = async (req, res) => {
       .set(scalarData)
       .usingConnection(db);
 
+    if (updatedDocument.type !== 13 && currentDocument.type === 13) {
+      const files = await TFile.find({ document: documentId }).usingConnection(
+        db
+      );
+      if (
+        files.length &&
+        (await JPointFilePosition.count({
+          file: files.map((f) => f.id),
+        }).usingConnection(db))
+      ) {
+        throw Object.assign(
+          new Error(
+            'Remove drawing positions before changing the document type.'
+          ),
+          { code: 'E_DRAWING_REVIEW' }
+        );
+      }
+    }
     // Create new descriptions after the document update (lock ordering above).
     // Descriptions are linked to the document via the `document` FK on each row —
     // no further action needed. Passing ids into scalarData.descriptions would be
@@ -195,6 +213,7 @@ module.exports = async (req, res) => {
     // rolled back, so nothing was written and this is still a bad request
     // rather than a server fault. Only foreign-key violations are absorbed —
     // see DocumentService.isForeignKeyViolation.
+    if (err.code === 'E_DRAWING_REVIEW') return res.badRequest(err.message);
     if (!DocumentService.isForeignKeyViolation(err)) throw err;
     return res.badRequest(
       'One of the linked entities was deleted while this update was being saved. Please retry.'

@@ -30,15 +30,13 @@ and is called by `PATCH /entrances/{entranceId}/cave/{caveId}` and by
 
 ## Detached records
 
-A detached point has `caveId: null` (and `entrance: null`, `network: null` once
-the association contract of #1978 is in place). It:
-
-- is returned by `GET /points/{id}` and by `GET /points` without `caveId`, under
-  the usual rules (soft-deleted points stay hidden);
-- is no longer returned by `GET /points?caveId=…` for its former cave;
-- can be edited and reassociated with `PATCH /points/{id}` (`caveId`).
-  Detaching changes nothing but `id_cave`: no coordinates or placeholder are
-  made up, and a point that could be edited before can still be edited.
+A detached point has no stored cave. Public point responses return null for
+both `entrance` and `network`. A point with no displayable association can also
+have two null summaries. Use `canAssociate` on authenticated point responses
+to distinguish free points. Search without association filters to find them.
+Use `PATCH /points/{id}` with `entranceId` or `networkId` to reassociate them.
+A drawing position outside the current scope is hidden and can reappear when
+its point becomes eligible again. The import profile retains `caveId`.
 
 A detached observation keeps its point when it had one. An observation recorded
 directly on the cave, without a point, is left with neither. The database
@@ -103,11 +101,11 @@ that went with them.
 
 The JSON profile of `POST /observations/import` accepts three location modes.
 
-| Intent | Location fields only |
-| --- | --- |
-| Record on a cave | `{"caveId":42}` |
-| Select an existing point | `{"pointId":123}` |
-| Create a point | `{"newPoint":{"label":"Siphon","underground":true,"caveId":42}}` |
+| Intent                   | Location fields only                                             |
+| ------------------------ | ---------------------------------------------------------------- |
+| Record on a cave         | `{"caveId":42}`                                                  |
+| Select an existing point | `{"pointId":123}`                                                |
+| Create a point           | `{"newPoint":{"label":"Siphon","underground":true,"caveId":42}}` |
 
 An ID selects the active point even after a rename or when labels coincide.
 A non-null root `caveId` must match. Standalone and unclassified points remain

@@ -126,7 +126,7 @@ tags:
   - name: Observation
     description: Scientific observation data import
   - name: points
-    description: Named locations in a cave, optionally positioned on an SVG plan
+    description: Named locations optionally positioned on survey files
   - name: Substances
     description: Substance reference table for chemical species and isotopes
   - name: SSO
@@ -518,7 +518,7 @@ paths:
         Scientific data (points and observations, soft-deleted ones included):
         a soft delete leaves their cave reference untouched, so a restore finds
         them back. A permanent merge transfers them to the target cave. A
-        permanent delete without a target detaches them (`caveId: null`)
+        permanent delete without a target detaches them
         without deleting them or their time series, measurements and
         documents. The permanent delete runs in one transaction.
       parameters:
@@ -2728,9 +2728,8 @@ paths:
         incoming redirects and country, entrance, ISO region, language, massif,
         subject and author links are moved to that document instead of being
         dropped; the legacy region links (`j_document_region`) are discarded
-        even then. The positions of points on the document are removed, merge
-        or not: their coordinates only make sense in that document's reference
-        frame. The points keep their positions on other documents.
+        even then. Positions follow files transferred by a merge. Permanently
+        deleting a file removes only its own positions.
         A permanent merge moves validated attachments and removes unvalidated
         leftovers. It conflicts if the current pending edit still references
         an unvalidated source attachment.
@@ -2903,7 +2902,9 @@ paths:
           description: >-
             Metadata of the files uploaded with this update:
             `newFilesMetadata[i]` describes the i-th binary of `files`, counting
-            only the newly uploaded files. See POST /documents.
+            only the newly uploaded files. On replacement send replacesFileId and
+            positionStrategy (preserve or remove) at the same index and list the
+            original in deletedFiles. Review uses the latest stored positions.
           schema:
             type: array
             items:
@@ -2944,11 +2945,14 @@ paths:
           description: >-
             Existing files of the document to delete, e.g.
             `deletedFiles[0][id]=102`. Every file must belong to the document.
+            For deletion without replacement confirm the loss of positions with
+            `deletedFiles[0][positionStrategy]=remove`.
           schema:
             type: array
             items:
               type: object
               properties:
+                positionStrategy: { type: string, enum: [remove] }
                 id:
                   type: integer
         - name: authorsOrganization
@@ -2974,7 +2978,10 @@ paths:
             page offset, an offset for an identifier that is not a URL or for a
             file that is not a PDF, `newFilesMetadata` for a file that was not
             uploaded, or a modified or deleted file that does not belong to the
-            document. Nothing is uploaded or submitted in that case. Panorama
+            document. Nothing is uploaded or submitted in that case.
+            A missing decision on stored positions returns a StructuredError
+            with code POSITION_STRATEGY_REQUIRED and metadata.fileId.
+            Panorama
             errors answer a `StructuredError` with the codes and metadata
             described for POST /documents; for an existing file,
             `metadata.reason` may also be `UNREADABLE_FILE` when the stored
@@ -3211,6 +3218,8 @@ paths:
         - documents
       summary: Validate or refuse a document
       description: Validate or not a document, with or without a comment.
+      security:
+        - bearerAuth: []
       parameters:
         - name: id
           in: path
@@ -3236,6 +3245,10 @@ paths:
           description: Bad request. If you are refusing a document, you must provide a validationComment.
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: A moderator is required.
+        '409':
+          description: Pending modifications must go through PUT /documents/validate.
         '404':
           description: Document to update not found.
 
@@ -9124,7 +9137,7 @@ paths:
       description: >-
         Compact coordinates of the non-deleted points with complete
         coordinates inside the box, for client-side clustering and filtering,
-        sorted by point id. Points positioned on SVG documents only have no
+        sorted by point id. Points positioned on drawing files only have no
         coordinates and never appear. The response is not truncated, and is
         cacheable for 60 seconds; each filter combination is a distinct URL,
         hence a distinct cache entry.
@@ -11812,8 +11825,7 @@ paths:
         Search the non-deleted points, sorted by id, which makes the pages
         stable. Every filter is optional, and all the filters given combine
         (AND). They apply before the pagination: `total` counts the whole
-        filtered collection. Without `caveId`, detached points (`caveId: null`,
-        for instance after their cave was permanently deleted) are listed too.
+        filtered collection. Without an association filter, detached points are listed too.
         Each row carries what a search-results table needs (label, timestamps,
         administrative area, classification) without a request per point.
         Public access.
@@ -11909,14 +11921,14 @@ paths:
           required: false
           schema:
             type: string
-        - name: caveId
+        - name: entranceId
           in: query
-          description: >-
-            Only the points of this cave. To be replaced by the `entranceId` /
-            `networkId` association filters of #1978.
-          required: false
-          schema:
-            type: integer
+          description: A single displayable entrance. Mutually exclusive with networkId.
+          schema: { type: integer, minimum: 1 }
+        - name: networkId
+          in: query
+          description: The network, including when browsing a member entrance.
+          schema: { type: integer, minimum: 1 }
         - $ref: '#/components/parameters/pointPage'
         - $ref: '#/components/parameters/pointPageSize'
       responses:
@@ -11944,7 +11956,7 @@ paths:
             text, an `underground` other than `true`, `false`, `1`, `0` or
             `null`, incomplete, non-numeric, out-of-range or inverted bounds, a
             `country` that is not an alpha-2 code, a repeated parameter, or a
-            non-positive `caveId`.
+            malformed, obsolete or ineligible association filter.
 
     post:
       tags:
@@ -11953,9 +11965,9 @@ paths:
       description: >-
         Create a point. `underground` must be given explicitly. `latitude` and
         `longitude` are given together or not at all, and are required for a
-        surface point (`underground: false`). An underground point requires
-        a valid `caveId`, even when coordinates are supplied. Positions on SVG
-        documents are set afterwards through `PUT /points/{id}/positions/{documentId}`.
+        surface point (`underground: false`). An optional initialPosition creates the
+        first marker atomically and requires an underground point with an explicit
+        entranceId or networkId in the published drawing scope.
         Requires authentication.
       security:
         - bearerAuth: []
@@ -11976,8 +11988,7 @@ paths:
           description: >-
             Validation error: blank or overlong label, unknown cave, missing or
             non-boolean `underground`, incomplete, non-numeric or out-of-bounds
-            coordinates, a surface point without coordinates, an underground
-            point without a cave, or one of the
+            coordinates, a surface point without coordinates, an invalid initial position, or one of the
             former position fields (`referenceDocumentId`, `x`, `y`).
         '401':
           description: Authentication required.
@@ -11991,8 +12002,8 @@ paths:
       summary: Find a point
       security: []
       description: >-
-        Get a point with a summary of its positions on SVG documents (the first
-        20, by document id; `positionCount` gives their number, and
+        Get a point with a summary of its positions on drawing files (the first
+        20, by document id, file id and page; `positionCount` gives their number, and
         `GET /points/{id}/positions` the complete collection), the documents
         attached to it (`GET /points/{id}/documents` pages them), its most
         relevant descriptions, its names and its latest observations. Public
@@ -12022,11 +12033,10 @@ paths:
         Partial update: only the fields sent change, the others keep their
         value. The resulting point is validated as on creation: `latitude` and
         `longitude` both set or both `null`, and set for a surface point.
-        Changing the classification or cave requires a cave if the resulting
-        point is underground. Other edits to historically detached points are allowed.
-        `underground` cannot be set back to `null`. `false` and `0` are values
-        like any other. Positions are not changed here: see
-        `/points/{id}/positions/{documentId}`. Requires authentication.
+        Omit both targets to preserve the association. An explicit null without
+        a non-null target clears it. Use onlyIfDetached to prevent reassignment.
+        Classification and target changes hide any incompatible positions.
+        Positions are edited via `/points/{id}/file-positions/{fileId}`.
       security:
         - bearerAuth: []
       parameters:
@@ -12048,6 +12058,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PointDetails'
+        '409':
+          description: A conditional attachment found an existing association.
         '400':
           description: No updatable field, or an invalid value or resulting point (see the creation).
         '401':
@@ -12067,7 +12079,7 @@ paths:
 
 
         With `isPermanent=true`, permanently delete it (Administrator only), in
-        one transaction: its positions on SVG documents are removed, the
+        one transaction: its positions on drawing files are removed, the
         documents attached to it are kept and detached, and its descriptions
         and names are removed (their history is kept). Scientific and
         historical records are never deleted with a point: while an
@@ -12223,8 +12235,8 @@ paths:
       summary: List the positions of a point
       security: []
       description: >-
-        The positions of the point on non-deleted SVG documents, sorted by
-        document id. Public access; the positions of a soft-deleted point are
+        The positions of the point on eligible drawings, sorted by
+        document id, file id and page. Public access; the positions of a soft-deleted point are
         only visible to moderators and administrators.
       parameters:
         - name: id
@@ -12257,99 +12269,57 @@ paths:
         '404':
           description: Point not found.
 
-  '/points/{id}/positions/{documentId}':
+  '/points/{id}/file-positions/{fileId}':
+    parameters:
+      - {
+          name: id,
+          in: path,
+          required: true,
+          schema: { type: integer, minimum: 1 },
+        }
+      - {
+          name: fileId,
+          in: path,
+          required: true,
+          schema: { type: integer, minimum: 1 },
+        }
     put:
-      tags:
-        - points
-      summary: Create or replace the position of a point on a document
-      description: >-
-        Set the position of the point on one SVG document (a document of type
-        Topographic Drawing, Topographic Data or Map), creating it or replacing
-        the existing one. Idempotent; the positions on other documents are not
-        affected, so a point can be on a plan and on a section at once.
-
-
-        `x` and `y` are in the fixed reference frame of the document's SVG
-        (its `viewBox` user units: origin, units and orientation). A
-        replacement SVG, and every SVG file used for positioning within the
-        same document, must keep that frame (same origin, units, orientation
-        and correspondence to the represented locations), so the existing
-        positions stay valid. An unchanged `viewBox` alone does not guarantee
-        this. Requires authentication.
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
-        - name: documentId
-          in: path
-          required: true
-          schema:
-            type: integer
+      tags: [points]
+      summary: Place or move one underground point on a published drawing
+      security: [{ bearerAuth: [] }]
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required:
-                - x
-                - y
-              properties:
-                x:
-                  type: number
-                  description: Abscissa in the document's reference frame.
-                y:
-                  type: number
-                  description: Ordinate in the document's reference frame.
+              $ref: '#/components/schemas/DrawingCoordinates'
       responses:
         '200':
-          description: The position, created or replaced.
+          description: The saved position.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/PointPosition'
-        '400':
-          description: >-
-            `x` or `y` missing or not a finite number, or the document is not a
-            plan.
-        '401':
-          description: Authentication required.
-        '404':
-          description: Point or document not found (or soft-deleted).
-
+        '400': { description: Invalid coordinates or incompatible association. }
+        '401': { description: Authentication required. }
+        '404': { description: Point or drawing unavailable. }
+        '500': { description: Could not save the position. }
     delete:
-      tags:
-        - points
-      summary: Remove the position of a point on a document
-      description: >-
-        Remove the position of the point on this document only; its positions
-        on other documents are kept. Requires authentication.
-      security:
-        - bearerAuth: []
+      tags: [points]
+      summary: Remove just this position
+      security: [{ bearerAuth: [] }]
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
-        - name: documentId
-          in: path
-          required: true
-          schema:
-            type: integer
+        - {
+            name: pageNumber,
+            in: query,
+            schema: { type: integer, enum: [1], default: 1 },
+          }
       responses:
-        '204':
-          description: Successful operation
-        '401':
-          description: Authentication required.
-        '404':
-          description: >-
-            Point not found or soft-deleted, or the point has no position on
-            this document.
+        '204': { description: Position removed. }
+        '400': { description: Unsupported page or incompatible association. }
+        '401': { description: Authentication required. }
+        '404': { description: Position or drawing unavailable. }
+        '500': { description: Could not remove the position. }
 
   '/points/{pointId}/documents/{documentId}':
     put:
@@ -12413,38 +12383,50 @@ paths:
         '404':
           description: Point not found, or the document does not reference it.
 
-  '/documents/{id}/points':
+  '/files/{fileId}/points':
     get:
-      tags:
-        - documents
-        - points
-      summary: Points positioned on a document
+      tags: [points]
+      summary: List visible markers and eligible entrances and networks on a drawing
+      description: Published Topographic Drawing SVG, PNG and JPEG files excluding panoramas. The last accepted version remains active during review.
       security: []
-      description: >-
-        The non-deleted points positioned on this document, sorted by point
-        id: the markers to draw on its SVG. `x` and `y` are in the document's
-        fixed reference frame (its SVG `viewBox` user units) and map directly
-        onto `cx`/`cy`. Public access.
       parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: integer
+        - {
+            name: fileId,
+            in: path,
+            required: true,
+            schema: { type: integer, minimum: 1 },
+          }
+        - {
+            name: pageNumber,
+            in: query,
+            schema: { type: integer, enum: [1], default: 1 },
+          }
       responses:
         '200':
-          description: Successful operation
+          description: 'Scope and markers, including empty arrays.'
           content:
             application/json:
               schema:
                 type: object
+                required: [fileId, pageNumber, entrances, networks, points]
                 properties:
+                  fileId: { type: integer }
+                  pageNumber: { type: integer, enum: [1] }
+                  entrances:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PointTarget'
+                  networks:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PointTarget'
                   points:
                     type: array
                     items:
                       $ref: '#/components/schemas/PointMarker'
-        '404':
-          description: Document not found or soft-deleted.
+        '400': { description: Unsupported page. }
+        '404': { description: Drawing unavailable. }
+        '500': { description: Could not read the drawing. }
 
   '/substances':
     get:
@@ -13527,7 +13509,19 @@ components:
           description: >
             For `auto_rejected`, the stored `validationComment` (prefixed
             `Auto-rejected:`). For `error`, a generic message; details are in
-            the server log. `null` otherwise.
+            the server log. A review conflict explains how to correct the
+            proposal. `null` otherwise.
+        code:
+          type: string
+          enum: [POSITION_STRATEGY_REQUIRED]
+          description: The proposal needs an explicit choice for stored positions.
+        metadata:
+          type: object
+          properties:
+            fileId:
+              type: integer
+              minimum: 1
+              description: Original file requiring a decision.
     ImportBatchAccepted:
       type: object
       properties:
@@ -15063,6 +15057,8 @@ components:
     NewFileMetadata:
       type: object
       properties:
+        replacesFileId: { type: integer, minimum: 1 }
+        positionStrategy: { type: string, enum: [preserve, remove] }
         pdfPageOffset:
           type: integer
           minimum: -2147483647
@@ -15093,6 +15089,14 @@ components:
     File:
       type: object
       properties:
+        pointCount:
+          {
+            type: integer,
+            minimum: 0,
+            description: Visible markers on this file.,
+          }
+        replacesFileId: { type: integer, minimum: 1 }
+        positionStrategy: { type: string, enum: [preserve, remove] }
         id:
           type: integer
         dateInscription:
@@ -15163,6 +15167,12 @@ components:
         request. `completePath` is the original image, also the fallback when
         `thumbnails`, or one of its variants, is null.
       properties:
+        pointCount:
+          {
+            type: integer,
+            minimum: 0,
+            description: Visible markers on this file.,
+          }
         id:
           type: integer
           example: 25
@@ -15983,7 +15993,7 @@ components:
           maximum: 2147483647
           description: Active point to reuse. Never falls back to label lookup or creation.
         newPoint:
-          $ref: '#/components/schemas/PointCreate'
+          $ref: '#/components/schemas/ImportPointCreate'
         pointLabel:
           type: string
           nullable: true
@@ -16396,7 +16406,39 @@ components:
           maximum: 180
           description: WGS84 longitude, given together with `latitude`.
 
+    DrawingCoordinates:
+      type: object
+      description: Normalized against the entire oriented image including SVG viewport margins. Origin at top left, increasing right and down.
+      required: [u, v]
+      properties:
+        pageNumber: { type: integer, enum: [1], default: 1 }
+        u: { type: number, minimum: 0, maximum: 1 }
+        v: { type: number, minimum: 0, maximum: 1 }
+    PointTarget:
+      type: object
+      nullable: true
+      properties:
+        id: { type: integer }
+        name: { type: string, nullable: true }
     PointCreate:
+      allOf:
+        - $ref: '#/components/schemas/PointLocationFields'
+        - type: object
+          required: [label, underground]
+          properties:
+            label: { type: string, maxLength: 200 }
+            description: { type: string, nullable: true, maxLength: 10000 }
+            entranceId: { type: integer, minimum: 1, nullable: true }
+            networkId: { type: integer, minimum: 1, nullable: true }
+            initialPosition:
+              allOf:
+                - $ref: '#/components/schemas/DrawingCoordinates'
+                - type: object
+                  required: [fileId]
+                  properties:
+                    fileId: { type: integer, minimum: 1 }
+
+    ImportPointCreate:
       description: >-
         A non-blank label and explicit classification are required. Underground
         points require an active cave and may omit both coordinates. Surface
@@ -16474,9 +16516,9 @@ components:
               description: >-
                 Markdown source stored on the point. Trimmed with internal line
                 breaks preserved. Blank or `null` clears it.
-            caveId:
-              type: integer
-              nullable: true
+            entranceId: { type: integer, minimum: 1, nullable: true }
+            networkId: { type: integer, minimum: 1, nullable: true }
+            onlyIfDetached: { type: boolean, default: false }
 
     SimplePoint:
       type: object
@@ -16485,13 +16527,13 @@ components:
           type: integer
         label:
           type: string
-        caveId:
-          type: integer
-          nullable: true
-          description: >-
-            `null` for a detached point, for instance after its cave was
-            permanently deleted without a merge target. A detached point can
-            be reassociated with `PATCH /points/{id}`.
+        entrance:
+          $ref: '#/components/schemas/PointTarget'
+        network:
+          $ref: '#/components/schemas/PointTarget'
+        canAssociate:
+          type: boolean
+          description: Returned for signed-in users when reading points. True for a live point with no stored association.
         underground:
           type: boolean
           nullable: true
@@ -16609,8 +16651,7 @@ components:
     PointPosition:
       type: object
       description: >-
-        The position of a point on an SVG document, in the document's fixed
-        reference frame (its SVG `viewBox` user units).
+        The normalized position of an underground point on one file.
       properties:
         pointId:
           type: integer
@@ -16618,10 +16659,10 @@ components:
           type: integer
         document:
           $ref: '#/components/schemas/PointPositionDocument'
-        x:
-          type: number
-        y:
-          type: number
+        fileId: { type: integer }
+        pageNumber: { type: integer, enum: [1] }
+        u: { type: number, minimum: 0, maximum: 1 }
+        v: { type: number, minimum: 0, maximum: 1 }
         dateInscription:
           type: string
           nullable: true
@@ -16633,7 +16674,7 @@ components:
       type: object
       description: >-
         The document a position is on, loaded for the whole page in one batch:
-        enough to list it and open its SVG without a request per position.
+        enough to list it and open a drawing without a request per position.
       properties:
         id:
           type: integer
@@ -16660,10 +16701,11 @@ components:
           type: integer
         label:
           type: string
-        x:
-          type: number
-        y:
-          type: number
+        u: { type: number, minimum: 0, maximum: 1 }
+        v: { type: number, minimum: 0, maximum: 1 }
+        entranceId: { type: integer, nullable: true }
+        networkId: { type: integer, nullable: true }
+        documentCount: { type: integer, minimum: 0 }
 
     PointReferencedDocument:
       type: object
@@ -16710,13 +16752,12 @@ components:
               type: array
               maxItems: 20
               description: >-
-                The first 20 positions on non-deleted documents, by document
-                id. The complete collection is `GET /points/{id}/positions`.
+                The first 20 visible positions by document, file and page. The complete collection is `GET /points/{id}/positions`.
               items:
                 $ref: '#/components/schemas/PointPosition'
             positionCount:
               type: integer
-              description: Number of positions on non-deleted documents.
+              description: Number of visible positions across files.
             documents:
               type: array
               description: >-

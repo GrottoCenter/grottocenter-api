@@ -1,3 +1,6 @@
+const DocumentValidationService = require('./DocumentValidationService');
+const DrawingService = require('./DrawingService');
+const PointAssociationService = require('./PointAssociationService');
 const DescriptionService = require('./DescriptionService');
 const FileService = require('./FileService');
 const NameService = require('./NameService');
@@ -14,8 +17,6 @@ const {
 } = require('../../config/constants/document');
 const isValidId = require('../utils/isValidId');
 const {
-  needsHistoryFallback,
-  resolveDocumentValidationStatus,
   resolveSnapshotValidationStatus,
   wasValidatedFromRow,
 } = require('../utils/documentValidationStatus');
@@ -441,6 +442,8 @@ module.exports = {
         const [file] = module.exports.getChangedFileFromClient([
           { ...entry, id },
         ]);
+        if (entry.replacesFileId !== undefined)
+          return { error: 'Only an upload can replace a file.' };
         if (field === 'modifiedFiles') {
           const offset = parsePdfPageOffset(entry.pdfPageOffset);
           if (offset === parsePdfPageOffset.INVALID)
@@ -455,6 +458,11 @@ module.exports = {
               entry.isPanorama
             );
           if (flag !== undefined) file.isPanorama = flag;
+        }
+        if (entry.positionStrategy !== undefined) {
+          if (field !== 'deletedFiles' || entry.positionStrategy !== 'remove')
+            return { error: 'Only removal is allowed on a deleted file.' };
+          file.positionStrategy = entry.positionStrategy;
         }
         changed.push({ index, file });
       }
@@ -816,22 +824,13 @@ module.exports = {
    */
   async setValidationStatuses(documents) {
     const rows = (documents ?? []).filter((d) => d && typeof d === 'object');
-    const legacyIds = rows.filter(needsHistoryFallback).map((d) => d.id);
-    const acceptedIds = new Set();
-    if (legacyIds.length > 0) {
-      const accepted = await HDocument.find({
-        where: { t_id: [...new Set(legacyIds)], isValidated: true },
-        select: ['t_id'],
-      });
-      accepted.forEach((h) => acceptedIds.add(h.t_id));
-    }
-    for (const document of rows) {
-      const status = resolveDocumentValidationStatus(document, {
-        hasValidatedHistory: acceptedIds.has(document.id),
-      });
-      // eslint-disable-next-line no-param-reassign
-      if (status) document.validationStatus = status;
-    }
+    await Promise.all([
+      DocumentValidationService.setStatuses(rows),
+      DrawingService.setCounts(rows.flatMap((d) => d.files ?? [])),
+      PointAssociationService.attach(
+        rows.map((d) => d.point).filter((p) => p && typeof p === 'object')
+      ),
+    ]);
     return documents;
   },
 

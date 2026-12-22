@@ -453,21 +453,21 @@ describe('Document delete', () => {
 
   describe('Permanent delete of a plan with points positioned on it', () => {
     // The test database is built by Waterline, without foreign keys: install
-    // the one of sql/9_35_2026_11_03_point_svg_position.sql that a hard delete
+    // the one of sql/9_57_2026_12_22_point_file_positions.sql that a hard delete
     // of a referenced plan would violate.
     before(async () => {
       await sails.sendNativeQuery(`
-        ALTER TABLE j_point_document_position
-          DROP CONSTRAINT IF EXISTS j_point_document_position_document_fk;
-        ALTER TABLE j_point_document_position
-          ADD CONSTRAINT j_point_document_position_document_fk
-          FOREIGN KEY (id_document) REFERENCES t_document(id) NOT VALID;
+        ALTER TABLE j_point_file_position
+          DROP CONSTRAINT IF EXISTS j_point_file_position_file_fk;
+        ALTER TABLE j_point_file_position
+          ADD CONSTRAINT j_point_file_position_file_fk
+          FOREIGN KEY (id_file) REFERENCES t_file(id) NOT VALID;
       `);
     });
 
     after(async () => {
       await sails.sendNativeQuery(
-        'ALTER TABLE j_point_document_position DROP CONSTRAINT IF EXISTS j_point_document_position_document_fk'
+        'ALTER TABLE j_point_file_position DROP CONSTRAINT IF EXISTS j_point_file_position_file_fk'
       );
     });
 
@@ -495,37 +495,43 @@ describe('Document delete', () => {
         }).fetch(),
       ]);
       const pointIds = points.map((p) => p.id);
-      await JPointDocumentPosition.createEach([
+      const [a, b] = await TFile.createEach(
+        [plan, section].map((d) => ({
+          fileName: 'survey.svg',
+          path: 'survey.svg',
+          document: d.id,
+          fileFormat: 103,
+          isValidated: true,
+          dateInscription: new Date(),
+        }))
+      ).fetch();
+      await JPointFilePosition.createEach([
         ...pointIds.map((point, i) => ({
           point,
-          document: plan.id,
-          x: i,
-          y: i,
+          file: a.id,
+          u: i,
+          v: i,
           dateInscription: new Date(),
         })),
         {
           point: pointIds[0],
-          document: section.id,
-          x: 9,
-          y: 9,
+          file: b.id,
+          u: 0.9,
+          v: 0.9,
           dateInscription: new Date(),
         },
       ]);
-      return { plan, section, pointIds };
+      return { plan, section, pointIds, a, b };
     };
-
-    const expectOnlyPlanPositionsRemoved = async ({
-      plan,
-      section,
-      pointIds,
-    }) => {
+    const checkPositions = async ({ section, pointIds, a, b }, target) => {
       should(await TPoint.count({ id: pointIds })).equal(2);
-      should(await JPointDocumentPosition.count({ document: plan.id })).equal(
-        0
+      should(await JPointFilePosition.count({ file: a.id })).equal(
+        target ? 2 : 0
       );
-      const kept = await JPointDocumentPosition.find({ point: pointIds });
-      should(kept.map((p) => p.document)).deepEqual([section.id]);
-      await JPointDocumentPosition.destroy({ point: pointIds });
+      if (target) should((await TFile.findOne(a.id)).document).equal(target.id);
+      should(await JPointFilePosition.count({ file: b.id })).equal(1);
+      await JPointFilePosition.destroy({ point: pointIds });
+      await TFile.destroy({ id: [a.id, b.id] });
       await TPoint.destroy({ id: pointIds });
       await TDocument.destroy({ id: section.id });
     };
@@ -540,10 +546,10 @@ describe('Document delete', () => {
         .expect(200);
 
       should(await TDocument.findOne(seeded.plan.id)).be.undefined();
-      await expectOnlyPlanPositionsRemoved(seeded);
+      await checkPositions(seeded);
     });
 
-    it('removes the positions when merging the plan into another document', async () => {
+    it('keeps positions on transferred files when merging the plan into another document', async () => {
       const seeded = await createPositionedPoints();
       const target = await TDocument.create({
         author: 1,
@@ -561,10 +567,7 @@ describe('Document delete', () => {
         .expect(200);
 
       should(await TDocument.findOne(seeded.plan.id)).be.undefined();
-      should(await JPointDocumentPosition.count({ document: target.id })).equal(
-        0
-      );
-      await expectOnlyPlanPositionsRemoved(seeded);
+      await checkPositions(seeded, target);
       await TDocument.destroy({ id: target.id });
     });
   });

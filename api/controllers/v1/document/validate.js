@@ -28,12 +28,26 @@ module.exports = async (req, res) => {
     );
   }
 
-  await TDocument.updateOne({ id }).set({
-    dateValidation: new Date(),
-    isValidated,
-    validationComment,
-    validator: req.token.id,
+  const updated = await sails.getDatastore().transaction(async (db) => {
+    await sails
+      .sendNativeQuery('SELECT id FROM t_document WHERE id=$1 FOR UPDATE', [id])
+      .usingConnection(db);
+    const doc = await TDocument.findOne(id).usingConnection(db);
+    if (!doc || doc.isDeleted) return { notFound: true };
+    if (doc.modifiedDocJson) return { conflict: true };
+    await TDocument.updateOne({ id })
+      .set({
+        dateValidation: new Date(),
+        isValidated,
+        validationComment,
+        validator: req.token.id,
+      })
+      .usingConnection(db);
+    return {};
   });
+  if (updated.notFound) return res.notFound('Document not found.');
+  if (updated.conflict)
+    return res.conflict('Use /documents/validate to review a modification.');
 
   const populatedDoc = await DocumentService.getPopulatedDocument(id);
 

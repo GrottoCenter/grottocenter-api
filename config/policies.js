@@ -107,7 +107,7 @@ module.exports.policies = {
   'v1/document/find-by-caver-id': true,
   'v1/document/find-children': true,
   'v1/document/find': ['validateId'],
-  'v1/document/find-points': ['validateId'],
+  'v1/file/find-points': ['validateId'],
   'v1/document/get-snapshots': true,
   'v1/document/check-rows': 'tokenAuth',
   'v1/document/create': ['tokenAuth', 'parseMultipart'],
@@ -115,7 +115,7 @@ module.exports.policies = {
   'v1/document/multiple-validate': 'tokenAuth',
   'v1/document/update': ['tokenAuth', 'parseMultipart'],
   'v1/document/update-with-new-entities': 'tokenAuth',
-  'v1/document/validate': 'tokenAuth',
+  'v1/document/validate': ['validateId', 'tokenAuth'],
   'v1/document/delete': 'tokenAuth',
   'v1/document/restore': 'tokenAuth',
 

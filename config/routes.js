@@ -513,12 +513,13 @@ module.exports.routes = {
   'POST /api/v1/points/:id/restore': 'v1/point/restore',
   'GET /api/v1/points/:id/documents': 'v1/point/find-documents',
   'GET /api/v1/points/:id/positions': 'v1/point/find-positions',
-  'PUT /api/v1/points/:id/positions/:documentId': 'v1/point/put-position',
-  'DELETE /api/v1/points/:id/positions/:documentId': 'v1/point/delete-position',
+  'PUT /api/v1/points/:id/file-positions/:fileId': 'v1/point/put-position',
+  'DELETE /api/v1/points/:id/file-positions/:fileId':
+    'v1/point/delete-position',
   'PUT /api/v1/points/:pointId/documents/:documentId': 'v1/point/add-document',
   'DELETE /api/v1/points/:pointId/documents/:documentId':
     'v1/point/unlink-document',
-  'GET /api/v1/documents/:id/points': 'v1/document/find-points',
+  'GET /api/v1/files/:fileId/points': 'v1/file/find-points',
 
   // Substance
   'GET /api/v1/substances': 'v1/substance/find',

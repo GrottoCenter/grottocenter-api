@@ -55,6 +55,15 @@ module.exports = async (req, res) => {
   );
   if (identifierOffset.error) return res.badRequest(identifierOffset.error);
   const uploadedFiles = req.files?.files ?? [];
+  if (
+    Object.values(req.body.newFilesMetadata ?? {}).some(
+      (entry) =>
+        entry?.positionStrategy !== undefined ||
+        entry?.replacesFileId !== undefined
+    )
+  ) {
+    return res.badRequest('File replacement metadata is only valid on update.');
+  }
   const newFileOffsets = await DocumentService.readNewFileOffsets(
     req.body.newFilesMetadata,
     uploadedFiles

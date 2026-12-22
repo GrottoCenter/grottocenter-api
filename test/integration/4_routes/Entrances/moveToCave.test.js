@@ -293,7 +293,7 @@ describe('Entrance features', () => {
         should(destinationPoint.label).equal('Spring');
 
         const res = await supertest(sails.hooks.http.app)
-          .get(`/api/v1/points?caveId=${destinationId}`)
+          .get(`/api/v1/points?networkId=${destinationId}`)
           .set('Authorization', userToken)
           .expect(200);
         should(res.body.points.map((p) => p.id).sort((a, b) => a - b)).eql(

@@ -12,7 +12,7 @@ Roles are **not hierarchical**; for instance, an Administrator does not automati
 - **Description**: Non-authenticated users
 - **Permissions**:
   - View public cave/entrance/document/organisation/massif/person data
-  - View points, their positions on SVG documents and the points positioned on a document
+  - View points, their positions on eligible survey files and the visible markers on a drawing
   - Search through cave/entrance/document/organisation/massif/person/device data
   - View active legislation guidelines (list, single guideline by id, by geographic entity, and snapshots) — a
     soft-deleted guideline yields 404 by id, though its text stays readable through snapshots
@@ -41,7 +41,7 @@ Roles are **not hierarchical**; for instance, an Administrator does not automati
     - Create devices and sensor configurations
     - Update own devices and sensor configurations
     - Import observation data (CSV/TSV)
-    - Create and edit points, and set or remove their positions on SVG documents
+    - Create and edit points, and set or remove their positions on eligible survey files
     - Attach a document to a point
   - **Messaging**:
     - Send and receive private messages
@@ -182,7 +182,7 @@ Roles are **not hierarchical**; for instance, an Administrator does not automati
 | Soft delete devices/sensor configurations                     | ❌ | ❌ | ❌ | ✅ | ✅ |
 | Restore devices/sensor configurations                         | ❌ | ❌ | ❌ | ✅ | ✅ |
 | Permanently delete devices/sensor configurations              | ❌ | ❌ | ❌ | ❌ | ✅ |
-| View points, their positions and the points on a document     | ✅ | ✅ | ✅ | ✅ | ✅ |
+| View points, their positions and the points on a drawing     | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Create/update points, set/remove their positions              | ❌ | ✅ | ✅ | ✅ | ✅ |
 | Attach a document to a point                                  | ❌ | ✅ | ✅ | ✅ | ✅ |
 | Soft delete/restore points, view a soft-deleted point         | ❌ | ❌ | ❌ | ✅ | ✅ |
@@ -345,7 +345,7 @@ cannot detach it either.
 - **Devices**: Any authenticated user can create devices; update requires ownership or Moderator role; soft delete and restore require Moderator or Administrator; permanent delete requires Administrator
 - **Sensor Configurations**: Same permission model as devices — scoped under a device (nested resource)
 - **Points**: Wiki-style, like caves and entrances — any authenticated user can create a point, update any point
-  (label, cave, underground flag, coordinates), set or remove its positions on SVG documents and attach a document to
+  (label, entrance or network, underground flag, coordinates), set or remove its positions on eligible survey files and attach a document to
   it; reading (details, positions, documents, search and map endpoints) is public. Detaching a document requires
   Moderator; soft delete and restore require Moderator or Administrator; permanent delete requires Administrator and is
   refused (409) while observations, riggings or histories reference the point. A soft-deleted point, its positions and

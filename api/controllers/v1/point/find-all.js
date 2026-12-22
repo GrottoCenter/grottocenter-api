@@ -14,11 +14,16 @@ module.exports = async (req, res) => {
   if (error) return res.badRequest(error);
 
   // Sorted by id, unique: a page always holds the same points.
-  const { points, total } = await PointService.searchPoints(filters, {
+  const {
+    points,
+    total,
+    error: targetError,
+  } = await PointService.searchPoints(filters, {
     skip,
     limit: size,
   });
 
+  if (targetError) return res.badRequest(targetError);
   return ControllerService.treatAndConvert(
     req,
     null,
@@ -28,6 +33,11 @@ module.exports = async (req, res) => {
       searchedItem: 'All points',
     },
     res,
-    (data) => ({ points: data.map(toSimplePoint), page, size, total })
+    (data) => ({
+      points: data.map((point) => toSimplePoint(point, Boolean(req.token))),
+      page,
+      size,
+      total,
+    })
   );
 };

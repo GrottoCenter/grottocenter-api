@@ -1,14 +1,5 @@
-/**
- * JPointDocumentPosition.js
- *
- * @description :: The position of a point on an SVG document (#1961): x and y
- *                 in the fixed reference frame shared by every SVG file used
- *                 for positioning within that document. One row per
- *                 (point, document), unique.
- */
-
 module.exports = {
-  tableName: 'j_point_document_position',
+  tableName: 'j_point_file_position',
 
   primaryKey: 'id',
 
@@ -25,23 +16,29 @@ module.exports = {
       required: true,
     },
 
-    document: {
-      columnName: 'id_document',
-      model: 'TDocument',
+    file: {
+      columnName: 'id_file',
+      model: 'TFile',
       required: true,
     },
 
-    x: {
+    pageNumber: {
+      type: 'number',
+      columnName: 'page_number',
+      columnType: 'integer',
+      defaultsTo: 1,
+    },
+    u: {
       type: 'number',
       required: true,
-      columnName: 'x',
+      columnName: 'u',
       columnType: 'double precision',
     },
 
-    y: {
+    v: {
       type: 'number',
       required: true,
-      columnName: 'y',
+      columnName: 'v',
       columnType: 'double precision',
     },
 

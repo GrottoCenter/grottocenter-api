@@ -5,6 +5,7 @@
  * Sub-service calls are stubbed where needed to avoid real DB/Azure side effects.
  */
 const path = require('path');
+const { readFile } = require('node:fs/promises');
 const should = require('should');
 const sinon = require('sinon');
 const supertest = require('supertest');
@@ -100,9 +101,12 @@ describe('POST /api/v1/observations/import', () => {
   // -------------------------------------------------------------------------
   describe('Unauthenticated request', () => {
     it('should return 401 when no Authorization header is provided', async () => {
+      // Auth can reject the request before a file stream has opened on Windows.
+      // Send the same multipart payload in memory so Supertest receives the 401.
+      const csv = await readFile(FIXTURE_CSV);
       await supertest(sails.hooks.http.app)
         .post('/api/v1/observations/import')
-        .attach('file', FIXTURE_CSV)
+        .attach('file', csv, 'temperature.csv')
         .field('profile', VALID_PROFILE)
         .set('Accept', 'application/json')
         .expect(401);
@@ -439,7 +443,8 @@ describe('POST /api/v1/observations/import - point selection and creation', () =
       .expect(200);
     should(res.body).match({
       label: 'Station',
-      caveId: 1,
+      entrance: null,
+      network: { id: 1 },
       underground: true,
       description: markdown,
     });
