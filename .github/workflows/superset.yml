@@ -108,10 +108,13 @@ jobs:
           i=0
           while [ "$SECONDS" -lt 900 ]; do
             i=$((i + 1))
-            body=$(curl -sf --max-time 10 -H 'Cache-Control: no-cache' \
+            # Keep the body of a 503: it names the failing service.
+            response=$(curl -s --max-time 10 -H 'Cache-Control: no-cache' -w '\n%{http_code}' \
               "https://bi.grottocenter.org/gc/health?run=${GITHUB_RUN_ID}-${i}" || true)
+            code=${response##*$'\n'}
+            body=${response%$'\n'*}
             served=$(jq -r '.build.version // empty' <<< "$body" 2>/dev/null || true)
-            if [ "$served" = "$EXPECTED" ]; then
+            if [ "$code" = "200" ] && [ "$served" = "$EXPECTED" ]; then
               status=$(jq -r '.status' <<< "$body")
               if [ "$status" != "healthy" ]; then
                 echo "::warning::bi.grottocenter.org serves $EXPECTED but reports '$status': $body"
@@ -119,7 +122,10 @@ jobs:
               echo "Serving $EXPECTED ($status)"
               exit 0
             fi
-            echo "Attempt $i: serving '${served:-nothing}'"
+            echo "Attempt $i: HTTP ${code:-none}, serving '${served:-nothing}'"
+            if [ -n "$served" ]; then
+              echo "  $body"
+            fi
             sleep 15
           done
           echo "::error::bi.grottocenter.org did not serve $EXPECTED within 15 minutes"

@@ -27,6 +27,8 @@ services:
       - SUPERSET_LOAD_EXAMPLES=no
       - SUPERSET_ADMIN_PASSWORD=admin  # override in production
       - SESSION_COOKIE_SECURE=false
+      # The data source imported from export/databases/ (prod's is `GrottoCenter`)
+      - GC_HEALTH_DATA_DATABASE=Grottocenter PostgreSQL
     ports:
       - '8088:8088'
     depends_on:
