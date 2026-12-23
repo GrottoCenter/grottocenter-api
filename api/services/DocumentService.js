@@ -1,3 +1,4 @@
+const CommonService = require('./CommonService');
 const DescriptionService = require('./DescriptionService');
 const FileService = require('./FileService');
 const NameService = require('./NameService');
@@ -1060,6 +1061,21 @@ module.exports = {
     if (documentIds.length === 0) return [];
     return module.exports.setValidationStatuses(
       await findSimpleDocuments(documentIds)
+    );
+  },
+
+  // Match the total from PointService.getPointDocuments for each point.
+  countByPointIds: async (pointIds) => {
+    if (pointIds.length === 0) return new Map();
+    const { rows } = await CommonService.query(
+      `SELECT id_point, COUNT(*) AS total
+       FROM t_document
+       WHERE id_point = ANY($1::int[]) AND is_deleted = false
+       GROUP BY id_point`,
+      [pointIds]
+    );
+    return new Map(
+      rows.map(({ id_point: pointId, total }) => [pointId, Number(total)])
     );
   },
 

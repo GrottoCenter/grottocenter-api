@@ -55,6 +55,7 @@ describe('Point search', () => {
     geneva = await createPoint({
       label: `${tag} Source Genève`,
       underground: true,
+      cave: 2,
       latitude: '46.2',
       longitude: '6.15',
       country: 'ES',
@@ -65,6 +66,7 @@ describe('Point search', () => {
     cave = await createPoint({
       label: `${tag} Galerie sans coordonnées`,
       underground: true,
+      cave: 2,
     });
     legacy = await createPoint({
       label: `${tag} Legacy`,
@@ -121,6 +123,7 @@ describe('Point search', () => {
       city: 'Annecy',
       iso3166: 'FR-74',
       dateReviewed: null,
+      documentCount: 0,
     });
     should(new Date(row.dateInscription).toISOString()).equal(
       '2026-01-02T03:04:05.000Z'
@@ -235,6 +238,51 @@ describe('Point search', () => {
     );
     pages.forEach((res) => should(res.body.total).equal(2));
     should(pages.map(ids)).deepEqual([[geneva.id], [cave.id], []]);
+  });
+
+  it('counts attached documents for each result of a paginated cave search', async () => {
+    const document = { author: 1, type: 13, license: 1 };
+    const documents = await TDocument.createEach([
+      { ...document, point: geneva.id },
+      { ...document, point: geneva.id },
+      { ...document, point: geneva.id, isDeleted: true },
+      document,
+    ]).fetch();
+    const drawingId = documents[3].id;
+
+    try {
+      await JPointDocumentPosition.create({
+        document: drawingId,
+        point: cave.id,
+        x: 10,
+        y: 20,
+        dateInscription: new Date(),
+      });
+
+      const [both, second, attached] = await Promise.all([
+        search('&caveId=2&page=1&size=2').expect(200),
+        search('&caveId=2&page=2&size=1').expect(200),
+        json(
+          supertest(sails.hooks.http.app).get(
+            `/api/v1/points/${geneva.id}/documents?size=1`
+          )
+        ).expect(200),
+      ]);
+
+      should(attached.body.total).equal(2);
+      should(both.body).match({ page: 1, size: 2, total: 2 });
+      should(ids(both)).deepEqual([geneva.id, cave.id]);
+      should(both.body.points.map((point) => point.documentCount)).deepEqual([
+        attached.body.total,
+        0,
+      ]);
+      should(second.body).match({ page: 2, size: 1, total: 2 });
+      should(ids(second)).deepEqual([cave.id]);
+      should(second.body.points[0].documentCount).equal(0);
+    } finally {
+      await JPointDocumentPosition.destroy({ document: drawingId });
+      await TDocument.destroy({ id: documents.map((item) => item.id) });
+    }
   });
 
   it('exposes the same administrative fields in the details', async () => {

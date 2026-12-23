@@ -1,4 +1,5 @@
 const ControllerService = require('../../../services/ControllerService');
+const DocumentService = require('../../../services/DocumentService');
 const PointService = require('../../../services/PointService');
 const { toSimplePoint } = require('../../../services/mapping/converters');
 const readPageParams = require('../../../utils/readPageParams');
@@ -18,6 +19,9 @@ module.exports = async (req, res) => {
     skip,
     limit: size,
   });
+  const documentCounts = await DocumentService.countByPointIds(
+    points.map((point) => point.id)
+  );
 
   return ControllerService.treatAndConvert(
     req,
@@ -28,6 +32,14 @@ module.exports = async (req, res) => {
       searchedItem: 'All points',
     },
     res,
-    (data) => ({ points: data.map(toSimplePoint), page, size, total })
+    (data) => ({
+      points: data.map((point) => ({
+        ...toSimplePoint(point),
+        documentCount: documentCounts.get(point.id) ?? 0,
+      })),
+      page,
+      size,
+      total,
+    })
   );
 };
