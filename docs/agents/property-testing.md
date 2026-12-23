@@ -17,7 +17,7 @@ Rule of thumb: if the test calls `supertest(sails.hooks.http.app)`, it is a conv
 - Layer user input from safe to hostile:
 
   ```js
-  const userInputName = fc.frequency(
+  const userInputName = fc.oneof(
     { weight: 7, arbitrary: safeAlphanumericName }, // typical input
     { weight: 2, arbitrary: unicodeName }, // accents, CJK, emoji
     { weight: 1, arbitrary: hostileName } // control chars, null bytes, SQL fragments
