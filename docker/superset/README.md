@@ -184,6 +184,8 @@ docker run --rm -v "$PWD/docker":/src -w /src/superset --entrypoint bash apache/
 
 As for the API, the monitor must read the body, since `degraded` answers 200: "URL contains a keyword" (`keyword_absence`) on `https://bi.grottocenter.org/gc/health` with the keyword `"status":"degraded"` (quotes included; the body is compact JSON), plus the default non-2xx alert for `unhealthy`. Do not use "doesn't contain `"status":"healthy"`": a degraded body still contains it for the metadata database.
 
+Untick every alert channel, see [health monitoring](../../docs/health-monitoring.md#betterstack-setup-manual-not-in-the-repo): Better Stack ticks E-mail by default, which emails the whole team.
+
 ## Troubleshooting
 
 ```bash
