@@ -166,15 +166,17 @@ Two endpoints, for two consumers:
 | `unhealthy` | 503  | The metadata database is unreachable or timed out: no page or login works                      |
 
 - **Metadata database**: `SQLALCHEMY_DATABASE_URI`.
-- **Data database**: the Superset database (Settings → Database Connections) named `GC_HEALTH_DATA_DATABASE`, `Grottocenter_PostgreSQL` by default. Its credentials are the ones stored in Superset, so a rotated password shows up here.
-- Both checks run in parallel and share a 5 s budget. A check that runs out of it is reported as timed out; its thread ends on its own when the connection gives up.
+- **Data database**: the Superset database (Settings → Database Connections) named `GC_HEALTH_DATA_DATABASE`: `GrottoCenter` by default, production's name. The local stack imports `export/`, whose data source is `Grottocenter PostgreSQL`, so `docker-compose.superset.yml` sets the variable. The check connects with its stored URI, so a rotated password shows up here, and with the `connect_args` of its engine parameters (Advanced → Other → Engine Parameters, e.g. `sslmode`), which for Postgres include its server certificate. It does not open an SSH tunnel: a data source that uses one needs the check extended.
+- Both checks run in parallel and share a 5 s budget. A check that runs out of it is reported as timed out. Connects give up after 3 s, so the driver's error usually reaches the logs first.
+- The checks open their own connections (no pool, with `connect_timeout`, `statement_timeout` and `tcp_user_timeout`), never one from Superset's metadata pool, so a data database outage cannot exhaust that pool. A timed-out check frees its thread within seconds.
+- Concurrent requests share one probe, and its result is served for 5 s, so the public endpoint opens at most one pair of connections every 5 s per worker.
 - The endpoint is public: messages are generic, and the underlying errors go to the container logs (`Health check: …`).
 - `build.version` comes from `/app/superset/static/assets/version.txt`, `unknown` if it is missing.
 
-Tests (`tests/test_gc_health.py`) need Flask, so run them in the Superset image:
+Tests (`tests/test_gc_health.py`) need Flask, so run them in the Superset image. Mount `docker/`, not `docker/superset/`: a test reads `docker-compose.superset.yml`.
 
 ```bash
-docker run --rm -v "$PWD/docker/superset":/src -w /src --entrypoint bash apache/superset:6.1.0 -c \
+docker run --rm -v "$PWD/docker":/src -w /src/superset --entrypoint bash apache/superset:6.1.0 -c \
   "uv pip install -q --target /tmp/pt pytest && PYTHONPATH=/tmp/pt python -m pytest -q -p no:cacheprovider tests/test_gc_health.py"
 ```
 
@@ -197,19 +199,19 @@ az webapp config container show --name grottocenter-superset --resource-group gr
 
 ## Environment Variables (Azure App Settings)
 
-| Variable                   | Purpose                                                                  |
-| -------------------------- | ------------------------------------------------------------------------ |
-| `SQLALCHEMY_DATABASE_URI`  | Superset metadata DB (PostgreSQL on Azure)                               |
-| `SUPERSET_SECRET_KEY`      | Flask session encryption                                                 |
-| `SUPERSET_SSO_SECRET`      | SSO signing secret; must match `SSO_SALT_SUPERSET` on the API            |
-| `SUPERSET_ADMIN_USERNAME`  | Admin account username                                                   |
-| `SUPERSET_ADMIN_PASSWORD`  | Admin account password                                                   |
-| `SUPERSET_ADMIN_EMAIL`     | Admin account email                                                      |
-| `SESSION_COOKIE_SECURE`    | Set to `true` in production (HTTPS); defaults to `false`                 |
-| `REDIS_URL`                | Redis connection; empty means in-memory `SimpleCache`                    |
-| `GC_HEALTH_DATA_DATABASE`  | Superset database `/gc/health` checks; default `Grottocenter_PostgreSQL` |
-| `WEBSITES_PORT`            | `8088`                                                                   |
-| `DOCKER_REGISTRY_SERVER_*` | GHCR pull credentials                                                    |
+| Variable                   | Purpose                                                       |
+| -------------------------- | ------------------------------------------------------------- |
+| `SQLALCHEMY_DATABASE_URI`  | Superset metadata DB (PostgreSQL on Azure)                    |
+| `SUPERSET_SECRET_KEY`      | Flask session encryption                                      |
+| `SUPERSET_SSO_SECRET`      | SSO signing secret; must match `SSO_SALT_SUPERSET` on the API |
+| `SUPERSET_ADMIN_USERNAME`  | Admin account username                                        |
+| `SUPERSET_ADMIN_PASSWORD`  | Admin account password                                        |
+| `SUPERSET_ADMIN_EMAIL`     | Admin account email                                           |
+| `SESSION_COOKIE_SECURE`    | Set to `true` in production (HTTPS); defaults to `false`      |
+| `REDIS_URL`                | Redis connection; empty means in-memory `SimpleCache`         |
+| `GC_HEALTH_DATA_DATABASE`  | Superset database `/gc/health` checks; default `GrottoCenter` |
+| `WEBSITES_PORT`            | `8088`                                                        |
+| `DOCKER_REGISTRY_SERVER_*` | GHCR pull credentials                                         |
 
 ## Notes
 
