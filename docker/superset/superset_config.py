@@ -16,6 +16,14 @@ try:
 except ImportError:
     pass  # SSO module not available (e.g., local dev without image rebuild)
 
+# Grottocenter health endpoint (/gc/health): databases and build, like the
+# API's /api/v1/health. Superset's /health is left as is for App Service.
+try:
+    from gc_health import gc_health_blueprint
+    BLUEPRINTS = [gc_health_blueprint]
+except ImportError:
+    pass  # Module not available (e.g., local dev without image rebuild)
+
 # SSO secret for verifying tokens from GC API (must match SSO_SALT_SUPERSET on API side).
 # Set via env var in docker-compose (local dev) or Azure App Settings (production).
 # Empty string is intentional fallback — gc_security_manager rejects all tokens if unset,

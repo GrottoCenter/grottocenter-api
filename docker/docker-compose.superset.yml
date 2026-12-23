@@ -41,6 +41,7 @@ services:
       - ../docker/superset/gc_security_manager.py:/app/pythonpath/gc_security_manager.py
       - ../docker/superset/jti_store.py:/app/pythonpath/jti_store.py
       - ../docker/superset/gc_creator_permissions.py:/app/pythonpath/gc_creator_permissions.py
+      - ../docker/superset/gc_health.py:/app/pythonpath/gc_health.py
       - ../docker/superset/templates:/app/pythonpath/templates
       - ../docker/superset/docker-entrypoint.sh:/app/docker-entrypoint.sh
       - ../docker/superset/export:/app/superset-export

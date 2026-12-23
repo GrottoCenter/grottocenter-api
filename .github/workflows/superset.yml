@@ -94,9 +94,11 @@ jobs:
 
       # The action only changes the image setting; it does not wait for the
       # container. The old container keeps answering while the new one pulls
-      # and runs its migrations, so wait until the site serves this build's
-      # version (written by the Dockerfile). A failed pull or a crash in
-      # startup.sh then fails the job instead of leaving it green.
+      # and runs its migrations, so wait until /gc/health (gc_health.py)
+      # reports this build's version with a 200. A failed pull or a crash in
+      # startup.sh then fails the job instead of leaving it green. `degraded`
+      # (data database unreachable) answers 200 and passes with a warning: a
+      # redeploy would not fix it.
       - name: Wait for bi.grottocenter.org to serve this image
         env:
           EXPECTED: ${{ needs.build-and-push.outputs.version }}
@@ -106,10 +108,15 @@ jobs:
           i=0
           while [ "$SECONDS" -lt 900 ]; do
             i=$((i + 1))
-            served=$(curl -sf --max-time 10 -H 'Cache-Control: no-cache' \
-              "https://bi.grottocenter.org/static/assets/version.txt?run=${GITHUB_RUN_ID}-${i}" || true)
-            if [ "$served" = "$EXPECTED" ] && curl -sf --max-time 10 https://bi.grottocenter.org/health > /dev/null; then
-              echo "Serving $EXPECTED"
+            body=$(curl -sf --max-time 10 -H 'Cache-Control: no-cache' \
+              "https://bi.grottocenter.org/gc/health?run=${GITHUB_RUN_ID}-${i}" || true)
+            served=$(jq -r '.build.version // empty' <<< "$body" 2>/dev/null || true)
+            if [ "$served" = "$EXPECTED" ]; then
+              status=$(jq -r '.status' <<< "$body")
+              if [ "$status" != "healthy" ]; then
+                echo "::warning::bi.grottocenter.org serves $EXPECTED but reports '$status': $body"
+              fi
+              echo "Serving $EXPECTED ($status)"
               exit 0
             fi
             echo "Attempt $i: serving '${served:-nothing}'"

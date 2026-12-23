@@ -49,6 +49,7 @@ docker exec grotto-superset superset fab add-permission-role \
 
 - `superset_config.py` — Superset settings (branding, CSP, CORS, caching, features)
 - `branding/` — Logo SVG and favicon (copied into the image at build)
+- `gc_health.py` — The `/gc/health` endpoint (see [Health endpoint](#health-endpoint))
 - `startup.sh` — Container entrypoint (migrations, admin creation, server start)
 
 ## Deployment (CI)
@@ -58,7 +59,7 @@ On push to `develop` with changes in `docker/superset/**`, the GitHub Actions wo
 1. Builds the image for `linux/amd64`
 2. Pushes to `ghcr.io/grottocenter/superset:latest` and `:$SHA`
 3. Logs in to Azure with OIDC (`Superset` environment, `develop` only) and points the web app at the digest it just pushed (`superset@sha256:…`, not the `:$SHA` tag, which a re-run or another push can overwrite), which restarts it on that image
-4. Waits until https://bi.grottocenter.org/static/assets/version.txt returns this build's version, `$SHA-<run id>-<run attempt>` (the Dockerfile writes it from the `GIT_SHA` build arg), and `/health` answers, and fails after 15 minutes otherwise. The version is unique per build, so a re-run of the same commit cannot pass on the container it replaces
+4. Waits until [`/gc/health`](#health-endpoint) answers 200 with this build's `build.version`, `$SHA-<run id>-<run attempt>` (the Dockerfile writes it from the `GIT_SHA` build arg), and fails after 15 minutes otherwise. The version is unique per build, so a re-run of the same commit cannot pass on the container it replaces. A `degraded` answer passes with a warning
 
 Runs share the `superset-deploy` concurrency group, so two deploys never overlap. Re-running an older run still deploys its older SHA.
 
@@ -93,7 +94,7 @@ az webapp config container set \
   --container-image-name "ghcr.io/grottocenter/superset:$TAG"
 
 # 3. Wait until this prints the tag (the old container answers meanwhile)
-curl -s "https://bi.grottocenter.org/static/assets/version.txt?t=$(date +%s)"
+curl -s "https://bi.grottocenter.org/gc/health?t=$(date +%s)" | jq -r .build.version
 ```
 
 ### Rollback
@@ -105,7 +106,7 @@ gh run list --repo GrottoCenter/grottocenter-api --workflow superset.yml \
   --branch develop --status success --json headSha,createdAt,displayTitle
 ```
 
-Then run steps 2 and 3 above with `TAG=<headSha>`; for a CI image, step 3 prints a version that starts with that SHA (`<headSha>-<run id>-<run attempt>`). A tag can have been overwritten since that run; the run's `Build and push` log prints the digest it pushed, and step 2 accepts `superset@sha256:<digest>` in place of `superset:$TAG` to deploy exactly that image. Images built before `version.txt` was added do not serve it: for those, check `az webapp config container show` and https://bi.grottocenter.org/health instead.
+Then run steps 2 and 3 above with `TAG=<headSha>`; for a CI image, step 3 prints a version that starts with that SHA (`<headSha>-<run id>-<run attempt>`). A tag can have been overwritten since that run; the run's `Build and push` log prints the digest it pushed, and step 2 accepts `superset@sha256:<digest>` in place of `superset:$TAG` to deploy exactly that image. Images built before `/gc/health` was added do not serve it: for those, read `https://bi.grottocenter.org/static/assets/version.txt` instead, and for images older than `version.txt`, check `az webapp config container show` and https://bi.grottocenter.org/health.
 
 ### Registry credentials
 
@@ -124,6 +125,63 @@ az webapp config container set \
 unset TOKEN
 ```
 
+## Health endpoint
+
+Two endpoints, for two consumers:
+
+| Path         | Served by                     | Consumer                                                                     |
+| ------------ | ----------------------------- | ---------------------------------------------------------------------------- |
+| `/health`    | Superset (plain-text `OK`)    | App Service `healthCheckPath`: restarts the instance after repeated failures |
+| `/gc/health` | `gc_health.py` (`BLUEPRINTS`) | The deploy job's wait step, and the BetterStack monitor                      |
+
+`/health` only says that Flask is up, and stays that way: a database outage must not make App Service restart a container that runs fine.
+
+`/gc/health` has the same shape as the API's `GET /api/v1/health` ([`docs/health-monitoring.md`](../../docs/health-monitoring.md)):
+
+```json
+{
+  "status": "healthy",
+  "timestamp": "2026-12-23T18:33:15.760Z",
+  "services": {
+    "metadataDatabase": {
+      "status": "healthy",
+      "message": "Metadata database connection successful"
+    },
+    "dataDatabase": {
+      "status": "healthy",
+      "message": "Data database connection successful"
+    }
+  },
+  "build": {
+    "version": "<sha>-<run id>-<run attempt>",
+    "supersetVersion": "6.1.0"
+  }
+}
+```
+
+| `status`    | HTTP | Meaning                                                                                        |
+| ----------- | ---- | ---------------------------------------------------------------------------------------------- |
+| `healthy`   | 200  | Both databases answer `SELECT 1`                                                               |
+| `degraded`  | 200  | The data database is unreachable, timed out, or not configured: every chart fails, logins work |
+| `unhealthy` | 503  | The metadata database is unreachable or timed out: no page or login works                      |
+
+- **Metadata database**: `SQLALCHEMY_DATABASE_URI`.
+- **Data database**: the Superset database (Settings → Database Connections) named `GC_HEALTH_DATA_DATABASE`, `Grottocenter_PostgreSQL` by default. Its credentials are the ones stored in Superset, so a rotated password shows up here.
+- Both checks run in parallel and share a 5 s budget. A check that runs out of it is reported as timed out; its thread ends on its own when the connection gives up.
+- The endpoint is public: messages are generic, and the underlying errors go to the container logs (`Health check: …`).
+- `build.version` comes from `/app/superset/static/assets/version.txt`, `unknown` if it is missing.
+
+Tests (`tests/test_gc_health.py`) need Flask, so run them in the Superset image:
+
+```bash
+docker run --rm -v "$PWD/docker/superset":/src -w /src --entrypoint bash apache/superset:6.1.0 -c \
+  "uv pip install -q --target /tmp/pt pytest && PYTHONPATH=/tmp/pt python -m pytest -q -p no:cacheprovider tests/test_gc_health.py"
+```
+
+### BetterStack monitor (manual, not in the repo)
+
+As for the API, the monitor must read the body, since `degraded` answers 200: "URL contains a keyword" (`keyword_absence`) on `https://bi.grottocenter.org/gc/health` with the keyword `"status":"degraded"` (quotes included; the body is compact JSON), plus the default non-2xx alert for `unhealthy`. Do not use "doesn't contain `"status":"healthy"`": a degraded body still contains it for the metadata database.
+
 ## Troubleshooting
 
 ```bash
@@ -139,18 +197,19 @@ az webapp config container show --name grottocenter-superset --resource-group gr
 
 ## Environment Variables (Azure App Settings)
 
-| Variable                   | Purpose                                                       |
-| -------------------------- | ------------------------------------------------------------- |
-| `SQLALCHEMY_DATABASE_URI`  | Superset metadata DB (PostgreSQL on Azure)                    |
-| `SUPERSET_SECRET_KEY`      | Flask session encryption                                      |
-| `SUPERSET_SSO_SECRET`      | SSO signing secret; must match `SSO_SALT_SUPERSET` on the API |
-| `SUPERSET_ADMIN_USERNAME`  | Admin account username                                        |
-| `SUPERSET_ADMIN_PASSWORD`  | Admin account password                                        |
-| `SUPERSET_ADMIN_EMAIL`     | Admin account email                                           |
-| `SESSION_COOKIE_SECURE`    | Set to `true` in production (HTTPS); defaults to `false`      |
-| `REDIS_URL`                | Redis connection; empty means in-memory `SimpleCache`         |
-| `WEBSITES_PORT`            | `8088`                                                        |
-| `DOCKER_REGISTRY_SERVER_*` | GHCR pull credentials                                         |
+| Variable                   | Purpose                                                                  |
+| -------------------------- | ------------------------------------------------------------------------ |
+| `SQLALCHEMY_DATABASE_URI`  | Superset metadata DB (PostgreSQL on Azure)                               |
+| `SUPERSET_SECRET_KEY`      | Flask session encryption                                                 |
+| `SUPERSET_SSO_SECRET`      | SSO signing secret; must match `SSO_SALT_SUPERSET` on the API            |
+| `SUPERSET_ADMIN_USERNAME`  | Admin account username                                                   |
+| `SUPERSET_ADMIN_PASSWORD`  | Admin account password                                                   |
+| `SUPERSET_ADMIN_EMAIL`     | Admin account email                                                      |
+| `SESSION_COOKIE_SECURE`    | Set to `true` in production (HTTPS); defaults to `false`                 |
+| `REDIS_URL`                | Redis connection; empty means in-memory `SimpleCache`                    |
+| `GC_HEALTH_DATA_DATABASE`  | Superset database `/gc/health` checks; default `Grottocenter_PostgreSQL` |
+| `WEBSITES_PORT`            | `8088`                                                                   |
+| `DOCKER_REGISTRY_SERVER_*` | GHCR pull credentials                                                    |
 
 ## Notes
 
