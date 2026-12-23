@@ -29,7 +29,7 @@ describe('EntranceBatch - Property 4: batch find equivalence', () => {
     );
 
     await fc.assert(
-      fc.asyncProperty(idArb, async (ids) => {
+      fc.property(idArb, async (ids) => {
         const uniqueIds = [...new Set(ids)];
         const batchResult = uniqueIds.length
           ? await TName.find({ id: uniqueIds })

@@ -61,9 +61,9 @@ const buildGeoJSON = (docs) => {
  * Validates: Requirements 3.1
  */
 describe('Feature: geo-export-search-results, Property 3: GeoJSON structural validity', () => {
-  it('should produce valid FeatureCollection with correct structure for any input', function validStructure() {
+  it('should produce valid FeatureCollection with correct structure for any input', async function validStructure() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(entranceDocumentArrayArbitrary, (docs) => {
         const output = buildGeoJSON(docs);
         const parsed = JSON.parse(output);
@@ -91,9 +91,9 @@ describe('Feature: geo-export-search-results, Property 3: GeoJSON structural val
  * Validates: Requirements 3.2
  */
 describe('Feature: geo-export-search-results, Property 4: GeoJSON coordinate order', () => {
-  it('should place longitude first, latitude second in coordinates', function coordinateOrder() {
+  it('should place longitude first, latitude second in coordinates', async function coordinateOrder() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(entranceDocumentArrayArbitrary, (docs) => {
         const filtered = filterDocuments(docs);
         if (filtered.length === 0) return;
@@ -124,9 +124,9 @@ describe('Feature: geo-export-search-results, Property 4: GeoJSON coordinate ord
  * Validates: Requirements 3.3, 10.1
  */
 describe('Feature: geo-export-search-results, Property 5: GeoJSON exclusion of invalid entries', () => {
-  it('should exclude sensitive or coordinate-less docs from features', function exclusion() {
+  it('should exclude sensitive or coordinate-less docs from features', async function exclusion() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(entranceDocumentArrayArbitrary, (docs) => {
         const filtered = filterDocuments(docs);
         const timestamp = new Date().toISOString();
@@ -176,9 +176,9 @@ describe('Feature: geo-export-search-results, Property 5: GeoJSON exclusion of i
  * Validates: Requirements 3.4, 11.4
  */
 describe('Feature: geo-export-search-results, Property 6: GeoJSON Feature properties completeness', () => {
-  it('should include non-geometry doc fields plus grottocenterUrl in each Feature properties', function completeness() {
+  it('should include non-geometry doc fields plus grottocenterUrl in each Feature properties', async function completeness() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(entranceDocumentArrayArbitrary, (docs) => {
         const filtered = filterDocuments(docs);
         if (filtered.length === 0) return;
@@ -226,9 +226,9 @@ describe('Feature: geo-export-search-results, Property 6: GeoJSON Feature proper
  * Validates: Requirements 3.7
  */
 describe('Feature: geo-export-search-results, Property 7: GeoJSON JSON round-trip stability', () => {
-  it('should produce output that survives JSON parse/stringify round-trip', function roundTrip() {
+  it('should produce output that survives JSON parse/stringify round-trip', async function roundTrip() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(entranceDocumentArrayArbitrary, (docs) => {
         const output = buildGeoJSON(docs);
         const firstParse = JSON.parse(output);
@@ -251,9 +251,9 @@ describe('Feature: geo-export-search-results, Property 7: GeoJSON JSON round-tri
  * Validates: Requirements 11.1, 11.7
  */
 describe('Feature: geo-export-search-results, Property 8: GeoJSON metadata invariant', () => {
-  it('should always include correct name, description, and valid ISO timestamp', function metadata() {
+  it('should always include correct name, description, and valid ISO timestamp', async function metadata() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(entranceDocumentArrayArbitrary, (docs) => {
         const output = buildGeoJSON(docs);
         const parsed = JSON.parse(output);

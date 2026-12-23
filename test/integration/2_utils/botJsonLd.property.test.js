@@ -21,8 +21,8 @@ describe('botJsonLd.serializeForScript (property)', () => {
   );
   const json = fc.jsonValue();
 
-  it('never emits a "<", whatever the value', () => {
-    fc.assert(
+  it('never emits a "<", whatever the value', async () => {
+    await fc.assert(
       fc.property(hostileString, json, (text, value) => {
         const output = serializeForScript({ text, value, [text]: 1 });
         should(output).not.containEql('<');
@@ -30,8 +30,8 @@ describe('botJsonLd.serializeForScript (property)', () => {
     );
   });
 
-  it('is read back as the value that was serialized', () => {
-    fc.assert(
+  it('is read back as the value that was serialized', async () => {
+    await fc.assert(
       fc.property(hostileString, json, (text, value) => {
         const original = { text, nested: [value, { [text]: value }] };
         should(JSON.parse(serializeForScript(original))).deepEqual(
@@ -41,8 +41,8 @@ describe('botJsonLd.serializeForScript (property)', () => {
     );
   });
 
-  it('keeps every other character of the JSON as it is', () => {
-    fc.assert(
+  it('keeps every other character of the JSON as it is', async () => {
+    await fc.assert(
       fc.property(json, (value) => {
         // Where the value has no "<", the output is plain JSON.stringify
         fc.pre(!JSON.stringify(value).includes('<'));

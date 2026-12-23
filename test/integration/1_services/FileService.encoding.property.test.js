@@ -205,7 +205,7 @@ describe('FileService — Property 2: Preservation — ASCII-Only Filename and R
   it('should store ASCII-only filenames exactly as provided', function () {
     this.timeout(30000);
     return fc.assert(
-      fc.asyncProperty(asciiFilename, async (name) => {
+      fc.property(asciiFilename, async (name) => {
         const fullName = `${name}.pdf`;
         const file = {
           originalname: fullName,
@@ -236,7 +236,7 @@ describe('FileService — Property 2: Preservation — ASCII-Only Filename and R
   it('should generate path matching {digits}-{filename_underscored}', function () {
     this.timeout(30000);
     return fc.assert(
-      fc.asyncProperty(asciiFilename, async (name) => {
+      fc.property(asciiFilename, async (name) => {
         const fullName = `${name}.pdf`;
         const file = {
           originalname: fullName,
@@ -273,7 +273,7 @@ describe('FileService — Property 2: Preservation — ASCII-Only Filename and R
   it('should default isValidated to true', function () {
     this.timeout(10000);
     return fc.assert(
-      fc.asyncProperty(asciiFilename, async (name) => {
+      fc.property(asciiFilename, async (name) => {
         const fullName = `${name}.pdf`;
         const file = {
           originalname: fullName,
@@ -304,7 +304,7 @@ describe('FileService — Property 2: Preservation — ASCII-Only Filename and R
   it('should set fileFormat to a number', function () {
     this.timeout(10000);
     return fc.assert(
-      fc.asyncProperty(asciiFilename, async (name) => {
+      fc.property(asciiFilename, async (name) => {
         const fullName = `${name}.pdf`;
         const file = {
           originalname: fullName,
@@ -332,7 +332,7 @@ describe('FileService — Property 2: Preservation — ASCII-Only Filename and R
   it('should produce a getUrl containing the Azure documents base URL', function () {
     this.timeout(10000);
     return fc.assert(
-      fc.asyncProperty(asciiFilename, async (name) => {
+      fc.property(asciiFilename, async (name) => {
         const fullName = `${name}.pdf`;
         const file = {
           originalname: fullName,

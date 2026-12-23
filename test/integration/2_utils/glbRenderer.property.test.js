@@ -29,7 +29,7 @@ describe('glbRenderer - Property: the model is always framed', () => {
   it('fits any transformed cube to 90% of the frame', async function fitsTransformedCube() {
     this.timeout(120000);
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.tuple(coordinate, coordinate, coordinate),
         unitQuaternion,
         scale,

@@ -33,7 +33,7 @@ describe('NotificationService - Property Tests', () => {
         .resolves({ id: 1, sendNotificationByEmail: false });
 
       return fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.integer({ min: 1, max: 10000 }).map((id) => ({
             moderatorId: id,
             authorId: id,
@@ -84,7 +84,7 @@ describe('NotificationService - Property Tests', () => {
         .resolves({ id: 1, sendNotificationByEmail: false });
 
       return fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc
             .tuple(
               fc.integer({ min: 1, max: 10000 }),
@@ -147,7 +147,7 @@ describe('NotificationService - Property Tests', () => {
       const caverFindOneStub = sinon.stub(TCaver, 'findOne');
 
       return fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.boolean(),
           fc.constantFrom(
             NOTIFICATION_TYPES.VALIDATE,
@@ -221,7 +221,7 @@ describe('NotificationService - Property Tests', () => {
       const entity = { id: 1, name: 'Test Document' };
 
       return fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.string({ minLength: 1, maxLength: 200 }),
           async (validationComment) => {
             sendEmailWithStub.resetHistory();
@@ -270,7 +270,7 @@ describe('NotificationService - Property Tests', () => {
       const entity = { id: 1, name: 'Test Document' };
 
       return fc.assert(
-        fc.asyncProperty(fc.boolean(), async (isAuthorNotification) => {
+        fc.property(fc.boolean(), async (isAuthorNotification) => {
           sendEmailWithStub.resetHistory();
 
           const user = {

@@ -21,8 +21,8 @@ const keyArb = fc.constantFrom(...SENSITIVE_FIELDS);
 const render = (value) => util.inspect(value, { depth: 12 });
 
 describe('redactLogArgs - Property: a secret never survives redaction', () => {
-  it('should remove a secret held under any sensitive key at any depth', () => {
-    fc.assert(
+  it('should remove a secret held under any sensitive key at any depth', async () => {
+    await fc.assert(
       fc.property(
         secretArb,
         keyArb,
@@ -40,11 +40,11 @@ describe('redactLogArgs - Property: a secret never survives redaction', () => {
     );
   });
 
-  it('should remove a secret embedded in a string by util.inspect or JSON', () => {
+  it('should remove a secret embedded in a string by util.inspect or JSON', async () => {
     const quoteArb = fc.constantFrom("'", '"', '`');
     const separatorArb = fc.constantFrom(': ', ':', ' = ', '=');
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         secretArb,
         keyArb,
@@ -60,8 +60,8 @@ describe('redactLogArgs - Property: a secret never survives redaction', () => {
     );
   });
 
-  it('should remove a secret from a connection URI', () => {
-    fc.assert(
+  it('should remove a secret from a connection URI', async () => {
+    await fc.assert(
       fc.property(
         secretArb,
         fc.constantFrom('postgres', 'postgresql'),
@@ -75,11 +75,11 @@ describe('redactLogArgs - Property: a secret never survives redaction', () => {
     );
   });
 
-  it('should remove a secret from a URL query parameter', () => {
+  it('should remove a secret from a URL query parameter', async () => {
     // `?` for the first parameter, `&` for any later one.
     const positionArb = fc.constantFrom('?', '&');
 
-    fc.assert(
+    await fc.assert(
       fc.property(secretArb, keyArb, positionArb, (secret, key, position) => {
         const prefix = position === '?' ? '?' : '?page=2&';
         const line = `Res :: GET /api/v1/verify-email${prefix}${key}=${secret}&lang=fr 500 4ms`;
@@ -95,7 +95,7 @@ describe('redactLogArgs - Property: a secret never survives redaction', () => {
     );
   });
 
-  it('should remove a secret from a query parameter however its name is written', () => {
+  it('should remove a secret from a query parameter however its name is written', async () => {
     // The four spellings that all reach `req.param(<key>)`: bare, the two array
     // forms `qs` accepts, and percent-encoded on the first character. Only the
     // first puts the sensitive word directly before the `=`.
@@ -106,7 +106,7 @@ describe('redactLogArgs - Property: a secret never survives redaction', () => {
       (key) => `%${key.charCodeAt(0).toString(16)}${key.slice(1)}`
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(secretArb, keyArb, spellingArb, (secret, key, spell) => {
         const line = `Req :: GET /api/v1/verify-email?${spell(
           key
@@ -121,11 +121,11 @@ describe('redactLogArgs - Property: a secret never survives redaction', () => {
     );
   });
 
-  it('should remove an unquoted secret whatever separator introduces it', () => {
+  it('should remove an unquoted secret whatever separator introduces it', async () => {
     const separatorArb = fc.constantFrom(': ', ':', ' = ', '=', '\t');
     const schemeArb = fc.constantFrom('', 'Bearer ', 'Basic ', 'Token ');
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         secretArb,
         keyArb,
@@ -146,8 +146,8 @@ describe('redactLogArgs - Property: a secret never survives redaction', () => {
     );
   });
 
-  it('should remove a secret carried by an Error, in message, stack and meta', () => {
-    fc.assert(
+  it('should remove a secret carried by an Error, in message, stack and meta', async () => {
+    await fc.assert(
       fc.property(secretArb, (secret) => {
         const meta = {
           adapter: 'sails-postgresql',
@@ -179,7 +179,7 @@ describe('redactLogArgs - Property: a secret never survives redaction', () => {
 });
 
 describe('redactLogArgs - Property: non-sensitive content survives', () => {
-  it('should return any string with no sensitive keyword by identity', () => {
+  it('should return any string with no sensitive keyword by identity', async () => {
     const plainArb = fc.string({ minLength: 1, maxLength: 200 }).filter((s) => {
       const lowered = s.toLowerCase();
       return !SENSITIVE_FIELDS.concat(['postgres://', 'postgresql://']).some(
@@ -187,7 +187,7 @@ describe('redactLogArgs - Property: non-sensitive content survives', () => {
       );
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(plainArb, (line) => {
         should(redactLogArgs(line)).equal(line);
       }),
@@ -195,7 +195,7 @@ describe('redactLogArgs - Property: non-sensitive content survives', () => {
     );
   });
 
-  it('should return any primitive unchanged', () => {
+  it('should return any primitive unchanged', async () => {
     const primitiveArb = fc.oneof(
       fc.integer(),
       fc.double({ noNaN: true }),
@@ -204,7 +204,7 @@ describe('redactLogArgs - Property: non-sensitive content survives', () => {
       fc.constant(undefined)
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(primitiveArb, (value) => {
         should(redactLogArgs(value)).equal(value);
       }),
@@ -212,7 +212,7 @@ describe('redactLogArgs - Property: non-sensitive content survives', () => {
     );
   });
 
-  it('should preserve non-sensitive keys and values on an object', () => {
+  it('should preserve non-sensitive keys and values on an object', async () => {
     // Built from an alphabet rather than filtered out of fc.string(), so
     // fast-check is not left discarding almost every generated value.
     const IDENTIFIER_CHARS =
@@ -230,7 +230,7 @@ describe('redactLogArgs - Property: non-sensitive content survives', () => {
         return !SENSITIVE_FIELDS.some((field) => lowered.includes(field));
       });
 
-    fc.assert(
+    await fc.assert(
       fc.property(safeKeyArb, fc.integer(), (key, value) => {
         should(redactLogArgs({ [key]: value })[key]).equal(value);
       }),
@@ -238,8 +238,8 @@ describe('redactLogArgs - Property: non-sensitive content survives', () => {
     );
   });
 
-  it('should keep an Error an Error, with its name and stack', () => {
-    fc.assert(
+  it('should keep an Error an Error, with its name and stack', async () => {
+    await fc.assert(
       fc.property(
         fc.string({ minLength: 1, maxLength: 60 }),
         fc.constantFrom('Error', 'TypeError', 'AdapterError', 'UsageError'),
@@ -307,8 +307,8 @@ const recordArb = fc.record(
 const { scrubString, toScrubSafeJson } = redactLogArgs;
 
 describe('toScrubSafeJson - Property: the line survives the log scrub', () => {
-  it('should be left unchanged by scrubString, so it always parses', () => {
-    fc.assert(
+  it('should be left unchanged by scrubString, so it always parses', async () => {
+    await fc.assert(
       fc.property(recordArb, (record) => {
         const line = toScrubSafeJson(record);
         should(scrubString(line)).equal(line);
@@ -320,14 +320,14 @@ describe('toScrubSafeJson - Property: the line survives the log scrub', () => {
     );
   });
 
-  it('should round-trip a value the scrub has no reason to touch', () => {
+  it('should round-trip a value the scrub has no reason to touch', async () => {
     // Letters, digits and URL punctuation, but no `=`: nothing to redact.
     const safeArb = fc
       .array(fc.constantFrom(...'abcXYZ019 -_./:?&#"\'\\@'.split('')), {
         maxLength: 30,
       })
       .map((chars) => chars.join(''));
-    fc.assert(
+    await fc.assert(
       fc.property(fc.record({ a: safeArb, b: safeArb }), (record) => {
         should(JSON.parse(scrubString(toScrubSafeJson(record)))).eql({
           ...record,
@@ -337,8 +337,8 @@ describe('toScrubSafeJson - Property: the line survives the log scrub', () => {
     );
   });
 
-  it('should still remove a secret passed as a query parameter', () => {
-    fc.assert(
+  it('should still remove a secret passed as a query parameter', async () => {
+    await fc.assert(
       fc.property(secretArb, keyArb, hostileStringArb, (secret, key, tail) => {
         const record = { referer: `https://x.org/?${key}=${secret}"${tail}` };
         should(toScrubSafeJson(record)).not.containEql(secret);

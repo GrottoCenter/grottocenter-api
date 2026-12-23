@@ -28,9 +28,9 @@ describe('signup-anti-bot-protection', () => {
    * Validates: Requirements 2.1
    */
   describe('Property 3: Non-empty-after-trim website field triggers honeypot', () => {
-    it('should return trapped: true with the original value for any non-empty-after-trim website field', function () {
+    it('should return trapped: true with the original value for any non-empty-after-trim website field', async function () {
       this.timeout(30000);
-      fc.assert(
+      await fc.assert(
         fc.property(nonEmptyAfterTrim, (website) => {
           const result = HoneypotGuard.check({ website });
           should(result.trapped).be.true();
@@ -50,9 +50,9 @@ describe('signup-anti-bot-protection', () => {
    * Validates: Requirements 2.3
    */
   describe('Property 4: Empty or whitespace-only website field passes honeypot', () => {
-    it('should return trapped: false for whitespace-only website field', function () {
+    it('should return trapped: false for whitespace-only website field', async function () {
       this.timeout(30000);
-      fc.assert(
+      await fc.assert(
         fc.property(whitespaceOnly, (website) => {
           const result = HoneypotGuard.check({ website });
           should(result.trapped).be.false();

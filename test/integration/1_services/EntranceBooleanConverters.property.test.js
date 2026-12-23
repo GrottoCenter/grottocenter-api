@@ -30,14 +30,14 @@ const BOOLEAN_FIELDS = [
  * Validates: Requirements 4.2
  */
 describe('EntranceBooleanConverters - Property 2: Converter preserves all boolean characteristics', () => {
-  it('should preserve all nine boolean fields from source to result', function () {
+  it('should preserve all nine boolean fields from source to result', async function () {
     this.timeout(10000);
 
     const boolFieldsArb = fc.record(
       Object.fromEntries(BOOLEAN_FIELDS.map((f) => [f, fc.boolean()]))
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(boolFieldsArb, (boolValues) => {
         const source = {
           id: 1,

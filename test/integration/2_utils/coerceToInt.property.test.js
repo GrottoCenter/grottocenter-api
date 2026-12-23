@@ -13,9 +13,9 @@ const coerceToInt = require('../../../api/utils/coerceToInt');
 
 describe('coerceToInt - Property: Rounding Behavior', () => {
   describe('Property 1: Decimal values are rounded to nearest integer', () => {
-    it('should round all finite decimal values to the nearest integer', function () {
+    it('should round all finite decimal values to the nearest integer', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc
             .double({ noNaN: true, noDefaultInfinity: true })
@@ -35,9 +35,9 @@ describe('coerceToInt - Property: Rounding Behavior', () => {
       );
     });
 
-    it('should round numeric strings with decimals to the nearest integer', function () {
+    it('should round numeric strings with decimals to the nearest integer', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc
             .double({ noNaN: true, noDefaultInfinity: true })

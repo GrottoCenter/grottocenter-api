@@ -57,8 +57,8 @@ const networkRowsArbitrary = fc
 
 describe('GeoLocService formatNetworks - Property Tests', () => {
   describe('Property 1: every network has more than one entrance', () => {
-    it('should produce networks each with at least 2 entrances', () => {
-      fc.assert(
+    it('should produce networks each with at least 2 entrances', async () => {
+      await fc.assert(
         fc.property(networkRowsArbitrary, (rows) => {
           const networks = formatNetworks(rows);
           for (const network of networks) {
@@ -71,8 +71,8 @@ describe('GeoLocService formatNetworks - Property Tests', () => {
   });
 
   describe('Property 2: centroid equals arithmetic mean of entrance coordinates', () => {
-    it('should have centroid matching average of entrance lat/lng', () => {
-      fc.assert(
+    it('should have centroid matching average of entrance lat/lng', async () => {
+      await fc.assert(
         fc.property(networkRowsArbitrary, (rows) => {
           const networks = formatNetworks(rows);
           for (const network of networks) {
@@ -92,8 +92,8 @@ describe('GeoLocService formatNetworks - Property Tests', () => {
   });
 
   describe('Property 6: backwards-compatible output shape', () => {
-    it('should always include id, name, longitude, latitude, entrances', () => {
-      fc.assert(
+    it('should always include id, name, longitude, latitude, entrances', async () => {
+      await fc.assert(
         fc.property(networkRowsArbitrary, (rows) => {
           const networks = formatNetworks(rows);
           for (const network of networks) {

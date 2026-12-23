@@ -63,7 +63,7 @@ describe('botModelParts', () => {
       );
     });
 
-    it('never leaves a bracket pair or a trailing asterisk, and is idempotent', () => {
+    it('never leaves a bracket pair or a trailing asterisk, and is idempotent', async () => {
       // Random text rarely holds the characters that matter; this alphabet is
       // made of them, so the corner cases do not wait for a lucky seed
       const nasty = fc
@@ -71,7 +71,7 @@ describe('botModelParts', () => {
           maxLength: 14,
         })
         .map((chars) => chars.join(''));
-      fc.assert(
+      await fc.assert(
         fc.property(fc.oneof(fc.string({ maxLength: 40 }), nasty), (raw) => {
           const cleaned = cleanRegionName(raw);
           if (cleaned === null) return;
@@ -105,8 +105,8 @@ describe('botModelParts', () => {
       ]);
     });
 
-    it('is a total order that does not depend on the input order', () => {
-      fc.assert(
+    it('is a total order that does not depend on the input order', async () => {
+      await fc.assert(
         fc.property(
           fc.array(fc.string({ maxLength: 8 }), { maxLength: 12 }),
           (texts) => {

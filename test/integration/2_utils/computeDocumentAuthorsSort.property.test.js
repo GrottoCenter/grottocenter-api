@@ -74,9 +74,9 @@ describe('computeDocumentAuthorsSort - Property Tests', () => {
    * unstable across re-indexations.
    */
   describe('Property 1: Normalization idempotency', () => {
-    it('should renormalize its own output to the same name', function () {
+    it('should renormalize its own output to the same name', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(nonEmptyNamesArb, nonEmptyNamesArb, (persons, orgs) => {
           const key = computeDocumentAuthorsSort(persons, orgs);
           const name = nameOf(key);
@@ -97,9 +97,9 @@ describe('computeDocumentAuthorsSort - Property Tests', () => {
    * name can overtake the authorless key.
    */
   describe('Property 2: Authorless ordering', () => {
-    it('should produce a key below the authorless key whenever an author exists', function () {
+    it('should produce a key below the authorless key whenever an author exists', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(nonEmptyNamesArb, (names) => {
           const key = computeDocumentAuthorsSort(names);
           should(key).not.equal(EMPTY_AUTHORS_SORT_KEY);
@@ -117,9 +117,9 @@ describe('computeDocumentAuthorsSort - Property Tests', () => {
       );
     });
 
-    it('should return the authorless key when no name survives normalization', function () {
+    it('should return the authorless key when no name survives normalization', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.array(
             fc.oneof(
@@ -149,9 +149,9 @@ describe('computeDocumentAuthorsSort - Property Tests', () => {
    * not depend on which argument a name arrives in, nor on its position.
    */
   describe('Property 3: Pool commutativity', () => {
-    it('should not depend on which pool a name belongs to', function () {
+    it('should not depend on which pool a name belongs to', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(namesArb, namesArb, (persons, organizations) => {
           const expected = computeDocumentAuthorsSort(persons, organizations);
           should(computeDocumentAuthorsSort(organizations, persons)).equal(
@@ -168,9 +168,9 @@ describe('computeDocumentAuthorsSort - Property Tests', () => {
       );
     });
 
-    it('should not depend on the order of names within a pool', function () {
+    it('should not depend on the order of names within a pool', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(namesArb, (names) => {
           should(computeDocumentAuthorsSort([...names].reverse())).equal(
             computeDocumentAuthorsSort(names)
@@ -189,9 +189,9 @@ describe('computeDocumentAuthorsSort - Property Tests', () => {
    * UTF-16 code-unit order, which disagrees for astral-plane characters.
    */
   describe('Property 4: Minimality under UTF-8 byte order', () => {
-    it('should select the byte-order-smallest surviving name', function () {
+    it('should select the byte-order-smallest surviving name', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(nonEmptyNamesArb, nonEmptyNamesArb, (persons, orgs) => {
           const chosen = Buffer.from(
             nameOf(computeDocumentAuthorsSort(persons, orgs)),

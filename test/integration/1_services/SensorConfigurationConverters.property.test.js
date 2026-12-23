@@ -104,7 +104,7 @@ const sensorConfigSourceArb = (quantityKindArb, unitArb) =>
 // ---------------------------------------------------------------------------
 
 describe('toSensorConfiguration - Property 1: Create-then-find round trip', () => {
-  it('should always produce output with correct shape regardless of optional field presence', function () {
+  it('should always produce output with correct shape regardless of optional field presence', async function () {
     this.timeout(30000);
 
     // Mix of populated objects and raw IDs for quantityKind/unit
@@ -113,7 +113,7 @@ describe('toSensorConfiguration - Property 1: Create-then-find round trip', () =
       fc.oneof(unitObjectArb, idArb)
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(sourceArb, (source) => {
         const result = toSensorConfiguration(source);
 
@@ -148,12 +148,12 @@ describe('toSensorConfiguration - Property 1: Create-then-find round trip', () =
     );
   });
 
-  it('should pass through quantityKind as raw ID when source is not an Object', function () {
+  it('should pass through quantityKind as raw ID when source is not an Object', async function () {
     this.timeout(30000);
 
     const sourceArb = sensorConfigSourceArb(idArb, idArb);
 
-    fc.assert(
+    await fc.assert(
       fc.property(sourceArb, (source) => {
         const result = toSensorConfiguration(source);
 
@@ -172,7 +172,7 @@ describe('toSensorConfiguration - Property 1: Create-then-find round trip', () =
 // ---------------------------------------------------------------------------
 
 describe('toSensorConfiguration - Property 5: Device find populates configurations with full objects', () => {
-  it('should include all quantityKind fields when populated as object', function () {
+  it('should include all quantityKind fields when populated as object', async function () {
     this.timeout(30000);
 
     const sourceArb = sensorConfigSourceArb(
@@ -180,7 +180,7 @@ describe('toSensorConfiguration - Property 5: Device find populates configuratio
       unitObjectArb
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(sourceArb, (source) => {
         const result = toSensorConfiguration(source);
 
@@ -221,7 +221,7 @@ describe('toSensorConfiguration - Property 5: Device find populates configuratio
     );
   });
 
-  it('should include all unit fields when populated as object', function () {
+  it('should include all unit fields when populated as object', async function () {
     this.timeout(30000);
 
     const sourceArb = sensorConfigSourceArb(
@@ -229,7 +229,7 @@ describe('toSensorConfiguration - Property 5: Device find populates configuratio
       unitObjectArb
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(sourceArb, (source) => {
         const result = toSensorConfiguration(source);
 
@@ -254,7 +254,7 @@ describe('toSensorConfiguration - Property 5: Device find populates configuratio
     );
   });
 
-  it('should convert author/reviewer to SimpleCaver shape when populated as objects', function () {
+  it('should convert author/reviewer to SimpleCaver shape when populated as objects', async function () {
     this.timeout(30000);
 
     const sourceArb = fc.record({
@@ -277,7 +277,7 @@ describe('toSensorConfiguration - Property 5: Device find populates configuratio
       reviewer: simpleCaverArb,
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(sourceArb, (source) => {
         const result = toSensorConfiguration(source);
 

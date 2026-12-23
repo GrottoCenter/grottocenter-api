@@ -31,9 +31,9 @@ const timestampArb = fc.integer({ min: 1577836800000, max: 1893456000000 });
  * Validates: Requirements 1.1, 1.2, 1.3, 1.4, 1.5, 2.1, 2.2, 2.3, 2.4, 2.5
  */
 describe('SearchLanguageField - Property 1: Bug Condition', () => {
-  it('1a: getMainLanguage returns the language from a flat Typesense source', function () {
+  it('1a: getMainLanguage returns the language from a flat Typesense source', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(iso639Arb, (lang) => {
         const result = getMainLanguage({ language: lang });
         should(result).equal(lang);
@@ -42,9 +42,9 @@ describe('SearchLanguageField - Property 1: Bug Condition', () => {
     );
   });
 
-  it('1b: toSimpleCave returns the language from a flat Typesense source', function () {
+  it('1b: toSimpleCave returns the language from a flat Typesense source', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(iso639Arb, (lang) => {
         const result = toSimpleCave({ id: '1', name: 'Cave', language: lang });
         should(result.language).equal(lang);
@@ -53,9 +53,9 @@ describe('SearchLanguageField - Property 1: Bug Condition', () => {
     );
   });
 
-  it('1c: toOrganization returns the language from a flat Typesense source', function () {
+  it('1c: toOrganization returns the language from a flat Typesense source', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(iso639Arb, timestampArb, (lang, ts) => {
         const result = toOrganization({
           id: '1',
@@ -69,9 +69,9 @@ describe('SearchLanguageField - Property 1: Bug Condition', () => {
     );
   });
 
-  it('1d: toDocument returns the language from a flat Typesense source', function () {
+  it('1d: toDocument returns the language from a flat Typesense source', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(iso639Arb, timestampArb, (lang, ts) => {
         const result = toDocument({
           id: '1',
@@ -85,9 +85,9 @@ describe('SearchLanguageField - Property 1: Bug Condition', () => {
     );
   });
 
-  it('1e: toSimpleOrganization returns the language from a flat Typesense source', function () {
+  it('1e: toSimpleOrganization returns the language from a flat Typesense source', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(iso639Arb, (lang) => {
         const result = toSimpleOrganization({
           id: '1',
@@ -133,9 +133,9 @@ describe('SearchLanguageField - Property 2: Preservation', () => {
    * Covers: empty arrays, arrays with no main name, arrays with one
    * or more main names (first match wins via Array.find).
    */
-  it('2a: getMainLanguage derives language from names Array', function () {
+  it('2a: getMainLanguage derives language from names Array', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(namesArb, (names) => {
         const source = { names };
         const result = getMainLanguage(source);
@@ -155,9 +155,9 @@ describe('SearchLanguageField - Property 2: Preservation', () => {
    *
    * Covers: organizations with database-shaped names arrays.
    */
-  it('2b: toOrganization derives language and nameId from names Array', function () {
+  it('2b: toOrganization derives language and nameId from names Array', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(namesArb, timestampArb, (names, ts) => {
         const source = {
           id: 1,
@@ -186,9 +186,9 @@ describe('SearchLanguageField - Property 2: Preservation', () => {
    *
    * Covers: documents loaded from the database via Waterline ORM.
    */
-  it('2c: toDocument preserves mainLanguage and languages from DB shape', function () {
+  it('2c: toDocument preserves mainLanguage and languages from DB shape', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(
         iso639Arb,
         fc.array(iso639Arb, { minLength: 1, maxLength: 5 }),

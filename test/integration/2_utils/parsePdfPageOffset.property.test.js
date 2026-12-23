@@ -13,8 +13,8 @@ const outOfRange = fc.oneof(
 describe('parsePdfPageOffset - Property: in-range integers round-trip', () => {
   // Covers the number form (JSON bodies) and the decimal string forms a
   // multipart body carries, with an optional sign and leading zeros.
-  it('should recover the integer from its number and string encodings', () => {
-    fc.assert(
+  it('should recover the integer from its number and string encodings', async () => {
+    await fc.assert(
       fc.property(inRange, fc.nat({ max: 3 }), (n, zeros) => {
         const expected = n === 0 ? 0 : n;
         const digits = '0'.repeat(zeros) + String(Math.abs(n));
@@ -31,8 +31,8 @@ describe('parsePdfPageOffset - Property: in-range integers round-trip', () => {
 
 describe('parsePdfPageOffset - Property: out-of-range integers are invalid', () => {
   // The bound is checked after parsing, for both encodings.
-  it('should reject integers beyond the bounds', () => {
-    fc.assert(
+  it('should reject integers beyond the bounds', async () => {
+    await fc.assert(
       fc.property(outOfRange, (n) => {
         should(parsePdfPageOffset(n)).equal(INVALID);
         should(parsePdfPageOffset(String(n))).equal(INVALID);
@@ -56,8 +56,8 @@ describe('parsePdfPageOffset - Property: non-integer values are invalid', () => 
   );
   const text = fc.string().filter((s) => s !== '' && !/^[+-]?\d+$/.test(s));
 
-  it('should reject fractions', () => {
-    fc.assert(
+  it('should reject fractions', async () => {
+    await fc.assert(
       fc.property(fraction, (d) => {
         should(parsePdfPageOffset(d)).equal(INVALID);
         should(parsePdfPageOffset(String(d))).equal(INVALID);
@@ -66,8 +66,8 @@ describe('parsePdfPageOffset - Property: non-integer values are invalid', () => 
     );
   });
 
-  it('should reject strings that are not a bare integer', () => {
-    fc.assert(
+  it('should reject strings that are not a bare integer', async () => {
+    await fc.assert(
       fc.property(fc.oneof(paddedInteger, decorated, text), (s) => {
         should(parsePdfPageOffset(s)).equal(INVALID);
       }),

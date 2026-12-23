@@ -35,9 +35,9 @@ describe('SsoService - Property-Based Tests', () => {
   });
 
   describe('Property 1: Payload construction correctness', () => {
-    it('should produce correct payload fields for any caver and valid product', function payloadCorrectness() {
+    it('should produce correct payload fields for any caver and valid product', async function payloadCorrectness() {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(caverArb, (caver) => {
           const payload = SsoService.buildPayload(caver, 'superset');
 
@@ -55,12 +55,12 @@ describe('SsoService - Property-Based Tests', () => {
   });
 
   describe('Property 2: Token signing round-trip', () => {
-    it('should produce a verifiable token with exp - iat === 30', () => {
+    it('should produce a verifiable token with exp - iat === 30', async () => {
       const saltArb = fc
         .string({ minLength: 1, maxLength: 64 })
         .filter((s) => s.trim().length > 0);
 
-      fc.assert(
+      await fc.assert(
         fc.property(caverArb, saltArb, (caver, salt) => {
           process.env.SSO_SALT_SUPERSET = salt;
           const result = SsoService.issueToken(caver, 'superset');
@@ -79,8 +79,8 @@ describe('SsoService - Property-Based Tests', () => {
   });
 
   describe('Property 3: JTI uniqueness', () => {
-    it('should generate distinct jti values across multiple calls', () => {
-      fc.assert(
+    it('should generate distinct jti values across multiple calls', async () => {
+      await fc.assert(
         fc.property(
           caverArb,
           fc.integer({ min: 2, max: 20 }),
@@ -100,8 +100,8 @@ describe('SsoService - Property-Based Tests', () => {
   });
 
   describe('Property 4: Invalid product rejection', () => {
-    it('should return error with status 400 for any invalid product', () => {
-      fc.assert(
+    it('should return error with status 400 for any invalid product', async () => {
+      await fc.assert(
         fc.property(invalidProductArb, (product) => {
           const result = SsoService.resolveSalt(product);
           should(result.error).be.a.String();
@@ -113,12 +113,12 @@ describe('SsoService - Property-Based Tests', () => {
   });
 
   describe('Property 6: Product secrets are isolated', () => {
-    it('should never verify a token with another product secret or audience', () => {
+    it('should never verify a token with another product secret or audience', async () => {
       const saltArb = fc
         .string({ minLength: 1, maxLength: 64 })
         .filter((s) => s.trim().length > 0);
 
-      fc.assert(
+      await fc.assert(
         fc.property(
           caverArb,
           saltArb,
@@ -157,7 +157,7 @@ describe('SsoService - Property-Based Tests', () => {
   describe('Property 5: Missing salt returns server error', () => {
     // NOTE: This test relies on NODE_ENV !== 'development' (test runner uses NODE_ENV=test).
     // In development mode, the DEV_FALLBACK_SALT would activate and mask the 500.
-    it('should return error with status 500 for any whitespace-only or empty salt', () => {
+    it('should return error with status 500 for any whitespace-only or empty salt', async () => {
       const whitespaceSaltArb = fc.oneof(
         fc.constant(''),
         fc.constant('   '),
@@ -167,7 +167,7 @@ describe('SsoService - Property-Based Tests', () => {
         fc.constant('\n\t ')
       );
 
-      fc.assert(
+      await fc.assert(
         fc.property(whitespaceSaltArb, (salt) => {
           process.env.SSO_SALT_SUPERSET = salt;
           const result = SsoService.resolveSalt('superset');

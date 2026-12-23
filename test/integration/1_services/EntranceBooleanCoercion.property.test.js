@@ -34,7 +34,7 @@ const fieldArb = fc.constantFrom(...BOOLEAN_FIELDS);
  * all reach the model as real booleans, for every boolean entrance field.
  */
 describe('EntranceBooleanCoercion - Property: accepted encodings convert to booleans', () => {
-  it('should convert every accepted encoding for every boolean field', function () {
+  it('should convert every accepted encoding for every boolean field', async function () {
     this.timeout(10000);
 
     const encodingArb = fc
@@ -47,7 +47,7 @@ describe('EntranceBooleanCoercion - Property: accepted encodings convert to bool
         )
       );
 
-    fc.assert(
+    await fc.assert(
       fc.property(fieldArb, encodingArb, (field, { input, expected }) => {
         const result = getConvertedDataFromClientRequest(
           mockReq({ [field]: input })
@@ -67,7 +67,7 @@ describe('EntranceBooleanCoercion - Property: accepted encodings convert to bool
  * can reject them.
  */
 describe('EntranceBooleanCoercion - Property: unrecognised values are INVALID', () => {
-  it('should flag numbers and case variants as INVALID', function () {
+  it('should flag numbers and case variants as INVALID', async function () {
     this.timeout(10000);
 
     const unrecognisedArb = fc.oneof(
@@ -77,7 +77,7 @@ describe('EntranceBooleanCoercion - Property: unrecognised values are INVALID', 
         .chain((s) => fc.mixedCase(fc.constant(s)).filter((v) => v !== s))
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(fieldArb, unrecognisedArb, (field, value) => {
         const result = getConvertedDataFromClientRequest(
           mockReq({ [field]: value })

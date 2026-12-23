@@ -40,8 +40,8 @@ const thumbnailFieldArb = fc.oneof(
  * Input partition: all positive integer widths from 1 to 10000.
  */
 describe('ThumbnailService - Property 1: No-upscaling variant selection', () => {
-  it('should return only variants narrower than the original width', () => {
-    fc.assert(
+  it('should return only variants narrower than the original width', async () => {
+    await fc.assert(
       fc.property(imageWidthArb, (originalWidth) => {
         const result = ThumbnailService.getApplicableVariants(originalWidth);
 
@@ -72,8 +72,8 @@ describe('ThumbnailService - Property 1: No-upscaling variant selection', () => 
     );
   });
 
-  it('should return all variants when original is wider than the largest variant', () => {
-    fc.assert(
+  it('should return all variants when original is wider than the largest variant', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 1921, max: 10000 }), (originalWidth) => {
         const result = ThumbnailService.getApplicableVariants(originalWidth);
         should(result.length).equal(3);
@@ -102,8 +102,8 @@ describe('ThumbnailService - Property 1: No-upscaling variant selection', () => 
  * Input partition: simple paths and multi-dot paths.
  */
 describe('ThumbnailService - Property 2: Thumbnail path computation', () => {
-  it('should produce paths matching thumbnails/<variant>/<stem>.webp for simple paths', () => {
-    fc.assert(
+  it('should produce paths matching thumbnails/<variant>/<stem>.webp for simple paths', async () => {
+    await fc.assert(
       fc.property(variantArb, originalPathArb, (variant, originalPath) => {
         const result = ThumbnailService.computeThumbnailPath(
           variant,
@@ -130,8 +130,8 @@ describe('ThumbnailService - Property 2: Thumbnail path computation', () => {
     );
   });
 
-  it('should handle paths with multiple dots (replaces only the last extension)', () => {
-    fc.assert(
+  it('should handle paths with multiple dots (replaces only the last extension)', async () => {
+    await fc.assert(
       fc.property(variantArb, multiDotPathArb, (variant, originalPath) => {
         const result = ThumbnailService.computeThumbnailPath(
           variant,
@@ -167,8 +167,8 @@ describe('ThumbnailService - Property 2: Thumbnail path computation', () => {
  * Input partition: all combinations of present/absent thumbnail fields.
  */
 describe('ThumbnailService - Property 3: Converter thumbnail output construction', () => {
-  it('should return thumbnails: null when all thumbnail fields are null/undefined', () => {
-    fc.assert(
+  it('should return thumbnails: null when all thumbnail fields are null/undefined', async () => {
+    await fc.assert(
       fc.property(
         fc.record({
           id: fc.integer({ min: 1, max: 99999 }),
@@ -189,7 +189,7 @@ describe('ThumbnailService - Property 3: Converter thumbnail output construction
     );
   });
 
-  it('should return thumbnails object when at least one field is truthy', () => {
+  it('should return thumbnails object when at least one field is truthy', async () => {
     // At least one thumbnail field must be a non-empty string
     const sourceArb = fc
       .record({
@@ -204,7 +204,7 @@ describe('ThumbnailService - Property 3: Converter thumbnail output construction
       })
       .filter((s) => s.thumbnailSmall || s.thumbnailMedium || s.thumbnailLarge);
 
-    fc.assert(
+    await fc.assert(
       fc.property(sourceArb, (source) => {
         const result = toFile(source);
 

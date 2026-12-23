@@ -13,9 +13,9 @@ const coerceToInt = require('../../../api/utils/coerceToInt');
 
 describe('coerceToInt - Property: Preservation', () => {
   describe('Property 2a: Integer values pass through unchanged', () => {
-    it('should return the same value for any integer', function () {
+    it('should return the same value for any integer', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(fc.integer(), (n) => {
           should(coerceToInt(n)).equal(n);
         }),
@@ -25,9 +25,9 @@ describe('coerceToInt - Property: Preservation', () => {
   });
 
   describe('Property 2b: Nullish values pass through unchanged', () => {
-    it('should return null for null and undefined for undefined', function () {
+    it('should return null for null and undefined for undefined', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.oneof(fc.constant(null), fc.constant(undefined)),
           (v) => {

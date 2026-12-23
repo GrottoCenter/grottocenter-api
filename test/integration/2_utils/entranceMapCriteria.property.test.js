@@ -28,8 +28,8 @@ describe('entranceMapCriteria - Property Tests', () => {
    * Validates: Requirements 1.1–1.4
    */
   describe('Property 1: Size classification partitions the plane', () => {
-    it('should classify every (depth, length) pair into exactly the expected size', () => {
-      fc.assert(
+    it('should classify every (depth, length) pair into exactly the expected size', async () => {
+      await fc.assert(
         fc.property(dimensionArb, dimensionArb, (depth, length) => {
           const d = depth === null ? 0 : depth;
           const l = length === null ? 0 : length;
@@ -45,8 +45,8 @@ describe('entranceMapCriteria - Property Tests', () => {
       );
     });
 
-    it('should never classify a larger cave as a smaller size', () => {
-      fc.assert(
+    it('should never classify a larger cave as a smaller size', async () => {
+      await fc.assert(
         fc.property(
           dimensionArb,
           dimensionArb,

@@ -157,8 +157,8 @@ const FRAGMENTS = {
 
 describe('coordinateDetector - Property: every generated position is recognised as its family', () => {
   Object.entries(FRAGMENTS).forEach(([family, arbitrary]) => {
-    it(`names ${family} for a fragment on its own`, () => {
-      fc.assert(
+    it(`names ${family} for a fragment on its own`, async () => {
+      await fc.assert(
         fc.property(arbitrary, (fragment) => {
           const result = detect(fragment);
           should(result.matched).be.true();
@@ -178,8 +178,8 @@ describe('coordinateDetector - Property: every generated position is recognised 
 
 describe('coordinateDetector - Property: a position cannot hide inside prose', () => {
   Object.entries(FRAGMENTS).forEach(([family, arbitrary]) => {
-    it(`flags a ${family} fragment wherever it sits in digit-free prose`, () => {
-      fc.assert(
+    it(`flags a ${family} fragment wherever it sits in digit-free prose`, async () => {
+      await fc.assert(
         fc.property(prose, arbitrary, prose, (before, fragment, after) => {
           const result = detect(`${before} ${fragment} ${after}`);
           should(result.matched).be.true();
@@ -193,8 +193,8 @@ describe('coordinateDetector - Property: a position cannot hide inside prose', (
 
 describe('coordinateDetector - Property: decimal separator invariance', () => {
   ['decimal-pair', 'lambert-xy'].forEach((family) => {
-    it(`flags ${family} with a comma wherever it flags it with a point`, () => {
-      fc.assert(
+    it(`flags ${family} with a comma wherever it flags it with a point`, async () => {
+      await fc.assert(
         fc.property(FRAGMENTS[family], (fragment) => {
           // Swap only the decimal separator of each number, not the separators between them.
           const swapped = fragment.replace(/(\d)[.,](\d)/g, (_, a, b) =>
@@ -223,8 +223,8 @@ describe('coordinateDetector - Property: ordinary text is left alone', () => {
         `${whole}${frac === undefined ? '' : `${sep}${pad2(frac)}`} ${u}`
     );
 
-  it('never flags prose without any digit', () => {
-    fc.assert(
+  it('never flags prose without any digit', async () => {
+    await fc.assert(
       fc.property(prose, (text) => {
         should(detect(text)).deepEqual({ matched: false });
       }),
@@ -232,9 +232,9 @@ describe('coordinateDetector - Property: ordinary text is left alone', () => {
     );
   });
 
-  it('never flags prose with years and measurements of at most two decimals', () => {
+  it('never flags prose with years and measurements of at most two decimals', async () => {
     // Guards against a pattern so broad that it withholds every text with a number.
-    fc.assert(
+    await fc.assert(
       fc.property(
         prose,
         fc.array(
@@ -265,8 +265,8 @@ describe('coordinateDetector - Property: any text gives a well-formed verdict', 
     fc.string({ unit: 'grapheme', maxLength: 300 })
   );
 
-  it('never throws and returns either a plain miss or a hit that names a family and quotes the text', () => {
-    fc.assert(
+  it('never throws and returns either a plain miss or a hit that names a family and quotes the text', async () => {
+    await fc.assert(
       fc.property(anyText, (text) => {
         const result = detect(text);
         if (!result.matched) {
@@ -284,8 +284,8 @@ describe('coordinateDetector - Property: any text gives a well-formed verdict', 
     );
   });
 
-  it('gives the same verdict for the same text, whatever was scanned in between', () => {
-    fc.assert(
+  it('gives the same verdict for the same text, whatever was scanned in between', async () => {
+    await fc.assert(
       fc.property(anyText, anyText, (a, b) => {
         const first = detect(a);
         detect(b);

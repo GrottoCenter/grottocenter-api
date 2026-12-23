@@ -15,8 +15,8 @@ const term = fc.stringMatching(/^[a-z]{2,20}$/);
 const leaf = term.map((any) => ({ any }));
 
 describe('BibliographicMetadataService query bounds (property)', () => {
-  it('accepts a flat `or` of 1 to 8 terms and rejects 9 to 60', () => {
-    fc.assert(
+  it('accepts a flat `or` of 1 to 8 terms and rejects 9 to 60', async () => {
+    await fc.assert(
       fc.property(fc.array(leaf, { minLength: 1, maxLength: 60 }), (leaves) => {
         const expected = leaves.length <= 8 ? 'ok' : 'SEARCH_QUERY_TOO_COMPLEX';
         return outcome({ or: leaves }) === expected;
@@ -24,7 +24,7 @@ describe('BibliographicMetadataService query bounds (property)', () => {
     );
   });
 
-  it('never throws anything but a coded error on a nested tree', () => {
+  it('never throws anything but a coded error on a nested tree', async () => {
     const tree = fc.letrec((tie) => ({
       node: fc.oneof(
         { depthSize: 'small' },
@@ -34,7 +34,7 @@ describe('BibliographicMetadataService query bounds (property)', () => {
         fc.record({ or: fc.array(tie('node'), { maxLength: 25 }) })
       ),
     })).node;
-    fc.assert(
+    await fc.assert(
       fc.property(tree, (query) => {
         const result = outcome(query);
         return (
@@ -47,8 +47,8 @@ describe('BibliographicMetadataService query bounds (property)', () => {
     );
   });
 
-  it('rejects any term longer than 200 characters', () => {
-    fc.assert(
+  it('rejects any term longer than 200 characters', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 201, max: 2000 }),
         (length) =>

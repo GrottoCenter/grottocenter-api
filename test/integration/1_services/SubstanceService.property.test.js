@@ -35,7 +35,7 @@ describe('SubstanceService - Property 1: externalId/externalSource consistency',
 
     return fc
       .assert(
-        fc.asyncProperty(nameArb, externalIdArb, async (name, externalId) => {
+        fc.property(nameArb, externalIdArb, async (name, externalId) => {
           // Apply the application-level rule: derive externalSource from externalId
           const externalSource = externalId !== null ? 'PubChem' : null;
 
@@ -114,7 +114,7 @@ describe('SubstanceService - Property 6: search results match criteria', () => {
       .filter((s) => s.length >= 2);
 
     return fc.assert(
-      fc.asyncProperty(searchStringArb, async (searchString) => {
+      fc.property(searchStringArb, async (searchString) => {
         const results = await SubstanceService.search(searchString, false);
 
         // (c) At most 20 results
@@ -186,7 +186,7 @@ describe('SubstanceService - Property 7: PubChem fallback auth gate', () => {
     const isAuthenticatedArb = fc.boolean();
 
     return fc.assert(
-      fc.asyncProperty(
+      fc.property(
         nonMatchingSearchArb,
         isAuthenticatedArb,
         async (searchString, isAuthenticated) => {
@@ -261,7 +261,7 @@ describe('SubstanceService - Property 8: creation idempotence', () => {
 
     return fc
       .assert(
-        fc.asyncProperty(nameArb, async (name) => {
+        fc.property(nameArb, async (name) => {
           // Expected stored name: first letter capitalized
           const expectedName = name.charAt(0).toUpperCase() + name.slice(1);
 

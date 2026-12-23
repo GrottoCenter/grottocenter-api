@@ -49,10 +49,10 @@ function entranceRow({ isTouristic, dangerPollution }) {
  * Validates: Requirements 7.2, 7.3
  */
 describe('EntranceBooleanSearch - Property 4: Search document includes only indexed boolean fields', () => {
-  it('should include isTouristic and dangerPollution in the search document', function () {
+  it('should include isTouristic and dangerPollution in the search document', async function () {
     this.timeout(10000);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.boolean(),
         fc.boolean(),
@@ -69,10 +69,10 @@ describe('EntranceBooleanSearch - Property 4: Search document includes only inde
     );
   });
 
-  it('should exclude the seven non-indexed boolean fields from the search document', function () {
+  it('should exclude the seven non-indexed boolean fields from the search document', async function () {
     this.timeout(10000);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.boolean(),
         fc.boolean(),

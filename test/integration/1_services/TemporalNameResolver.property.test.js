@@ -47,9 +47,9 @@ const hNameRecordArb = fc.record({
  * Validates: Requirements 1.1, 1.2, 1.3, 1.4
  */
 describe('TemporalNameResolver - Property 1: Temporal entrance name resolution', () => {
-  it('should resolve the correct name based on snapshot date, falling back to currentName then empty string', function () {
+  it('should resolve the correct name based on snapshot date, falling back to currentName then empty string', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(
         isoDateArb,
         fc.array(hNameRecordArb, { minLength: 0, maxLength: 20 }),
@@ -102,9 +102,9 @@ describe('TemporalNameResolver - Property 1: Temporal entrance name resolution',
  * Validates: Language resolution uses same temporal logic as name resolution
  */
 describe('TemporalNameResolver - Property 1b: Temporal language resolution', () => {
-  it('should resolve the correct language based on snapshot date, falling back to currentLanguage then null', function () {
+  it('should resolve the correct language based on snapshot date, falling back to currentLanguage then null', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(
         isoDateArb,
         fc.array(hNameRecordArb, { minLength: 0, maxLength: 20 }),
@@ -149,7 +149,7 @@ describe('TemporalNameResolver - Property 1b: Temporal language resolution', () 
  * Validates: Requirements 2.1, 2.2, 2.3, 2.4, 3.3
  */
 describe('TemporalNameResolver - Property 2: Temporal cave name resolution uses HEntrance own id_cave', () => {
-  it('should resolve each entrance caveName from its own cave ID, setting null for falsy cave', function () {
+  it('should resolve each entrance caveName from its own cave ID, setting null for falsy cave', async function () {
     this.timeout(30000);
 
     // Cave ID arbitrary: either a plain integer or an object with .id
@@ -164,7 +164,7 @@ describe('TemporalNameResolver - Property 2: Temporal cave name resolution uses 
       cave: fc.oneof(caveIdArb, fc.constant(null), fc.constant(undefined)),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(hEntranceArb, { minLength: 1, maxLength: 10 }),
         fc.array(
@@ -230,9 +230,9 @@ describe('TemporalNameResolver - Property 2: Temporal cave name resolution uses 
  * Validates: Requirements 3.1, 3.2, 3.5
  */
 describe('TemporalNameResolver - Property 3: Name-change snapshot injection completeness', () => {
-  it('should produce one snapshot per h_name record with all required fields present', function () {
+  it('should produce one snapshot per h_name record with all required fields present', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(
         positiveIntArb,
         fc.array(hNameRecordArb, { minLength: 0, maxLength: 20 }),
@@ -283,7 +283,7 @@ describe('TemporalNameResolver - Property 3: Name-change snapshot injection comp
  * Validates: Requirements 3.4
  */
 describe('TemporalNameResolver - Property 4: Merged timeline is sorted chronologically', () => {
-  it('should produce a chronologically sorted output regardless of input order', function () {
+  it('should produce a chronologically sorted output regardless of input order', async function () {
     this.timeout(30000);
 
     // Simple snapshot-like object with an id (ISO date string)
@@ -292,7 +292,7 @@ describe('TemporalNameResolver - Property 4: Merged timeline is sorted chronolog
       name: nameArb,
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(snapshotArb, { minLength: 0, maxLength: 20 }),
         fc.array(snapshotArb, { minLength: 0, maxLength: 20 }),
@@ -336,13 +336,13 @@ describe('TemporalNameResolver - Property 4: Merged timeline is sorted chronolog
  * Validates: Only records representing actual name transitions produce snapshots
  */
 describe('TemporalNameResolver - Property 5: filterToActualNameChanges removes redundant records', () => {
-  it('should keep only records where name differs from successor', function () {
+  it('should keep only records where name differs from successor', async function () {
     this.timeout(30000);
 
     // Generate arrays where some consecutive records share names
     const namePoolArb = fc.array(nameArb, { minLength: 1, maxLength: 5 });
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         namePoolArb,
         fc.array(
@@ -433,7 +433,7 @@ describe('TemporalNameResolver - Property 6: Converter caveName and isNameChange
   // eslint-disable-next-line global-require
   const { toEntrance } = require('../../../api/services/mapping/converters');
 
-  it('should pass through caveName and isNameChangeSnapshot correctly for any source', function () {
+  it('should pass through caveName and isNameChangeSnapshot correctly for any source', async function () {
     this.timeout(30000);
 
     const caveNameArb = fc.oneof(
@@ -448,7 +448,7 @@ describe('TemporalNameResolver - Property 6: Converter caveName and isNameChange
       fc.constant(undefined)
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         caveNameArb,
         isNameChangeSnapshotArb,

@@ -56,38 +56,50 @@ const matrixToCsv = (matrix, delimiter) =>
  * Validates: Requirements 3.2, 3.3, 3.7
  */
 describe('Parser - Property 3: Row filtering preserves correct data rows', () => {
-  it('should output exactly T - H - S data rows for any valid T, H, S combination', function () {
+  it('should output exactly T - H - S data rows for any valid T, H, S combination', async function () {
     this.timeout(30000);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
-        // numCols, T (total rows), then H and S derived via chain
-        fc.integer({ min: 2, max: 5 }), // numCols
+        // numCols and T (total rows), then H and S, then the rows themselves,
+        // all drawn from the arbitrary so a failure is seeded and shrinkable
         fc
-          .integer({ min: 3, max: 20 }) // T: total rows
-          .chain((T) =>
+          .tuple(
+            fc.integer({ min: 2, max: 5 }), // numCols
+            fc.integer({ min: 3, max: 20 }) // T: total rows
+          )
+          .chain(([numCols, T]) =>
             fc
               .integer({ min: 1, max: T - 1 }) // H: headerRow (1-based)
               .chain((H) => {
                 const dataRowCount = T - H;
-                return fc
-                  .integer({ min: 0, max: dataRowCount - 1 }) // S: skipLastRows
-                  .map((S) => ({ T, H, S, dataRowCount }));
+                return fc.record({
+                  numCols: fc.constant(numCols),
+                  T: fc.constant(T),
+                  H: fc.constant(H),
+                  dataRowCount: fc.constant(dataRowCount),
+                  S: fc.integer({ min: 0, max: dataRowCount - 1 }), // skipLastRows
+                  preHeaderRows:
+                    H > 1 ? matrixArb(H - 1, H - 1, numCols) : fc.constant([]),
+                  headerRow: fc.array(safeCellArb, {
+                    minLength: numCols,
+                    maxLength: numCols,
+                  }),
+                  dataRows: matrixArb(dataRowCount, dataRowCount, numCols),
+                });
               })
           ),
-        (numCols, { T, H, S, dataRowCount }) => {
-          // Build matrix: H rows before+including header, then dataRowCount data rows
-          const preHeaderRows =
-            H > 1 ? fc.sample(matrixArb(H - 1, H - 1, numCols), 1)[0] : [];
-          const headerRow = fc.sample(
-            fc.array(safeCellArb, { minLength: numCols, maxLength: numCols }),
-            1
-          )[0];
-          const dataRows = fc.sample(
-            matrixArb(dataRowCount, dataRowCount, numCols),
-            1
-          )[0];
-
+        ({
+          numCols,
+          T,
+          H,
+          S,
+          dataRowCount,
+          preHeaderRows,
+          headerRow,
+          dataRows,
+        }) => {
+          // H rows before+including header, then dataRowCount data rows
           const allRows = [...preHeaderRows, headerRow, ...dataRows];
           const csvText = matrixToCsv(allRows, ',');
           const buf = Buffer.from(csvText, 'utf8');
@@ -118,10 +130,10 @@ describe('Parser - Property 3: Row filtering preserves correct data rows', () =>
     );
   });
 
-  it('should remove only excluded columns from every row', function () {
+  it('should remove only excluded columns from every row', async function () {
     this.timeout(30000);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc
           .integer({ min: 3, max: 6 }) // numCols
@@ -233,10 +245,10 @@ const safeTimestampArb = fc.stringMatching(/^[A-Za-z0-9 :_-]{1,20}$/);
  * Validates: Requirements 3.4, 3.5, 3.6
  */
 describe('Parser - Property 4: Locale-aware delimiter and decimal parsing', () => {
-  it('should correctly split French locale rows using semicolons as delimiter', function () {
+  it('should correctly split French locale rows using semicolons as delimiter', async function () {
     this.timeout(30000);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc
           .integer({ min: 1, max: 10 }) // number of data rows
@@ -284,10 +296,10 @@ describe('Parser - Property 4: Locale-aware delimiter and decimal parsing', () =
     );
   });
 
-  it('should correctly split English locale rows using commas as delimiter', function () {
+  it('should correctly split English locale rows using commas as delimiter', async function () {
     this.timeout(30000);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 10 }).chain((numRows) =>
           fc.tuple(
@@ -333,10 +345,10 @@ describe('Parser - Property 4: Locale-aware delimiter and decimal parsing', () =
     );
   });
 
-  it('should not split French numeric values (commas as decimals, not delimiter)', function () {
+  it('should not split French numeric values (commas as decimals, not delimiter)', async function () {
     this.timeout(30000);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 5 }).chain((numRows) =>
           fc.tuple(
@@ -417,8 +429,8 @@ const layoutToCsv = (layout, finalBreak) =>
     .join('');
 
 describe('Parser - Property: line breaks and blank lines do not change the rows', () => {
-  it('returns the written matrix for any mix of \\n, \\r\\n and \\r', () => {
-    fc.assert(
+  it('returns the written matrix for any mix of \\n, \\r\\n and \\r', async () => {
+    await fc.assert(
       fc.property(
         fc
           .integer({ min: 2, max: 5 })
@@ -464,8 +476,8 @@ const quoteCell = (cell, forceQuotes) =>
   forceQuotes || /[",]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
 
 describe('Parser - Property: quoted fields round-trip', () => {
-  it('returns the written cells for any mix of quoted and unquoted cells', () => {
-    fc.assert(
+  it('returns the written cells for any mix of quoted and unquoted cells', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 2, max: 5 }).chain((numCols) =>
           fc.array(
@@ -509,8 +521,8 @@ describe('Parser - Property: quoted fields round-trip', () => {
 // ---------------------------------------------------------------------------
 
 describe('Parser - Property: the row limit is exact', () => {
-  it('accepts up to the limit and rejects one row more', () => {
-    fc.assert(
+  it('accepts up to the limit and rejects one row more', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 60 }),
         fc.integer({ min: 1, max: 60 }),

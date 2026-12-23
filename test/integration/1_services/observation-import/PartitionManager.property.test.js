@@ -61,8 +61,8 @@ const yearQuarterArb = fc.record({
 describe('PartitionManager - Property: coverage', function () {
   this.timeout(30000);
 
-  it('every input timestamp falls within exactly one extracted quarter boundary', () => {
-    fc.assert(
+  it('every input timestamp falls within exactly one extracted quarter boundary', async () => {
+    await fc.assert(
       fc.property(timestampsArb, (timestamps) => {
         const quarters = PartitionManager.extractQuarters(timestamps);
 
@@ -99,8 +99,8 @@ describe('PartitionManager - Property: coverage', function () {
 describe('PartitionManager - Property: idempotence', function () {
   this.timeout(15000);
 
-  it('extractQuarters produces identical output on repeated calls', () => {
-    fc.assert(
+  it('extractQuarters produces identical output on repeated calls', async () => {
+    await fc.assert(
       fc.property(timestampsArb, (timestamps) => {
         const first = PartitionManager.extractQuarters(timestamps);
         const second = PartitionManager.extractQuarters(timestamps);
@@ -118,8 +118,8 @@ describe('PartitionManager - Property: idempotence', function () {
 describe('PartitionManager - Property: boundary containment', function () {
   this.timeout(15000);
 
-  it('start is first day of quarter and end is first day of next quarter', () => {
-    fc.assert(
+  it('start is first day of quarter and end is first day of next quarter', async () => {
+    await fc.assert(
       fc.property(yearQuarterArb, ({ year, quarter }) => {
         const { start, end } = PartitionManager.computeBoundaries(
           year,
@@ -158,8 +158,8 @@ describe('PartitionManager - Property: boundary containment', function () {
 describe('PartitionManager - Property: no duplicates', function () {
   this.timeout(15000);
 
-  it('extractQuarters never returns duplicate (year, quarter) pairs', () => {
-    fc.assert(
+  it('extractQuarters never returns duplicate (year, quarter) pairs', async () => {
+    await fc.assert(
       fc.property(timestampsArb, (timestamps) => {
         const quarters = PartitionManager.extractQuarters(timestamps);
         const keys = quarters.map((q) => `${q.year}_${q.quarter}`);
@@ -178,8 +178,8 @@ describe('PartitionManager - Property: no duplicates', function () {
 describe('PartitionManager - Property: monotonic sort', function () {
   this.timeout(15000);
 
-  it('output quarters are strictly ascending by (year, quarter)', () => {
-    fc.assert(
+  it('output quarters are strictly ascending by (year, quarter)', async () => {
+    await fc.assert(
       fc.property(timestampsArb, (timestamps) => {
         const quarters = PartitionManager.extractQuarters(timestamps);
 

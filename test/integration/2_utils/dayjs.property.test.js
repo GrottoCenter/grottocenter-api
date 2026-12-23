@@ -93,9 +93,9 @@ describe('dayjs - Property Tests', () => {
    * Validates: Requirements 2.1
    */
   describe('Property 1: Date parsing equivalence', () => {
-    it('should parse valid YYYY-MM-DD strings into correct year/month/date values', function () {
+    it('should parse valid YYYY-MM-DD strings into correct year/month/date values', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(validDateStringArb, (s) => {
           const parsed = dayjs(s, 'YYYY-MM-DD', true);
           should(parsed.isValid()).equal(true);
@@ -125,9 +125,9 @@ describe('dayjs - Property Tests', () => {
    * Validates: Requirements 2.2, 2.3, 2.4
    */
   describe('Property 2: Invalid date rejection', () => {
-    it('should return isValid() === false for strings not matching YYYY-MM-DD', function () {
+    it('should return isValid() === false for strings not matching YYYY-MM-DD', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(invalidDateStringArb, (s) => {
           should(dayjs(s, 'YYYY-MM-DD', true).isValid()).equal(false);
         }),
@@ -161,9 +161,9 @@ describe('dayjs - Property Tests', () => {
         .format('HH:mm:ss');
     };
 
-    it('should produce a zero-padded HH:mm:ss string for any valid duration', function () {
+    it('should produce a zero-padded HH:mm:ss string for any valid duration', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.nat({ max: 999 }), // hours: 0–999
           fc.nat({ max: 59 }), // minutes: 0–59
@@ -187,9 +187,9 @@ describe('dayjs - Property Tests', () => {
       );
     });
 
-    it('should accumulate days into hours (days × 24 + hours) without wrapping', function () {
+    it('should accumulate days into hours (days × 24 + hours) without wrapping', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.nat({ max: 30 }), // days: 0–30
           fc.nat({ max: 23 }), // hours: 0–23

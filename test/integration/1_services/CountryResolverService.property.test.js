@@ -65,7 +65,7 @@ describe('CountryResolverService - Property 1: Hierarchy resolution returns the 
     CountryResolverService.countryCache = originalCache;
   });
 
-  it('should return the first hierarchy code found in cache, or 00 if none match', function () {
+  it('should return the first hierarchy code found in cache, or 00 if none match', async function () {
     this.timeout(30000);
 
     // Arbitrary: random subset of codes for the cache
@@ -83,7 +83,7 @@ describe('CountryResolverService - Property 1: Hierarchy resolution returns the 
       { minLength: 0, maxLength: 8 }
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(cacheArb, hierarchyArb, (cacheSet, hierarchy) => {
         // Set up the cache
         CountryResolverService.countryCache = new Set(cacheSet);

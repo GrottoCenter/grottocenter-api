@@ -25,7 +25,7 @@ describe('SensorConfigurationService - validateSubstance', () => {
 
       return fc
         .assert(
-          fc.asyncProperty(
+          fc.property(
             fc.integer({ min: 1, max: 10000 }),
             fc.constantFrom('Concentration', 'IsotopeDelta'),
             async (idSubstance, code) => {
@@ -50,7 +50,7 @@ describe('SensorConfigurationService - validateSubstance', () => {
     it('should return an error for null idSubstance with Concentration/IsotopeDelta', function () {
       this.timeout(10000);
       return fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.constantFrom(null, undefined),
           fc.constantFrom('Concentration', 'IsotopeDelta'),
           async (idSubstance, code) => {
@@ -75,7 +75,7 @@ describe('SensorConfigurationService - validateSubstance', () => {
     it('should return an error for non-null idSubstance with non-substance QK codes', function () {
       this.timeout(10000);
       return fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.integer({ min: 1, max: 10000 }),
           fc
             .string({ minLength: 1, maxLength: 50 })
@@ -107,7 +107,7 @@ describe('SensorConfigurationService - validateSubstance', () => {
 
       return fc
         .assert(
-          fc.asyncProperty(
+          fc.property(
             fc.integer({ min: 1, max: 10000 }),
             fc.constantFrom('Concentration', 'IsotopeDelta'),
             async (idSubstance, code) => {

@@ -17,10 +17,10 @@ const { computeDateLastModif } = require('../../../config/constants/entrance');
  * Validates: Requirements 2.2, 2.3
  */
 describe('EntranceSearchSync - Property 1: computeDateLastModif returns the most recent date', () => {
-  it('should return Math.max(dateInscription, dateReviewed ?? dateInscription)', function () {
+  it('should return Math.max(dateInscription, dateReviewed ?? dateInscription)', async function () {
     this.timeout(10000);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.nat(),
         fc.option(fc.nat()),
@@ -57,7 +57,7 @@ const { toEntrance } = require('../../../api/services/mapping/converters');
  * Validates: Requirements 1.2, 1.4, 4.1, 4.2
  */
 describe('EntranceSearchSync - Property 2: importFormater derives numericId and dateLastModif', () => {
-  it('should set numericId to the id and dateLastModif to the latest date', function () {
+  it('should set numericId to the id and dateLastModif to the latest date', async function () {
     this.timeout(10000);
 
     const entranceArb = fc.record({
@@ -69,7 +69,7 @@ describe('EntranceSearchSync - Property 2: importFormater derives numericId and 
       ),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(entranceArb, ({ id, dateInscription, dateReviewed }) => {
         const formatted = importFormater({
           id,
@@ -106,10 +106,10 @@ describe('EntranceSearchSync - Property 2: importFormater derives numericId and 
  * Validates: Requirements 2.5
  */
 describe('EntranceSearchSync - Property 3: toEntrance preserves dateLastModif', () => {
-  it('should preserve dateLastModif from source to result', function () {
+  it('should preserve dateLastModif from source to result', async function () {
     this.timeout(10000);
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.nat(), (dateLastModif) => {
         const source = {
           id: 1,

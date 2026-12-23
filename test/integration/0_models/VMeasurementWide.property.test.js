@@ -35,7 +35,7 @@ function formatQuantityUnit(quantityKindCode, substanceLabel, unitSymbol) {
  * Validates: Requirements 11.2, 11.3
  */
 describe('VMeasurementWide - Property 9: view label formatting', () => {
-  it('should format quantity_unit with brackets when substance_label is non-null', function () {
+  it('should format quantity_unit with brackets when substance_label is non-null', async function () {
     this.timeout(60000);
 
     // Non-empty alphanumeric strings simulating realistic column values
@@ -45,7 +45,7 @@ describe('VMeasurementWide - Property 9: view label formatting', () => {
       /^[A-Za-zδ0-9⁺⁻²³⁴₂₃₄ ]{2,30}$/
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         quantityKindCodeArb,
         substanceLabelArb,
@@ -70,13 +70,13 @@ describe('VMeasurementWide - Property 9: view label formatting', () => {
     );
   });
 
-  it('should format quantity_unit without brackets when substance_label is null', function () {
+  it('should format quantity_unit without brackets when substance_label is null', async function () {
     this.timeout(60000);
 
     const quantityKindCodeArb = fc.stringMatching(/^[A-Za-z]{3,20}$/);
     const unitSymbolArb = fc.stringMatching(/^[A-Za-z0-9/°µ²³]{1,10}$/);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         quantityKindCodeArb,
         unitSymbolArb,
@@ -97,7 +97,7 @@ describe('VMeasurementWide - Property 9: view label formatting', () => {
     );
   });
 
-  it('should distinguish non-null from null substance_label formatting', function () {
+  it('should distinguish non-null from null substance_label formatting', async function () {
     this.timeout(60000);
 
     const quantityKindCodeArb = fc.stringMatching(/^[A-Za-z]{3,20}$/);
@@ -106,7 +106,7 @@ describe('VMeasurementWide - Property 9: view label formatting', () => {
       /^[A-Za-zδ0-9⁺⁻²³⁴₂₃₄ ]{2,30}$/
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         quantityKindCodeArb,
         substanceLabelArb,

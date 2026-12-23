@@ -48,9 +48,9 @@ describe('computeEntranceDataQuality - Property Tests', () => {
    * Validates: Requirements 1.1, 1.2, 2.3
    */
   describe('Property 1: Utility output completeness', () => {
-    it('should produce a numeric total and 7 numeric category scores', function () {
+    it('should produce a numeric total and 7 numeric category scores', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(qualityRowArb, (row) => {
           const total = getQualityData(row);
           should(total).be.a.Number();
@@ -76,9 +76,9 @@ describe('computeEntranceDataQuality - Property Tests', () => {
    * Validates: Requirements 2.1, 2.2
    */
   describe('Property 2: Score bounds', () => {
-    it('should produce total in [0, 100] and each category in [0, 100]', function () {
+    it('should produce total in [0, 100] and each category in [0, 100]', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(qualityRowArb, (row) => {
           const total = getQualityData(row);
           should(total).be.greaterThanOrEqual(0);
@@ -105,9 +105,9 @@ describe('computeEntranceDataQuality - Property Tests', () => {
    * Validates: Requirements 2.4
    */
   describe('Property 3: Total is consistent with normalized category scores', () => {
-    it('should equal Math.round(rawSum / MAX_RAW_TOTAL * 100)', function () {
+    it('should equal Math.round(rawSum / MAX_RAW_TOTAL * 100)', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(qualityRowArb, (row) => {
           // Recompute raw sum independently using the same scoring logic
           let rawSum = 0;
@@ -154,9 +154,9 @@ describe('computeEntranceDataQuality - Property Tests', () => {
    * Validates: Requirements 2.5
    */
   describe('Property 4: Consistency with list endpoint scoring', () => {
-    it('should equal toQualityDataEntrance(row).data_quality', function () {
+    it('should equal toQualityDataEntrance(row).data_quality', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(qualityRowArb, (row) => {
           const detailScore = getQualityData(row);
           const listScore = toQualityDataEntrance(row).data_quality;
@@ -214,9 +214,9 @@ describe('computeEntranceDataQuality - Property Tests', () => {
             new Date(now.subtract(years, 'year').valueOf() + offset)
         );
 
-    it('should give the diff tier for every date but 29 February', function () {
+    it('should give the diff tier for every date but 29 February', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(
           nowArb.chain((now) =>
             fc.tuple(
