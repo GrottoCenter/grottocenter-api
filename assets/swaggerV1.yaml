@@ -11930,7 +11930,17 @@ paths:
                   points:
                     type: array
                     items:
-                      $ref: '#/components/schemas/SimplePoint'
+                      allOf:
+                        - $ref: '#/components/schemas/SimplePoint'
+                        - type: object
+                          required: [documentCount]
+                          properties:
+                            documentCount:
+                              type: integer
+                              minimum: 0
+                              description: >-
+                                Number of non-deleted documents attached to the point,
+                                equal to the total from GET /points/{id}/documents.
                   page:
                     type: integer
                   size:
