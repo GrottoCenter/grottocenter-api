@@ -79,7 +79,7 @@ Whatever the kind of job, **its PR ships its monitoring**. Tests catch a pg-boss
 
 ## Setting up a monitor
 
-1. In Better Stack, create a **heartbeat** monitor named after the job, with the period and grace from the table. Period = how often the job reports, grace about twice the run time. Alerts go to the same people as the `/health` monitor.
+1. In Better Stack, create a **heartbeat** monitor named after the job, with the period and grace from the table. Period = how often the job reports, grace about twice the run time. Untick every alert channel (E-mail, SMS, call, push): incidents go to Slack `#permanent-dev` only, like every other monitor (see [health monitoring](../health-monitoring.md#betterstack-setup-manual-not-in-the-repo)).
 2. Copy its URL into the App Service setting named in the table (Azure portal or `az webapp config appsettings set`). Type it yourself, or paste it from the portal: the token must not go through a chat, a commit or a shell history.
 3. Saving an App Service setting restarts the app, which is enough for the new value to be read.
 4. Check the monitor turns green after the next run. To test a failure without waiting, open `<url>/fail` in a browser tab: a `curl` would leave the token in the shell history.

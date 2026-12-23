@@ -6,7 +6,7 @@
 | --------------------------------------------------------------- | ------------------------ | ----------------------------------------- |
 | App Service health check (`healthCheckPath`, 10 failed pings)   | HTTP status              | Restarts or replaces the instance         |
 | `grottocenter api 500 errors alert` (`Http5xx` ≥ 1 over 15 min) | HTTP status              | Emails the `grottocenter-api-alert-group` |
-| BetterStack monitor (every 30 s, 30 s timeout)                  | HTTP status **and body** | Pages                                     |
+| BetterStack monitors (every 3 min, 30 s timeout)                | HTTP status **and body** | Post to Slack `#permanent-dev`            |
 
 ## Statuses
 
@@ -78,14 +78,24 @@ into a 500.
 
 ## BetterStack setup (manual, not in the repo)
 
-The existing `/health` monitor alerts on "URL becomes unavailable" (any non-2xx). It cannot
-see `degraded`, which answers 200. Add a **second monitor on the same URL**:
+Better Stack is on the free plan: checks run every 3 minutes at most, and there is no on-call
+schedule or escalation policy. With nobody on call, a ticked alert channel (e-mail, SMS, call,
+push) reaches the whole Better Stack team, so **every channel is off** on every monitor and
+heartbeat. Incidents reach people only through the Slack integration, which posts each one to
+`#permanent-dev`. Untick every channel on any new monitor: Better Stack ticks E-mail by default.
 
-- **Alert us when:** "URL contains a keyword" (`keyword_absence`).
-- **Keyword:** `"status":"degraded"`, with the quotes. The body is compact JSON.
-- Same URL and 30 s interval as the first monitor, and the same on-call policy.
-- A confirmation period of a few minutes: a deploy that adds a schema field reports
-  `degraded` between the deploy and the end of the resync, which is expected.
+Two monitors watch `/health`:
+
+- **GrottoCenter API** alerts on "URL becomes unavailable" (any non-2xx), checked every
+  3 minutes, with a 2-minute confirmation period. It cannot see `degraded`, which answers 200.
+- **GrottoCenter API (degraded)** alerts on "URL contains a keyword" (`keyword_absence`), with
+  the keyword `"status":"degraded"`, quotes included (the body is compact JSON). It is checked
+  every 10 minutes with a 30-minute confirmation period: a deploy that adds a schema field
+  reports `degraded` between the deploy and the end of the resync, which is expected.
+
+A 503 fails both monitors, since Better Stack treats any non-2xx as down whatever the type. The
+30-minute confirmation period keeps an ordinary outage (4 to 15 minutes in late 2026) from
+opening a second incident on the degraded monitor; only an outage longer than that opens two.
 
 Do not use "URL doesn't contain keyword" with `"status":"healthy"`: a degraded body still
 contains `"status":"healthy"` for the database service, so it would never fire.
