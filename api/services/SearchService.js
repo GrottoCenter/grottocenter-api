@@ -92,7 +92,7 @@ async function isAlive() {
   return typesense.isAlive();
 }
 
-// The health check runs every 30 s from several probes; the schemas only
+// The health check is probed regularly by several monitors; the schemas only
 // change at a deploy or a resync, so a few seconds of staleness is fine.
 const INDEX_SCHEMA_CACHE_MS = 10 * 1000;
 let indexSchemaCache = null;

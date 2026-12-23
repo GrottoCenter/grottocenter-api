@@ -6,7 +6,7 @@
 | --------------------------------------------------------------- | ------------------------ | ----------------------------------------- |
 | App Service health check (`healthCheckPath`, 10 failed pings)   | HTTP status              | Restarts or replaces the instance         |
 | `grottocenter api 500 errors alert` (`Http5xx` ≥ 1 over 15 min) | HTTP status              | Emails the `grottocenter-api-alert-group` |
-| BetterStack monitors (every 3 min, 30 s timeout)                | HTTP status **and body** | Post to Slack `#permanent-dev`            |
+| BetterStack monitors (every 3 min and 10 min, 30 s timeout)     | HTTP status **and body** | Post to Slack `#permanent-dev`            |
 
 ## Statuses
 
