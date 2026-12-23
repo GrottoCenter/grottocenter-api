@@ -142,7 +142,7 @@ describe('CoordinatesSnapshotService - Property: Bounding Box Filter Correctness
 
   it('should include exactly the coordinates within the bounding box (strict inequality)', async () => {
     await fc.assert(
-      fc.asyncProperty(coordArb, bboxArb, async (coords, bbox) => {
+      fc.property(coordArb, bboxArb, async (coords, bbox) => {
         stubs.stubCoords(coords);
         await CoordinatesSnapshotService.load();
         stubs.releaseStub();
@@ -246,7 +246,7 @@ describe('CoordinatesSnapshotService - Property: Full-Range Latitude Skip', () =
       );
 
     await fc.assert(
-      fc.asyncProperty(coordArb, fullLatBboxArb, async (coords, bbox) => {
+      fc.property(coordArb, fullLatBboxArb, async (coords, bbox) => {
         stubs.stubCoords(coords);
         await CoordinatesSnapshotService.load();
         stubs.releaseStub();
@@ -294,7 +294,7 @@ describe('CoordinatesSnapshotService - Property: Full-Range Longitude Skip', () 
       );
 
     await fc.assert(
-      fc.asyncProperty(coordArb, fullLngBboxArb, async (coords, bbox) => {
+      fc.property(coordArb, fullLngBboxArb, async (coords, bbox) => {
         stubs.stubCoords(coords);
         await CoordinatesSnapshotService.load();
         stubs.releaseStub();
@@ -341,7 +341,7 @@ describe('CoordinatesSnapshotService - Property 1: Fault Condition', () => {
     const logStub = sinon.stub(sails.log, 'error');
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.string({ minLength: 1, maxLength: 50 }),
         async (errorMsg) => {
           CoordinatesSnapshotService.reset();
@@ -383,7 +383,7 @@ describe('CoordinatesSnapshotService - Property 1: Fault Condition', () => {
     const logStub = sinon.stub(sails.log, 'error');
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.tuple(
             fc.double({
@@ -486,7 +486,7 @@ describe('CoordinatesSnapshotService - Property 1: Fault Condition', () => {
       .map(([boundary, interior]) => [...boundary, ...interior]);
 
     await fc.assert(
-      fc.asyncProperty(mixedCoordsArb, async (coords) => {
+      fc.property(mixedCoordsArb, async (coords) => {
         CoordinatesSnapshotService.reset();
         stubs.stubCoords(coords);
         await CoordinatesSnapshotService.load();
@@ -558,7 +558,7 @@ describe('CoordinatesSnapshotService - Property 2: Preservation', () => {
     this.timeout(60000);
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.tuple(
             fc.double({
@@ -684,7 +684,7 @@ describe('CoordinatesSnapshotService - Property 2: Preservation', () => {
     );
 
     await fc.assert(
-      fc.asyncProperty(coordsArb, nonExtremeBboxArb, async (coords, bbox) => {
+      fc.property(coordsArb, nonExtremeBboxArb, async (coords, bbox) => {
         const [swLat, swLng, neLat, neLng] = bbox;
 
         CoordinatesSnapshotService.reset();
@@ -824,8 +824,8 @@ const toColumns = (tuples) => ({
  * Validates: Requirements 4.4, 5.1
  */
 describe('CoordinatesSnapshotService - Property: Serialization round-trips', () => {
-  it('should serialize any subset exactly as JSON.stringify does', () => {
-    fc.assert(
+  it('should serialize any subset exactly as JSON.stringify does', async () => {
+    await fc.assert(
       fc.property(
         fc.array(tupleArb, { maxLength: 50 }).chain((tuples) =>
           fc.tuple(
@@ -892,7 +892,7 @@ describe('CoordinatesSnapshotService - Property: Publication is atomic', () => {
     sinon.stub(sails.log, 'info');
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(stepArb, { minLength: 1, maxLength: 6 }),
         async (steps) => {
           CoordinatesSnapshotService.reset();
@@ -994,7 +994,7 @@ describe('CoordinatesSnapshotService - Property: Retry gating', () => {
     sinon.stub(sails.log, 'info');
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.boolean(),
         fc.boolean(),
         fc.boolean(),
@@ -1081,7 +1081,7 @@ describe('CoordinatesSnapshotService - Property: Invalidations during a load coa
     ];
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 0, max: 5 }),
         fc.boolean(),
         async (k, runningSucceeds) => {

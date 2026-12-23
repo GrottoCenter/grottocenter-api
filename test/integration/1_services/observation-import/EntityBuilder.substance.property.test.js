@@ -105,9 +105,9 @@ function installStubs({ timeSeriesBaseId }) {
 // ---------------------------------------------------------------------------
 
 describe('EntityBuilder - Property 7: Substance propagation to profile metadata', () => {
-  it('should include substanceLabel in column metadata when sensor config has non-null substanceLabel', function () {
+  it('should include substanceLabel in column metadata when sensor config has non-null substanceLabel', async function () {
     this.timeout(10000);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc
           .string({ minLength: 1, maxLength: 100 })
@@ -156,9 +156,9 @@ describe('EntityBuilder - Property 7: Substance propagation to profile metadata'
     );
   });
 
-  it('should include substanceLabel as null in column metadata when sensor config has null substanceLabel', function () {
+  it('should include substanceLabel as null in column metadata when sensor config has null substanceLabel', async function () {
     this.timeout(10000);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constant(null), () => {
         const sensorConfigId = 42;
         const profile = {
@@ -225,7 +225,7 @@ describe('EntityBuilder - Property 5: Denormalized substance propagation', () =>
     this.timeout(60000);
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 9999 }), // substanceId
         fc
           .string({ minLength: 1, maxLength: 100 })
@@ -317,7 +317,7 @@ describe('EntityBuilder - Property 5: Denormalized substance propagation', () =>
     this.timeout(60000);
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 9999 }), // substanceId (integer FK)
         fc
           .string({ minLength: 1, maxLength: 100 })
@@ -409,7 +409,7 @@ describe('EntityBuilder - Property 5: Denormalized substance propagation', () =>
     this.timeout(60000);
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.oneof(fc.constant(null), fc.constant(undefined)),
         async (substanceValue) => {
           const sensorConfigId = 101;

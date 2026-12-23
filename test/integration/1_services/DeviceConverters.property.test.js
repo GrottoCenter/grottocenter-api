@@ -57,9 +57,9 @@ const deviceArb = fc.record({
  * Validates: Requirements 2.1, 4.1
  */
 describe('DeviceService - Property 5: Response shape invariant (toDevice)', () => {
-  it('should always return an object with the expected keys regardless of populated/null associations', function toDeviceShapeInvariant() {
+  it('should always return an object with the expected keys regardless of populated/null associations', async function toDeviceShapeInvariant() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(deviceArb, (device) => {
         const result = toDevice(device);
 
@@ -112,9 +112,9 @@ describe('DeviceService - Property 5: Response shape invariant (toDevice)', () =
  * Validates: Requirements 2.1
  */
 describe('DeviceService - Property: toSimpleDevice output shape invariant', () => {
-  it('should always return an object with exactly the expected keys', function toSimpleDeviceShapeInvariant() {
+  it('should always return an object with exactly the expected keys', async function toSimpleDeviceShapeInvariant() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(deviceArb, (device) => {
         const result = toSimpleDevice(device);
 

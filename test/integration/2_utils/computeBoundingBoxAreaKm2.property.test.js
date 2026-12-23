@@ -105,8 +105,8 @@ describe('computeBoundingBoxAreaKm2 - Property Tests', () => {
    * while leaving plausible-looking magnitudes behind.
    */
   describe('Property 1: Bisection additivity', () => {
-    it('should split additively along a latitude', () => {
-      fc.assert(
+    it('should split additively along a latitude', async () => {
+      await fc.assert(
         fc.property(
           boxArb,
           fc.double({ min: 0, max: 1, noNaN: true }),
@@ -121,8 +121,8 @@ describe('computeBoundingBoxAreaKm2 - Property Tests', () => {
       );
     });
 
-    it('should split additively along a longitude', () => {
-      fc.assert(
+    it('should split additively along a longitude', async () => {
+      await fc.assert(
         fc.property(
           boxArb,
           fc.double({ min: 0, max: 1, noNaN: true }),
@@ -146,8 +146,8 @@ describe('computeBoundingBoxAreaKm2 - Property Tests', () => {
    * proxy for "this request reads more rows".
    */
   describe('Property 2: Monotonicity under enclosure', () => {
-    it('should never report a smaller area for an enclosing box', () => {
-      fc.assert(
+    it('should never report a smaller area for an enclosing box', async () => {
+      await fc.assert(
         fc.property(
           boxArb,
           fc.double({ min: 0, max: 10, noNaN: true }),
@@ -179,8 +179,8 @@ describe('computeBoundingBoxAreaKm2 - Property Tests', () => {
    * and silently make the cap reject everything.
    */
   describe('Property 3: Bounded by the sphere', () => {
-    it('should stay between zero and the whole sphere', () => {
-      fc.assert(
+    it('should stay between zero and the whole sphere', async () => {
+      await fc.assert(
         fc.property(boxArb, (b) => {
           const area = areaOf(b);
           should(area).be.aboveOrEqual(0);
@@ -199,8 +199,8 @@ describe('computeBoundingBoxAreaKm2 - Property Tests', () => {
    * this isolates the two axes from one another.
    */
   describe('Property 4: Longitude linearity', () => {
-    it('should scale exactly with the longitude span', () => {
-      fc.assert(
+    it('should scale exactly with the longitude span', async () => {
+      await fc.assert(
         fc.property(
           latArb,
           latArb,
@@ -233,8 +233,8 @@ describe('computeBoundingBoxAreaKm2 - Property Tests', () => {
    * hemisphere.
    */
   describe('Property 5: Hemisphere symmetry', () => {
-    it('should give a mirrored band the same area', () => {
-      fc.assert(
+    it('should give a mirrored band the same area', async () => {
+      await fc.assert(
         fc.property(boxArb, (b) => {
           const mirrored = {
             sw: { lat: -b.ne.lat, lng: b.sw.lng },
@@ -254,8 +254,8 @@ describe('computeBoundingBoxAreaKm2 - Property Tests', () => {
    * for every permutation of the corners it is handed.
    */
   describe('Property 6: Corner-order invariance', () => {
-    it('should not depend on the order of the corners', () => {
-      fc.assert(
+    it('should not depend on the order of the corners', async () => {
+      await fc.assert(
         fc.property(boxArb, (b) => {
           const area = areaOf(b);
           should(computeBoundingBoxAreaKm2(b.ne, b.sw)).equal(area);
@@ -278,8 +278,8 @@ describe('computeBoundingBoxAreaKm2 - Property Tests', () => {
    * coerced path is the only one that ever runs against real traffic.
    */
   describe('Property 7: String and number equivalence', () => {
-    it('should give numeric strings the same area as numbers', () => {
-      fc.assert(
+    it('should give numeric strings the same area as numbers', async () => {
+      await fc.assert(
         fc.property(boxArb, (b) => {
           const asStrings = computeBoundingBoxAreaKm2(
             { lat: String(b.sw.lat), lng: String(b.sw.lng) },

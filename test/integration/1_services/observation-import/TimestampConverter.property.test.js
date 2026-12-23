@@ -81,10 +81,10 @@ const dateFormatArb = fc.constantFrom(...DATE_FORMATS);
 // ---------------------------------------------------------------------------
 
 describe('TimestampConverter - Property 5: Timestamp parsing round-trip', () => {
-  it('should round-trip: format → parse → convert back to original timezone yields same timestamp (seconds precision)', function () {
+  it('should round-trip: format → parse → convert back to original timezone yields same timestamp (seconds precision)', async function () {
     this.timeout(30000);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         unixSecondsArb,
         timezoneArb,
@@ -141,10 +141,10 @@ describe('TimestampConverter - Property 5: Timestamp parsing round-trip', () => 
     );
   });
 
-  it('should round-trip for split dateOnly+timeOnly columns with the same timezone guarantees', function () {
+  it('should round-trip for split dateOnly+timeOnly columns with the same timezone guarantees', async function () {
     this.timeout(30000);
 
-    fc.assert(
+    await fc.assert(
       fc.property(unixSecondsArb, timezoneArb, (unixSeconds, timezone) => {
         const dateOnlyFormat = 'DD/MM/YYYY';
         const timeOnlyFormat = 'HH:mm:ss';
@@ -212,10 +212,10 @@ describe('TimestampConverter - Property 5: Timestamp parsing round-trip', () => 
 // ---------------------------------------------------------------------------
 
 describe('TimestampConverter - Property 6: Component-based timestamp round-trip', () => {
-  it('should round-trip: decompose → parse components → convert back yields same timestamp', function () {
+  it('should round-trip: decompose → parse components → convert back yields same timestamp', async function () {
     this.timeout(30000);
 
-    fc.assert(
+    await fc.assert(
       fc.property(unixSecondsArb, timezoneArb, (unixSeconds, timezone) => {
         // Skip DST-ambiguous timestamps — the components of a "fall back"
         // local time have two valid UTC interpretations.
@@ -278,10 +278,10 @@ describe('TimestampConverter - Property 6: Component-based timestamp round-trip'
 // ---------------------------------------------------------------------------
 
 describe('TimestampConverter - Property 7: Standalone epoch round-trip', () => {
-  it('should produce a Date whose Unix seconds match the input value exactly', function () {
+  it('should produce a Date whose Unix seconds match the input value exactly', async function () {
     this.timeout(30000);
 
-    fc.assert(
+    await fc.assert(
       fc.property(unixSecondsArb, (unixSeconds) => {
         const profile = {
           timezone: 'UTC',
@@ -324,10 +324,10 @@ describe('TimestampConverter - Property 8: elapsed_seconds offset additivity', (
   /** Arbitrary elapsed offset in [0, 86400] (up to 24 hours) */
   const elapsedArb = fc.integer({ min: 0, max: 86400 });
 
-  it('should produce a timestamp that is exactly elapsed_seconds ahead of the base', function () {
+  it('should produce a timestamp that is exactly elapsed_seconds ahead of the base', async function () {
     this.timeout(30000);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         unixSecondsArb,
         timezoneArb,

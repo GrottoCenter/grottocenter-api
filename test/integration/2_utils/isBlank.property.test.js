@@ -4,8 +4,8 @@ const isBlank = require('../../../api/utils/isBlank');
 const isNonBlankString = require('../../../api/utils/isNonBlankString');
 
 describe('isBlank - Property: complement of isNonBlankString for strings', () => {
-  it('should return true for any string where isNonBlankString returns false', () => {
-    fc.assert(
+  it('should return true for any string where isNonBlankString returns false', async () => {
+    await fc.assert(
       fc.property(fc.string(), (s) => {
         should(isBlank(s)).equal(!isNonBlankString(s));
       }),
@@ -15,8 +15,8 @@ describe('isBlank - Property: complement of isNonBlankString for strings', () =>
 });
 
 describe('isBlank - Property: always true for nullish values', () => {
-  it('should return true for undefined and null', () => {
-    fc.assert(
+  it('should return true for undefined and null', async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(undefined, null), (val) => {
         should(isBlank(val)).be.true();
       }),
@@ -26,7 +26,7 @@ describe('isBlank - Property: always true for nullish values', () => {
 });
 
 describe('isBlank - Property: whitespace-only strings are blank', () => {
-  it('should return true for strings composed entirely of whitespace', () => {
+  it('should return true for strings composed entirely of whitespace', async () => {
     const whitespaceArb = fc
       .array(fc.constantFrom(' ', '\t', '\n', '\r', '\f', '\v'), {
         minLength: 0,
@@ -34,7 +34,7 @@ describe('isBlank - Property: whitespace-only strings are blank', () => {
       })
       .map((chars) => chars.join(''));
 
-    fc.assert(
+    await fc.assert(
       fc.property(whitespaceArb, (s) => {
         should(isBlank(s)).be.true();
       }),
@@ -44,7 +44,7 @@ describe('isBlank - Property: whitespace-only strings are blank', () => {
 });
 
 describe('isBlank - Property: non-string truthy values are never blank', () => {
-  it('should return false for numbers, objects, arrays, and booleans', () => {
+  it('should return false for numbers, objects, arrays, and booleans', async () => {
     const nonStringArb = fc.oneof(
       fc.integer(),
       fc.double({ noNaN: true }),
@@ -53,7 +53,7 @@ describe('isBlank - Property: non-string truthy values are never blank', () => {
       fc.array(fc.anything())
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(nonStringArb, (val) => {
         should(isBlank(val)).be.false();
       }),
@@ -63,7 +63,7 @@ describe('isBlank - Property: non-string truthy values are never blank', () => {
 });
 
 describe('isNonBlankString - Property: true iff string with at least one non-whitespace char', () => {
-  it('should return true for any string containing a visible character', () => {
+  it('should return true for any string containing a visible character', async () => {
     // Generate strings guaranteed to have at least one non-whitespace character
     const visibleCharArb = fc
       .tuple(
@@ -73,7 +73,7 @@ describe('isNonBlankString - Property: true iff string with at least one non-whi
       )
       .map(([pre, visible, suf]) => `${pre}${visible}${suf}`);
 
-    fc.assert(
+    await fc.assert(
       fc.property(visibleCharArb, (s) => {
         should(isNonBlankString(s)).be.true();
       }),
@@ -81,7 +81,7 @@ describe('isNonBlankString - Property: true iff string with at least one non-whi
     );
   });
 
-  it('should return false for non-string values', () => {
+  it('should return false for non-string values', async () => {
     const nonStringArb = fc.oneof(
       fc.constant(undefined),
       fc.constant(null),
@@ -90,7 +90,7 @@ describe('isNonBlankString - Property: true iff string with at least one non-whi
       fc.object()
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(nonStringArb, (val) => {
         should(isNonBlankString(val)).be.false();
       }),
@@ -100,8 +100,8 @@ describe('isNonBlankString - Property: true iff string with at least one non-whi
 });
 
 describe('isBlank / isNonBlankString - Property: mutual exclusion for strings', () => {
-  it('should never have both return true for the same string', () => {
-    fc.assert(
+  it('should never have both return true for the same string', async () => {
+    await fc.assert(
       fc.property(fc.string(), (s) => {
         const blank = isBlank(s);
         const nonBlank = isNonBlankString(s);

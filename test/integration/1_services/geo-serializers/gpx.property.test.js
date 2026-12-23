@@ -56,9 +56,9 @@ const buildGPX = (docs) => {
  * Validates: Requirements 5.1
  */
 describe('Feature: geo-export-search-results, Property 14: GPX structural validity', () => {
-  it('should produce valid GPX with correct root element, namespace, version, creator, and metadata', function validStructure() {
+  it('should produce valid GPX with correct root element, namespace, version, creator, and metadata', async function validStructure() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(entranceDocumentArrayArbitrary, (docs) => {
         const output = buildGPX(docs);
 
@@ -101,9 +101,9 @@ describe('Feature: geo-export-search-results, Property 14: GPX structural validi
  * Validates: Requirements 5.2
  */
 describe('Feature: geo-export-search-results, Property 15: GPX waypoint coordinates', () => {
-  it('should set lat and lon attributes on wpt elements as decimal degrees', function waypointCoordinates() {
+  it('should set lat and lon attributes on wpt elements as decimal degrees', async function waypointCoordinates() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(entranceDocumentArrayArbitrary, (docs) => {
         const filtered = filterDocuments(docs);
         if (filtered.length === 0) return;
@@ -145,9 +145,9 @@ describe('Feature: geo-export-search-results, Property 15: GPX waypoint coordina
  * Validates: Requirements 5.3, 10.3
  */
 describe('Feature: geo-export-search-results, Property 16: GPX exclusion of invalid entries', () => {
-  it('should produce no wpt for sensitive or coordinate-less docs', function exclusion() {
+  it('should produce no wpt for sensitive or coordinate-less docs', async function exclusion() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(entranceDocumentArrayArbitrary, (docs) => {
         const filtered = filterDocuments(docs);
         const output = buildGPX(docs);
@@ -193,9 +193,9 @@ describe('Feature: geo-export-search-results, Property 16: GPX exclusion of inva
  * Validates: Requirements 5.4, 5.5, 5.6, 11.6
  */
 describe('Feature: geo-export-search-results, Property 17: GPX waypoint content completeness', () => {
-  it('should include name, conditional ele, and link in each wpt', function completeness() {
+  it('should include name, conditional ele, and link in each wpt', async function completeness() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(entranceDocumentArrayArbitrary, (docs) => {
         const filtered = filterDocuments(docs);
         if (filtered.length === 0) return;
@@ -245,9 +245,9 @@ describe('Feature: geo-export-search-results, Property 17: GPX waypoint content 
  * Validates: Requirements 11.3, 11.9
  */
 describe('Feature: geo-export-search-results, Property 18: GPX metadata invariant', () => {
-  it('should always include correct metadata name, desc, and valid ISO time', function metadataInvariant() {
+  it('should always include correct metadata name, desc, and valid ISO time', async function metadataInvariant() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(entranceDocumentArrayArbitrary, (docs) => {
         const output = buildGPX(docs);
 

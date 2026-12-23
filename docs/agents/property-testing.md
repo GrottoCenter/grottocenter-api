@@ -4,8 +4,8 @@
 
 Property tests are for **pure functions and service-layer logic**, never HTTP endpoints.
 
-- **`fc.property`** (sync) for pure functions: converters, validators, parsers, formatters, coercion.
-- **`fc.asyncProperty`** sparingly, for service logic with stubbed dependencies (`sinon.stub(CommonService, 'query')`). Never let a property test reach a real database or HTTP server.
+- **Pure functions** first: converters, validators, parsers, formatters, coercion.
+- **Service logic** sparingly, with stubbed dependencies (`sinon.stub(CommonService, 'query')`). Never let a property test reach a real database or HTTP server.
 - **Never with `supertest`.** 100 iterations × N endpoints exhausts sockets and makes the suite flaky. Write conventional `it()` cases with representative inputs instead.
 - **Never over a constant or boolean arbitrary.** If the input space is `true`/`false` or one fixture ID, write one `it()` per case.
 
@@ -51,13 +51,15 @@ Name a property by the invariant it encodes, not "should parse correctly", and d
 
 ## Mocha integration
 
+Since fast-check 5, `fc.property` takes both sync and async predicates (`fc.asyncProperty` is a deprecated alias: don't use it), and **`fc.assert` always returns a promise**, even for a synchronous property. A failing property rejects that promise instead of throwing, so an `fc.assert(...)` that is neither awaited nor returned passes whatever happens. Always `await` it (or `return` it). ESLint rejects a bare `fc.assert(...)` statement under `test/`.
+
 ```js
 const should = require('should');
 const fc = require('fast-check');
 
 describe('MyService - Property: invariant name', () => {
-  it('holds the invariant under random inputs', () => {
-    fc.assert(
+  it('holds the invariant under random inputs', async () => {
+    await fc.assert(
       fc.property(fc.integer(), fc.string(), (n, s) => {
         const result = MyService.doSomething(n, s);
         should(result).have.property('id');
@@ -70,6 +72,6 @@ describe('MyService - Property: invariant name', () => {
 ```
 
 - Default to `{ numRuns: 100 }`; raise it for critical invariants.
-- Give async properties a generous timeout (use `function` to reach `this.timeout()`).
+- Give async properties a generous timeout (use `function` to reach `this.timeout()`). To bound a single predicate run, pass `{ plugins: [fc.timeout(ms)] }`; the v4 `timeout` parameter no longer exists.
 - Restore Sinon stubs after each generated case.
 - Files that contain only property tests use the `.property.test.js` suffix.

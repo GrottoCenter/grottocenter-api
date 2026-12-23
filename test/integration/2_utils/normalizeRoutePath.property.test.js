@@ -10,8 +10,8 @@ const requestPath = fc
   .map((parts) => `/${parts.join('/')}`);
 
 describe('normalizeRoutePath (property)', () => {
-  it('is idempotent', () => {
-    fc.assert(
+  it('is idempotent', async () => {
+    await fc.assert(
       fc.property(requestPath, (p) => {
         const once = normalizeRoutePath(p);
         return normalizeRoutePath(once) === once;
@@ -19,8 +19,8 @@ describe('normalizeRoutePath (property)', () => {
     );
   });
 
-  it('ignores case and a trailing slash', () => {
-    fc.assert(
+  it('ignores case and a trailing slash', async () => {
+    await fc.assert(
       fc.property(requestPath, (p) => {
         const base = normalizeRoutePath(p);
         return (
@@ -31,8 +31,8 @@ describe('normalizeRoutePath (property)', () => {
     );
   });
 
-  it('always yields a rooted, lower-case path with no trailing slash', () => {
-    fc.assert(
+  it('always yields a rooted, lower-case path with no trailing slash', async () => {
+    await fc.assert(
       fc.property(requestPath, (p) => {
         const out = normalizeRoutePath(p);
         return (

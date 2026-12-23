@@ -14,9 +14,9 @@ const {
  * Validates: Requirements 2.9
  */
 describe('extractCountryId - Property 1: ISO 3166-2 prefix extraction', () => {
-  it('extractCountryId returns the country prefix for any valid ISO 3166-2 code', function () {
+  it('extractCountryId returns the country prefix for any valid ISO 3166-2 code', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.stringMatching(/^[A-Z]{2,3}-[A-Z0-9]+$/), (code) => {
         const result = extractCountryId(code);
         const expected = code.slice(0, code.indexOf('-'));
@@ -37,9 +37,9 @@ describe('extractCountryId - Property 1: ISO 3166-2 prefix extraction', () => {
  * Validates: Requirements 2.9
  */
 describe('extractCountryId - Property 2: hostile inputs return null', () => {
-  it('extractCountryId returns null for null, non-strings, and strings without a dash', function () {
+  it('extractCountryId returns null for null, non-strings, and strings without a dash', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.oneof(fc.constant(null), fc.integer(), fc.string()),
         (input) => {

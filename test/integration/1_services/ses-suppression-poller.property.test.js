@@ -21,7 +21,7 @@ describe('sesSuppressionPoller - Property 5: getMsUntilNextExec targets next day
     sinon.restore();
   });
 
-  it('should always target next day at exactly 03:00:00.000 UTC', function () {
+  it('should always target next day at exactly 03:00:00.000 UTC', async function () {
     this.timeout(30000);
 
     // Generate random timestamps across a wide range of times
@@ -32,7 +32,7 @@ describe('sesSuppressionPoller - Property 5: getMsUntilNextExec targets next day
       max: new Date('2030-12-31T23:59:59Z').getTime(),
     });
 
-    fc.assert(
+    await fc.assert(
       fc.property(timestampArb, (now) => {
         const clock = sinon.useFakeTimers(now);
         try {

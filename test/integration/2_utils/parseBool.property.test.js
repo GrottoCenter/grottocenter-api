@@ -7,8 +7,8 @@ const ACCEPTED_STRINGS = ['true', 'false', '1', '0', ''];
 describe('parseBool - Property: every accepted encoding round-trips', () => {
   // Encodes the accepted wire formats: a JSON boolean, its string form, and
   // the '1'/'0' form the web client sends.
-  it('should recover the boolean from each of its encodings', () => {
-    fc.assert(
+  it('should recover the boolean from each of its encodings', async () => {
+    await fc.assert(
       fc.property(fc.boolean(), (b) => {
         should(parseBool(b)).equal(b);
         should(parseBool(String(b))).equal(b);
@@ -38,8 +38,8 @@ describe('parseBool - Property: any other string is invalid', () => {
     { weight: 1, arbitrary: fc.string({ unit: 'grapheme' }) }
   );
 
-  it('should return INVALID for every string outside the accepted set', () => {
-    fc.assert(
+  it('should return INVALID for every string outside the accepted set', async () => {
+    await fc.assert(
       fc.property(
         anyString.filter((s) => !ACCEPTED_STRINGS.includes(s)),
         (s) => {
@@ -53,8 +53,8 @@ describe('parseBool - Property: any other string is invalid', () => {
 
 describe('parseBool - Property: non-string, non-boolean values are invalid', () => {
   // A JSON body can carry numbers, arrays and objects; none is coerced.
-  it('should return INVALID for numbers, arrays and objects', () => {
-    fc.assert(
+  it('should return INVALID for numbers, arrays and objects', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           fc.double(),
@@ -72,8 +72,8 @@ describe('parseBool - Property: non-string, non-boolean values are invalid', () 
 });
 
 describe('parseBool - Property: the result is always one of four outcomes', () => {
-  it('should return true, false, undefined or INVALID for any input', () => {
-    fc.assert(
+  it('should return true, false, undefined or INVALID for any input', async () => {
+    await fc.assert(
       fc.property(fc.anything(), (value) => {
         should([true, false, undefined, parseBool.INVALID]).containEql(
           parseBool(value)

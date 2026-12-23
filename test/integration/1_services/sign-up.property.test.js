@@ -65,7 +65,7 @@ describe('signup-anti-bot-protection', () => {
       this.timeout(30000);
 
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           nonEmptyAfterTrim,
           arbitraryCaptchaToken,
           async (website, captchaToken) => {

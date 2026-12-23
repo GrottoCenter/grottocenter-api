@@ -19,7 +19,7 @@ describe('dbSync utils - Property: JSONArrayStringify round-trips its rows', () 
 
   it('parses back to the same rows, in the same order', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.array(rowArb, { maxLength: 20 }), async (rows) => {
+      fc.property(fc.array(rowArb, { maxLength: 20 }), async (rows) => {
         let output = '';
         for await (const chunk of JSONArrayStringify(rows)) output += chunk;
         // JSON itself turns -0 into 0: compare against the JSON form

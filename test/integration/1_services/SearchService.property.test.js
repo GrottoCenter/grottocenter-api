@@ -154,7 +154,7 @@ describe('SearchService - Property 1: Invalid Sort', () => {
   it('Property 1: invalid sort inputs are passed to Typesense (no local validation)', function () {
     this.timeout(30000);
     return fc.assert(
-      fc.asyncProperty(bugConditionArb, async (input) => {
+      fc.property(bugConditionArb, async (input) => {
         sinon.restore();
         // Stub typesense.search to reject with a 400 (simulating Typesense rejection)
         const searchStub = sinon
@@ -241,7 +241,7 @@ describe('SearchService - Property 2: Preservation', () => {
       .filter((v) => v !== null);
 
     return fc.assert(
-      fc.asyncProperty(validSortArb, async (input) => {
+      fc.property(validSortArb, async (input) => {
         searchStub.resetHistory();
 
         await SearchService.collectionSearch({
@@ -281,7 +281,7 @@ describe('SearchService - Property 2: Preservation', () => {
     const entityArb = fc.constantFrom(...allEntitiesKeys);
 
     return fc.assert(
-      fc.asyncProperty(entityArb, async (entity) => {
+      fc.property(entityArb, async (entity) => {
         searchStub.resetHistory();
 
         await SearchService.collectionSearch({
@@ -321,7 +321,7 @@ describe('SearchService - Property 2: Preservation', () => {
       .filter((s) => !allEntitiesKeys.includes(s));
 
     return fc.assert(
-      fc.asyncProperty(invalidEntityArb, async (entity) => {
+      fc.property(invalidEntityArb, async (entity) => {
         searchStub.resetHistory();
 
         const result = await SearchService.collectionSearch({

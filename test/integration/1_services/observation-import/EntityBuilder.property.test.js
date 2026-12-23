@@ -272,7 +272,7 @@ describe('EntityBuilder - Property 7: Point reuse semantics', () => {
     this.timeout(60000);
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.boolean(), // reusePoint
         idArb, // existingPointId
         idArb, // newPointId
@@ -363,7 +363,7 @@ describe('EntityBuilder - Property 8: Entity count invariants', () => {
     this.timeout(60000);
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 4 }), // N measurement columns
         fc.integer({ min: 1, max: 10 }), // R rows
         async (numCols, numRows) => {
@@ -453,7 +453,7 @@ describe('EntityBuilder - Property 9: Time series metadata matches measurement a
     this.timeout(60000);
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 2, max: 10 }).chain((n) =>
           fc.uniqueArray(
             fc
@@ -547,7 +547,7 @@ describe('EntityBuilder - Property 10: Denormalized time series fields match sou
     this.timeout(60000);
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc
           .string({ minLength: 1, maxLength: 30 })
           .filter((s) => /^[a-z_]+$/.test(s)), // quantityKindCode
@@ -639,8 +639,8 @@ describe('EntityBuilder - Property 10: Denormalized time series fields match sou
 // ---------------------------------------------------------------------------
 
 describe('EntityBuilder - Property 11: Document title derivation', () => {
-  it('should use documentTitle when non-whitespace, else filename without extension', () => {
-    fc.assert(
+  it('should use documentTitle when non-whitespace, else filename without extension', async () => {
+    await fc.assert(
       fc.property(
         fc.oneof(
           nonEmptyString.map((s) => ({ type: 'nonEmpty', value: s })),
@@ -691,7 +691,7 @@ describe('EntityBuilder - Property 12: Observation name creation', () => {
     this.timeout(60000);
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.oneof(
           nonEmptyString.map((s) => ({ type: 'nonEmpty', value: s })),
           whitespaceOnlyString.map((s) => ({ type: 'whitespace', value: s })),
@@ -759,7 +759,7 @@ describe('EntityBuilder - Property 14: observationDate equals earliest timestamp
     this.timeout(60000);
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.integer({ min: 1, max: 10 }).chain((n) =>
           fc.uniqueArray(
             fc

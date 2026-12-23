@@ -21,8 +21,8 @@ const baseUrlArb = fc
   );
 
 describe('botPagePaths - Property: the mapping is a bijection on valid pages', () => {
-  it('key -> (type, id) -> key returns the same key, and the reverse', () => {
-    fc.assert(
+  it('key -> (type, id) -> key returns the same key, and the reverse', async () => {
+    await fc.assert(
       fc.property(typeArb, idArb, (entityType, id) => {
         const key = botPagePaths.toKey(entityType, id);
         const parsed = botPagePaths.fromKey(key);
@@ -32,8 +32,8 @@ describe('botPagePaths - Property: the mapping is a bijection on valid pages', (
     );
   });
 
-  it('url -> (type, id) -> url returns the same url, for any base URL', () => {
-    fc.assert(
+  it('url -> (type, id) -> url returns the same url, for any base URL', async () => {
+    await fc.assert(
       fc.property(typeArb, idArb, baseUrlArb, (entityType, id, baseUrl) => {
         const url = botPagePaths.toUrl(entityType, id, baseUrl);
         const parsed = botPagePaths.fromUrl(url, baseUrl);
@@ -45,8 +45,8 @@ describe('botPagePaths - Property: the mapping is a bijection on valid pages', (
     );
   });
 
-  it('two different pages never share a key or a url', () => {
-    fc.assert(
+  it('two different pages never share a key or a url', async () => {
+    await fc.assert(
       fc.property(typeArb, idArb, typeArb, idArb, (t1, i1, t2, i2) => {
         fc.pre(t1 !== t2 || i1 !== i2);
         should(botPagePaths.toKey(t1, i1)).not.equal(
@@ -59,8 +59,8 @@ describe('botPagePaths - Property: the mapping is a bijection on valid pages', (
     );
   });
 
-  it('only a canonical key parses: any string that parses is the key of its (type, id)', () => {
-    fc.assert(
+  it('only a canonical key parses: any string that parses is the key of its (type, id)', async () => {
+    await fc.assert(
       fc.property(fc.string({ maxLength: 40 }), (candidate) => {
         const parsed = botPagePaths.fromKey(candidate);
         if (parsed === null) return;
@@ -78,8 +78,8 @@ describe('botPagePaths - Property: the mapping is a bijection on valid pages', (
     );
   });
 
-  it('only a canonical url parses: a mutated key or url does not', () => {
-    fc.assert(
+  it('only a canonical url parses: a mutated key or url does not', async () => {
+    await fc.assert(
       fc.property(
         typeArb,
         idArb,
@@ -106,8 +106,8 @@ describe('botPagePaths - Property: the mapping is a bijection on valid pages', (
         .map(([country, suffix]) => ['region', `${country}-${suffix}`])
     );
 
-    it('key -> hub -> key and url -> hub -> url return the same value, for any base URL', () => {
-      fc.assert(
+    it('key -> hub -> key and url -> hub -> url return the same value, for any base URL', async () => {
+      await fc.assert(
         fc.property(hubArb, baseUrlArb, ([hubType, hubKey], baseUrl) => {
           const key = botPagePaths.toHubKey(hubType, hubKey);
           should(botPagePaths.fromKey(key)).deepEqual({
@@ -125,8 +125,8 @@ describe('botPagePaths - Property: the mapping is a bijection on valid pages', (
       );
     });
 
-    it('two different hubs never share a key or a url, and never share one with a record', () => {
-      fc.assert(
+    it('two different hubs never share a key or a url, and never share one with a record', async () => {
+      await fc.assert(
         fc.property(hubArb, hubArb, typeArb, idArb, (a, b, type, id) => {
           fc.pre(a[0] !== b[0] || a[1] !== b[1]);
           should(botPagePaths.toHubKey(...a)).not.equal(
@@ -142,8 +142,8 @@ describe('botPagePaths - Property: the mapping is a bijection on valid pages', (
       );
     });
 
-    it('a mutated key or url of a hub does not parse', () => {
-      fc.assert(
+    it('a mutated key or url of a hub does not parse', async () => {
+      await fc.assert(
         fc.property(
           hubArb,
           fc.constantFrom('?x=1', '#f', '/', ' ', '.html', '%20'),

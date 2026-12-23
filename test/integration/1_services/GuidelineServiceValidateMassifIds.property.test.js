@@ -18,9 +18,9 @@ const { validateMassifIds } = require('../../../api/services/GuidelineService');
  * not Infinity), validateMassifIds must return true.
  */
 describe('validateMassifIds - Property 1: positive finite arrays return true', () => {
-  it('validateMassifIds returns true for arrays of positive finite numbers', function () {
+  it('validateMassifIds returns true for arrays of positive finite numbers', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(
           fc.float({
@@ -46,9 +46,9 @@ describe('validateMassifIds - Property 1: positive finite arrays return true', (
  * Infinity, or -Infinity), validateMassifIds must return false.
  */
 describe('validateMassifIds - Property 2: array with any invalid element returns false', () => {
-  it('validateMassifIds returns false when any element is non-positive or non-finite', function () {
+  it('validateMassifIds returns false when any element is non-positive or non-finite', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc
           .tuple(

@@ -14,8 +14,8 @@ const id = fc.oneof(
 );
 
 describe('botSitemap.shardKey - Property: fixed id ranges', () => {
-  it('is deterministic: the same type and id always give the same shard', () => {
-    fc.assert(
+  it('is deterministic: the same type and id always give the same shard', async () => {
+    await fc.assert(
       fc.property(type, id, (t, n) => {
         should(shardKey(t, n)).equal(shardKey(t, n));
       }),
@@ -23,8 +23,8 @@ describe('botSitemap.shardKey - Property: fixed id ranges', () => {
     );
   });
 
-  it('puts an id in the range [k*50000, (k+1)*50000) of its shard k', () => {
-    fc.assert(
+  it('puts an id in the range [k*50000, (k+1)*50000) of its shard k', async () => {
+    await fc.assert(
       fc.property(type, id, (t, n) => {
         const k = shardKey(t, n);
         should(Number.isInteger(k)).be.true();
@@ -35,8 +35,8 @@ describe('botSitemap.shardKey - Property: fixed id ranges', () => {
     );
   });
 
-  it('never puts two ids 50,000 or more apart in the same shard', () => {
-    fc.assert(
+  it('never puts two ids 50,000 or more apart in the same shard', async () => {
+    await fc.assert(
       fc.property(type, id, id, (t, a, b) => {
         if (shardKey(t, a) === shardKey(t, b)) {
           should(Math.abs(a - b)).be.below(SHARD_SIZE);
@@ -46,8 +46,8 @@ describe('botSitemap.shardKey - Property: fixed id ranges', () => {
     );
   });
 
-  it('is monotonic in the id, and moves by one shard at a range boundary', () => {
-    fc.assert(
+  it('is monotonic in the id, and moves by one shard at a range boundary', async () => {
+    await fc.assert(
       // Pairs close enough to share or neighbour a shard, where a wrong order shows
       fc.property(type, id, fc.integer({ min: 0, max: 200000 }), (t, a, d) => {
         const b = Math.min(a + d, MAX_ID);
@@ -62,8 +62,8 @@ describe('botSitemap.shardKey - Property: fixed id ranges', () => {
     );
   });
 
-  it('does not depend on the type: each type has its own files', () => {
-    fc.assert(
+  it('does not depend on the type: each type has its own files', async () => {
+    await fc.assert(
       fc.property(id, (n) => {
         should(shardKey('massif', n)).equal(shardKey('cave', n));
         should(shardKey('organization', n)).equal(shardKey('cave', n));
@@ -72,8 +72,8 @@ describe('botSitemap.shardKey - Property: fixed id ranges', () => {
     );
   });
 
-  it('refuses an id that is not a page id', () => {
-    fc.assert(
+  it('refuses an id that is not a page id', async () => {
+    await fc.assert(
       fc.property(
         type,
         fc.oneof(

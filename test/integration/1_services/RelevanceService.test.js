@@ -16,7 +16,7 @@ describe('RelevanceService', () => {
       let scenarioIndex = 0;
 
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.integer({ min: 1, max: 10000 }), {
             minLength: 0,
             maxLength: 10,
@@ -81,7 +81,7 @@ describe('RelevanceService', () => {
       let scenarioIndex = 0;
 
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.integer({ min: 1, max: 10000 }), {
             minLength: 1,
             maxLength: 5,
@@ -286,7 +286,7 @@ describe('RelevanceService', () => {
       let scenarioIndex = 0;
 
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.uniqueArray(fc.integer({ min: 1, max: 10000 }), {
             minLength: 2,
             maxLength: 10,

@@ -108,7 +108,7 @@ describe('SensorConfiguration - Property 3: Partial update preserves untouched f
     ...updateFields,
   });
 
-  it('should modify only provided fields and leave others unchanged', function () {
+  it('should modify only provided fields and leave others unchanged', async function () {
     this.timeout(30000);
 
     // Generate a base configuration with all fields set
@@ -142,7 +142,7 @@ describe('SensorConfiguration - Property 3: Partial update preserves untouched f
         return fc.tuple(...entries).map((pairs) => Object.fromEntries(pairs));
       });
 
-    fc.assert(
+    await fc.assert(
       fc.property(baseConfigArb, updateSubsetArb, (baseConfig, updateSet) => {
         const updatedConfig = applyPartialUpdate(baseConfig, updateSet);
         const updatedFieldNames = Object.keys(updateSet);
@@ -199,7 +199,7 @@ describe('DeviceService - Property 6: Soft-deleted configs excluded from device 
       );
 
     await fc.assert(
-      fc.asyncProperty(configsArb, async (configs) => {
+      fc.property(configsArb, async (configs) => {
         const deviceId = 999;
 
         // Stub TDevice.findOne to return a device with the configurations
@@ -330,98 +330,85 @@ describe('DeviceService - Property 6: Soft-deleted configs excluded from device 
       });
 
     await fc.assert(
-      fc.asyncProperty(
-        scenarioArb,
-        async ({ qkRecords, unitRecords, configs }) => {
-          const deviceId = 888;
-          const device = {
-            id: deviceId,
-            author: { id: 1, nickname: 'test' },
-            reviewer: null,
-            configurations: [...configs],
+      fc.property(scenarioArb, async ({ qkRecords, unitRecords, configs }) => {
+        const deviceId = 888;
+        const device = {
+          id: deviceId,
+          author: { id: 1, nickname: 'test' },
+          reviewer: null,
+          configurations: [...configs],
+        };
+
+        const originalTDevice = global.TDevice;
+        const originalTQuantityKind = global.TQuantityKind;
+        const originalTUnit = global.TUnit;
+
+        try {
+          const chainable = {
+            populate() {
+              return this;
+            },
+            then(resolve, reject) {
+              return Promise.resolve(device).then(resolve, reject);
+            },
+            catch(reject) {
+              return Promise.resolve(device).catch(reject);
+            },
           };
+          global.TDevice = { findOne: sinon.stub().returns(chainable) };
+          global.TQuantityKind = {
+            find: sinon.stub().resolves(qkRecords),
+          };
+          global.TUnit = { find: sinon.stub().resolves(unitRecords) };
 
-          const originalTDevice = global.TDevice;
-          const originalTQuantityKind = global.TQuantityKind;
-          const originalTUnit = global.TUnit;
+          const result = await DeviceService.getPopulatedDevice(deviceId);
 
-          try {
-            const chainable = {
-              populate() {
-                return this;
-              },
-              then(resolve, reject) {
-                return Promise.resolve(device).then(resolve, reject);
-              },
-              catch(reject) {
-                return Promise.resolve(device).catch(reject);
-              },
-            };
-            global.TDevice = { findOne: sinon.stub().returns(chainable) };
-            global.TQuantityKind = {
-              find: sinon.stub().resolves(qkRecords),
-            };
-            global.TUnit = { find: sinon.stub().resolves(unitRecords) };
+          // Build expected lookup maps
+          const qkMap = Object.fromEntries(qkRecords.map((qk) => [qk.id, qk]));
+          const unitMap = Object.fromEntries(unitRecords.map((u) => [u.id, u]));
 
-            const result = await DeviceService.getPopulatedDevice(deviceId);
+          // Every active config should have populated quantityKind/unit
+          result.configurations.forEach((config) => {
+            const expectedQk =
+              qkMap[configs.find((c) => c.id === config.id)?.quantityKind];
+            const expectedUnit =
+              unitMap[configs.find((c) => c.id === config.id)?.unit];
 
-            // Build expected lookup maps
-            const qkMap = Object.fromEntries(
-              qkRecords.map((qk) => [qk.id, qk])
-            );
-            const unitMap = Object.fromEntries(
-              unitRecords.map((u) => [u.id, u])
-            );
+            if (expectedQk) {
+              should(config.quantityKind).be.an.Object();
+              should(config.quantityKind).have.property('id', expectedQk.id);
+              should(config.quantityKind).have.property(
+                'code',
+                expectedQk.code
+              );
+              should(config.quantityKind).have.property('url', expectedQk.url);
+              should(config.quantityKind).have.property(
+                'symbolSi',
+                expectedQk.symbolSi
+              );
+            }
 
-            // Every active config should have populated quantityKind/unit
-            result.configurations.forEach((config) => {
-              const expectedQk =
-                qkMap[configs.find((c) => c.id === config.id)?.quantityKind];
-              const expectedUnit =
-                unitMap[configs.find((c) => c.id === config.id)?.unit];
-
-              if (expectedQk) {
-                should(config.quantityKind).be.an.Object();
-                should(config.quantityKind).have.property('id', expectedQk.id);
-                should(config.quantityKind).have.property(
-                  'code',
-                  expectedQk.code
-                );
-                should(config.quantityKind).have.property(
-                  'url',
-                  expectedQk.url
-                );
-                should(config.quantityKind).have.property(
-                  'symbolSi',
-                  expectedQk.symbolSi
-                );
-              }
-
-              if (expectedUnit) {
-                should(config.unit).be.an.Object();
-                should(config.unit).have.property('id', expectedUnit.id);
-                should(config.unit).have.property('code', expectedUnit.code);
-                should(config.unit).have.property(
-                  'symbol',
-                  expectedUnit.symbol
-                );
-                should(config.unit).have.property(
-                  'siToDisplayFactor',
-                  expectedUnit.siToDisplayFactor
-                );
-                should(config.unit).have.property(
-                  'siToDisplayOffset',
-                  expectedUnit.siToDisplayOffset
-                );
-              }
-            });
-          } finally {
-            global.TDevice = originalTDevice;
-            global.TQuantityKind = originalTQuantityKind;
-            global.TUnit = originalTUnit;
-          }
+            if (expectedUnit) {
+              should(config.unit).be.an.Object();
+              should(config.unit).have.property('id', expectedUnit.id);
+              should(config.unit).have.property('code', expectedUnit.code);
+              should(config.unit).have.property('symbol', expectedUnit.symbol);
+              should(config.unit).have.property(
+                'siToDisplayFactor',
+                expectedUnit.siToDisplayFactor
+              );
+              should(config.unit).have.property(
+                'siToDisplayOffset',
+                expectedUnit.siToDisplayOffset
+              );
+            }
+          });
+        } finally {
+          global.TDevice = originalTDevice;
+          global.TQuantityKind = originalTQuantityKind;
+          global.TUnit = originalTUnit;
         }
-      ),
+      }),
       { numRuns: 100 }
     );
   });

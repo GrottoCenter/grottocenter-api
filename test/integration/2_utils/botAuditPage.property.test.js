@@ -29,12 +29,12 @@ describe('botAuditPage - Property: what the audit reads out of any text', () => 
     entrance: ids,
   });
 
-  it('recordRefs gives back exactly the ids a page was built from, whatever the text around them', () => {
+  it('recordRefs gives back exactly the ids a page was built from, whatever the text around them', async () => {
     // Covers every record type, ids over the whole integer range and
     // arbitrary surrounding text (which holds no "/<directory>/<id>" itself)
     // Page text is HTML-escaped: no raw `<`, and none of the "/<directory>/<id>"
     const filler = fc.string().map((text) => text.replace(/[/<]/g, ' '));
-    fc.assert(
+    await fc.assert(
       fc.property(idsByType, filler, filler, (byType, before, after) => {
         const links = Object.entries(byType).flatMap(([type, list]) =>
           list.map(
@@ -53,8 +53,8 @@ describe('botAuditPage - Property: what the audit reads out of any text', () => 
     );
   });
 
-  it('detectionText never throws and always gives strings, on any input including broken markup', () => {
-    fc.assert(
+  it('detectionText never throws and always gives strings, on any input including broken markup', async () => {
+    await fc.assert(
       fc.property(
         fc.string({ unit: 'binary' }),
         fc.constantFrom('', '<', '<script>', '<!--', '<style>', '&#', '"'),
@@ -73,7 +73,7 @@ describe('botAuditPage - Property: what the audit reads out of any text', () => 
     );
   });
 
-  it('a coordinate pair is found in the body wherever it sits in the markup, however much is around it', () => {
+  it('a coordinate pair is found in the body wherever it sits in the markup, however much is around it', async () => {
     // The pair is written the way the templates escape it; the wrapper puts it
     // in an element, an attribute value or a comment
     const lat = fc.integer({ min: 0, max: 89 });
@@ -84,7 +84,7 @@ describe('botAuditPage - Property: what the audit reads out of any text', () => 
       (t) => `<!-- ${t} -->`,
       (t) => `<dd><b>${t}</b></dd>`
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         lat,
         min,
@@ -217,8 +217,8 @@ describe('botAuditPage - Property: the shaping adds no false positive over real 
     should(detect(shaped.jsonLd)).eql({ matched: false });
   });
 
-  it('a cave page made of texts the detector accepts one by one is accepted as a page, CSS and JSON-LD included', () => {
-    fc.assert(
+  it('a cave page made of texts the detector accepts one by one is accepted as a page, CSS and JSON-LD included', async () => {
+    await fc.assert(
       fc.property(
         text,
         measure,

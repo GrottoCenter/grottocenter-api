@@ -1,3 +1,9 @@
+const restrictedSyntax = [
+  'ForInStatement',
+  'LabeledStatement',
+  'WithStatement',
+];
+
 module.exports = {
   env: {
     commonjs: true,
@@ -112,12 +118,7 @@ module.exports = {
     sails: 'readonly',
   },
   rules: {
-    'no-restricted-syntax': [
-      'error',
-      'ForInStatement',
-      'LabeledStatement',
-      'WithStatement',
-    ],
+    'no-restricted-syntax': ['error', ...restrictedSyntax],
     'prefer-destructuring': ['error', { object: true, array: false }],
     'prettier/prettier': 'error',
     'import/no-unresolved': [
@@ -133,5 +134,25 @@ module.exports = {
       },
     ],
   },
+  overrides: [
+    {
+      files: ['test/**/*.js'],
+      rules: {
+        'no-restricted-syntax': [
+          'error',
+          ...restrictedSyntax,
+          {
+            // Since fast-check 5, fc.assert() always returns a promise, even
+            // for a synchronous property. Left unawaited, a failing property
+            // rejects in the background and the test passes.
+            selector:
+              "ExpressionStatement > CallExpression[callee.object.name='fc'][callee.property.name='assert']",
+            message:
+              'fc.assert() returns a promise: await or return it, or a failing property passes.',
+          },
+        ],
+      },
+    },
+  ],
   plugins: ['prettier', 'import'],
 };

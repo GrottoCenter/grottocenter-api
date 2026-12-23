@@ -40,7 +40,7 @@ describe('EntranceBooleanCSVImport - Property 5: CSV import parses boolean chara
     /* eslint-enable global-require, prefer-destructuring */
   });
 
-  it('should parse case-insensitive true/false strings to correct booleans', function () {
+  it('should parse case-insensitive true/false strings to correct booleans', async function () {
     this.timeout(10000);
 
     const fieldArb = fc.constantFrom(...BOOLEAN_FIELDS);
@@ -53,7 +53,7 @@ describe('EntranceBooleanCSVImport - Property 5: CSV import parses boolean chara
       'FALSE'
     );
 
-    fc.assert(
+    await fc.assert(
       fc.property(fieldArb, caseVariantArb, (field, strValue) => {
         const rawData = { [field.csv]: strValue };
         const cave = { id: 1, latitude: 45.0, longitude: 6.0 };
@@ -69,10 +69,10 @@ describe('EntranceBooleanCSVImport - Property 5: CSV import parses boolean chara
     );
   });
 
-  it('should default omitted fields to false', function () {
+  it('should default omitted fields to false', async function () {
     this.timeout(10000);
 
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constant(null), () => {
         const rawData = {};
         const cave = { id: 1, latitude: 45.0, longitude: 6.0 };

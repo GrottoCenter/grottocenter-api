@@ -18,8 +18,8 @@ const spelled = fc.array(
 );
 
 describe('botSurfaceConfig - Property: the allow-list is the set of names written', () => {
-  it('returns exactly the distinct names, in the canonical order', () => {
-    fc.assert(
+  it('returns exactly the distinct names, in the canonical order', async () => {
+    await fc.assert(
       fc.property(spelled, (entries) => {
         const text = entries
           .map(
@@ -38,8 +38,8 @@ describe('botSurfaceConfig - Property: the allow-list is the set of names writte
     );
   });
 
-  it('fails for any list that holds a name outside the vocabulary', () => {
-    fc.assert(
+  it('fails for any list that holds a name outside the vocabulary', async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.constantFrom(...ENTITY_TYPES), { maxLength: 4 }),
         fc

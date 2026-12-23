@@ -65,10 +65,10 @@ const offsetArb = fc.double({
 // ---------------------------------------------------------------------------
 
 describe('SIConverter - Property 6: SI conversion formula correctness', () => {
-  it('should compute value_si = (V - O) / F and be invertible: V_reconstructed = value_si * F + O ≈ V', function () {
+  it('should compute value_si = (V - O) / F and be invertible: V_reconstructed = value_si * F + O ≈ V', async function () {
     this.timeout(30000);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         measurementValueArb, // V: measurement value
         nonZeroFactorArb, // F: siToDisplayFactor (non-zero)
@@ -107,10 +107,10 @@ describe('SIConverter - Property 6: SI conversion formula correctness', () => {
     );
   });
 
-  it('should throw for any zero factor', function () {
+  it('should throw for any zero factor', async function () {
     this.timeout(10000);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         measurementValueArb, // V
         offsetArb, // O

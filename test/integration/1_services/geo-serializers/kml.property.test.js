@@ -55,9 +55,9 @@ const buildKML = (docs) => {
  * Validates: Requirements 4.1
  */
 describe('Feature: geo-export-search-results, Property 9: KML structural validity', () => {
-  it('should produce valid KML with kml root, namespace, Document, and Placemarks', function validStructure() {
+  it('should produce valid KML with kml root, namespace, Document, and Placemarks', async function validStructure() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(entranceDocumentArrayArbitrary, (docs) => {
         const output = buildKML(docs);
 
@@ -97,9 +97,9 @@ describe('Feature: geo-export-search-results, Property 9: KML structural validit
  * Validates: Requirements 4.2
  */
 describe('Feature: geo-export-search-results, Property 10: KML coordinate format', () => {
-  it('should format coordinates as lon,lat,alt when altitude known, lon,lat when absent', function coordinateFormat() {
+  it('should format coordinates as lon,lat,alt when altitude known, lon,lat when absent', async function coordinateFormat() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(entranceDocumentArrayArbitrary, (docs) => {
         const filtered = filterDocuments(docs);
         if (filtered.length === 0) return;
@@ -137,9 +137,9 @@ describe('Feature: geo-export-search-results, Property 10: KML coordinate format
  * Validates: Requirements 4.3, 10.2
  */
 describe('Feature: geo-export-search-results, Property 11: KML exclusion of invalid entries', () => {
-  it('should produce no Placemark for sensitive or coordinate-less docs', function exclusion() {
+  it('should produce no Placemark for sensitive or coordinate-less docs', async function exclusion() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(entranceDocumentArrayArbitrary, (docs) => {
         const filtered = filterDocuments(docs);
         const output = buildKML(docs);
@@ -197,9 +197,9 @@ describe('Feature: geo-export-search-results, Property 11: KML exclusion of inva
  * Validates: Requirements 4.4, 4.5, 11.5
  */
 describe('Feature: geo-export-search-results, Property 12: KML Placemark data completeness', () => {
-  it('should include name and ExtendedData with non-geometry fields plus grottocenterUrl in each Placemark', function completeness() {
+  it('should include name and ExtendedData with non-geometry fields plus grottocenterUrl in each Placemark', async function completeness() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(entranceDocumentArrayArbitrary, (docs) => {
         const filtered = filterDocuments(docs);
         if (filtered.length === 0) return;
@@ -263,9 +263,9 @@ describe('Feature: geo-export-search-results, Property 12: KML Placemark data co
  * Validates: Requirements 11.2, 11.8
  */
 describe('Feature: geo-export-search-results, Property 13: KML metadata invariant', () => {
-  it('should always include correct Document name, description, and valid TimeStamp', function metadata() {
+  it('should always include correct Document name, description, and valid TimeStamp', async function metadata() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(entranceDocumentArrayArbitrary, (docs) => {
         const output = buildKML(docs);
 

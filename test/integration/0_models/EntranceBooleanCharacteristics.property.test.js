@@ -34,9 +34,9 @@ const BOOLEAN_FIELDS = [
  * Validates: Requirements 2.1, 3.1
  */
 describe('EntranceBooleanCharacteristics - Property 1: Model attribute consistency', () => {
-  it('should declare consistent boolean attributes for any subset of the nine fields', function () {
+  it('should declare consistent boolean attributes for any subset of the nine fields', async function () {
     this.timeout(10000);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.subarray(BOOLEAN_FIELDS, { minLength: 1 }), (subset) => {
         subset.forEach(({ camel, column }) => {
           [TEntranceDef, HEntranceDef].forEach((model) => {

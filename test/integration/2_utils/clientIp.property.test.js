@@ -35,9 +35,9 @@ const prefix56 = (h) => [h[0], h[1], h[2], Math.floor(h[3] / 256)].join(',');
 
 describe('clientIp - Property: rate-limit key identifies the client, not the connection', () => {
   describe('Port invariance', () => {
-    it('should key IPv4:port the same as the bare IPv4 address', function () {
+    it('should key IPv4:port the same as the bare IPv4 address', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(fc.ipV4(), port, (ip, p) => {
           should(rateLimitKey(`${ip}:${p}`)).equal(ip);
           should(rateLimitKey(ip)).equal(ip);
@@ -47,9 +47,9 @@ describe('clientIp - Property: rate-limit key identifies the client, not the con
       );
     });
 
-    it('should key [IPv6]:port the same as the bare IPv6 address', function () {
+    it('should key [IPv6]:port the same as the bare IPv6 address', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(fc.ipV6(), port, (ip, p) => {
           should(rateLimitKey(`[${ip}]:${p}`)).equal(rateLimitKey(ip));
           should(rateLimitKey(`[${ip}]`)).equal(rateLimitKey(ip));
@@ -58,9 +58,9 @@ describe('clientIp - Property: rate-limit key identifies the client, not the con
       );
     });
 
-    it('should key IPv4-mapped IPv6, with or without a port, as the IPv4 address', function () {
+    it('should key IPv4-mapped IPv6, with or without a port, as the IPv4 address', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(fc.ipV4(), port, (ip, p) => {
           should(rateLimitKey(`::ffff:${ip}`)).equal(ip);
           should(rateLimitKey(`::FFFF:${ip}:${p}`)).equal(ip);
@@ -74,9 +74,9 @@ describe('clientIp - Property: rate-limit key identifies the client, not the con
   });
 
   describe('No collisions between distinct clients', () => {
-    it('should give distinct IPv4 addresses distinct keys whatever their ports', function () {
+    it('should give distinct IPv4 addresses distinct keys whatever their ports', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(fc.ipV4(), fc.ipV4(), port, port, (a, b, pa, pb) => {
           fc.pre(a !== b);
           should(rateLimitKey(`${a}:${pa}`)).not.equal(
@@ -91,9 +91,9 @@ describe('clientIp - Property: rate-limit key identifies the client, not the con
     // truncating bare IPv6 and colliding unrelated addresses.
     // fc.ipV6() supplies the compressed and dotted-tail wire forms; it never
     // emits "::ffff:" or upper case, both of which are normalised away.
-    it('should leave a bare IPv6 address intact', function () {
+    it('should leave a bare IPv6 address intact', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(fc.oneof(fc.ipV6(), hextets.map(toV6)), (ip) => {
           should(normalizeClientIp(ip)).equal(ip);
           should(normalizeClientIp(ip.toUpperCase())).equal(ip);
@@ -108,9 +108,9 @@ describe('clientIp - Property: rate-limit key identifies the client, not the con
       });
     });
 
-    it('should give IPv6 addresses in different /56 subnets distinct keys', function () {
+    it('should give IPv6 addresses in different /56 subnets distinct keys', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(hextets, hextets, (a, b) => {
           fc.pre(prefix56(a) !== prefix56(b));
           should(rateLimitKey(toV6(a))).not.equal(rateLimitKey(toV6(b)));
@@ -123,9 +123,9 @@ describe('clientIp - Property: rate-limit key identifies the client, not the con
   describe('IPv6 subnet grouping', () => {
     // A subscriber is usually allocated a /64 or larger; per-/128 keys would
     // let one client rotate through unlimited buckets.
-    it('should give every address in the same /56 the same key', function () {
+    it('should give every address in the same /56 the same key', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(hextets, hextets, port, (a, b, p) => {
           const sibling = sameSlash56(a, b);
           should(rateLimitKey(`[${toV6(sibling)}]:${p}`)).equal(

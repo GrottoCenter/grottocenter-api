@@ -39,7 +39,7 @@ describe('signup-anti-bot-protection', () => {
     it('should reject whitespace-only tokens with CAPTCHA_MISSING', async function () {
       this.timeout(30000);
       await fc.assert(
-        fc.asyncProperty(whitespaceOnly, async (token) => {
+        fc.property(whitespaceOnly, async (token) => {
           const result = await TurnstileService.verifyToken(token, '127.0.0.1');
           should(result.pass).be.false();
           should(result.errorCode).equal('CAPTCHA_MISSING');
@@ -106,7 +106,7 @@ describe('signup-anti-bot-protection', () => {
       const ipAddress = fc.string({ minLength: 1, maxLength: 45 });
 
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           nonBlankToken,
           secretKey,
           ipAddress,
@@ -172,9 +172,9 @@ describe('signup-anti-bot-protection', () => {
       }
     });
 
-    it('should return true for any case variation of "true"', function () {
+    it('should return true for any case variation of "true"', async function () {
       this.timeout(30000);
-      fc.assert(
+      await fc.assert(
         fc.property(caseTrue, (value) => {
           process.env.TURNSTILE_ENABLED = value;
           should(TurnstileService.isEnabled()).be.true();
@@ -183,9 +183,9 @@ describe('signup-anti-bot-protection', () => {
       );
     });
 
-    it('should return false for any string that is not case-insensitively "true"', function () {
+    it('should return false for any string that is not case-insensitively "true"', async function () {
       this.timeout(30000);
-      fc.assert(
+      await fc.assert(
         fc.property(notTrue, (value) => {
           process.env.TURNSTILE_ENABLED = value;
           should(TurnstileService.isEnabled()).be.false();

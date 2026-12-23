@@ -3,8 +3,6 @@ const should = require('should');
 const fc = require('fast-check');
 const sinon = require('sinon');
 const ejs = require('ejs');
-const { SendEmailCommand } = require('@aws-sdk/client-sesv2');
-const { awsSesCli } = require('../../../config/awsSes');
 
 /**
  * Feature: ses-suppression-polling
@@ -22,17 +20,24 @@ const { awsSesCli } = require('../../../config/awsSes');
 describe('send-email helper - Property 1: SES v2 email param construction preserves content', () => {
   let FROM_ADDRESS;
   let INTERNAL_ADDRESS;
+  let awsSesCli;
   let sendStub;
   let renderFileStub;
 
   before(() => {
+    // Sails re-requires modules when it lifts, so neither a top-level require
+    // nor a fresh one returns the SES client the helper captured. Stub the
+    // instance the helper module itself loaded.
+    const helperModule =
+      require.cache[require.resolve('../../../api/helpers/send-email')];
+    const awsSesModule = helperModule.children.find(
+      (m) => m.id === require.resolve('../../../config/awsSes')
+    );
+    should.exist(awsSesModule, 'send-email helper must load config/awsSes');
+    ({ awsSesCli } = awsSesModule.exports);
     FROM_ADDRESS = sails.config.custom.fromEmailAddress;
     INTERNAL_ADDRESS = sails.config.custom.internalEmailAddress;
   });
-
-  // Stub i18n.__ as a passthrough to prevent random subjects from polluting
-  // locale files (Sails auto-adds unknown keys to config/locales/*.json).
-  const i18nStub = { __: (s) => s };
 
   beforeEach(() => {
     sendStub = sinon.stub(awsSesCli, 'send').resolves({});
@@ -52,15 +57,22 @@ describe('send-email helper - Property 1: SES v2 email param construction preser
     )
     .map(([local, domain]) => `${local}@${domain}.com`);
 
-  const subjectArb = fc.string({ minLength: 1, maxLength: 100 });
+  // The helper translates the subject with i18n-2, so the subject is a locale
+  // key, never free text. i18n-2 reads a dot as a nested-key separator and
+  // caches unknown keys in memory, so "4" followed by "4.x" translates to
+  // "x". Real subjects are fixed keys without dots; generate subjects that
+  // cannot be a key and contain no dot, so they come back untranslated.
+  const subjectArb = fc
+    .string({ minLength: 1, maxLength: 100 })
+    .map((s) => `prop-test ${s.replaceAll('.', '_')}`);
   const htmlBodyArb = fc.string({ minLength: 1, maxLength: 500 });
   const allowResponseArb = fc.boolean();
 
-  it('should construct v2 params that preserve all input content', function () {
+  it('should construct v2 params that preserve all input content', async function () {
     this.timeout(30000);
 
-    fc.assert(
-      fc.asyncProperty(
+    await fc.assert(
+      fc.property(
         emailArb,
         subjectArb,
         htmlBodyArb,
@@ -74,7 +86,6 @@ describe('send-email helper - Property 1: SES v2 email param construction preser
             emailSubject: subject,
             viewName: 'forgotPassword',
             allowResponse,
-            i18n: i18nStub,
           });
 
           should(sendStub.calledOnce).be.true(
@@ -82,7 +93,9 @@ describe('send-email helper - Property 1: SES v2 email param construction preser
           );
 
           const command = sendStub.firstCall.args[0];
-          should(command).be.instanceOf(SendEmailCommand);
+          // Compare by name: under the parallel runner the helper can hold
+          // another copy of the SDK module, so instanceOf is unreliable.
+          should(command.constructor.name).equal('SendEmailCommand');
 
           const params = command.input;
 

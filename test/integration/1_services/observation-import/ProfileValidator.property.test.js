@@ -303,7 +303,7 @@ function countExpectedProfileErrors(profile) {
  * Validates: Requirements 2.1, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9
  */
 describe('ProfileValidator - Property 1: Profile validation reports all errors', () => {
-  it('should return exactly N errors for any profile with N distinct violations', function () {
+  it('should return exactly N errors for any profile with N distinct violations', async function () {
     this.timeout(30000);
 
     // Generate a random non-empty subset of violation indices
@@ -314,7 +314,7 @@ describe('ProfileValidator - Property 1: Profile validation reports all errors',
       })
       .map((indices) => indices.map((i) => VIOLATIONS[i]));
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         minimalValidProfileArb,
         violationSubsetArb,
@@ -374,11 +374,11 @@ const profileWithTimezone = (tz) => ({
  * Validates: Requirements 2.2, 2.3
  */
 describe('ProfileValidator - Property 2: Valid IANA timezone acceptance', () => {
-  it('should accept all valid IANA timezone names and reject all others', function () {
+  it('should accept all valid IANA timezone names and reject all others', async function () {
     this.timeout(30000);
 
     // Test valid timezones — should produce 0 timezone-related errors
-    fc.assert(
+    await fc.assert(
       fc.property(validTimezoneArb, (tz) => {
         const errors = ProfileValidator.validate(profileWithTimezone(tz));
         const timezoneErrors = errors.filter(
@@ -395,7 +395,7 @@ describe('ProfileValidator - Property 2: Valid IANA timezone acceptance', () => 
     );
 
     // Test invalid timezones — should produce at least 1 timezone error
-    fc.assert(
+    await fc.assert(
       fc.property(invalidTimezoneArb, (tz) => {
         // Guard: skip if this happens to be a valid IANA timezone
         if (isValidTimezone(tz)) return;

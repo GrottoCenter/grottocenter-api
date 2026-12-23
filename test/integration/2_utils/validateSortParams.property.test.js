@@ -67,7 +67,7 @@ describe('validateSortParams - Property 1: Valid sort parameters produce correct
   it('should produce ORDER BY <column> <direction> before LIMIT for any valid sort/order', function () {
     this.timeout(30000);
     return fc.assert(
-      fc.asyncProperty(
+      fc.property(
         sortableColumnArb,
         optionalOrderArb,
         async (column, order) => {
@@ -118,9 +118,9 @@ describe('validateSortParams - Property 1: Valid sort parameters produce correct
  * Validates: Requirements 3.1, 4.1
  */
 describe('validateSortParams - Property 2: Invalid sort column rejection', () => {
-  it('should reject any sort column not in the allow-list', function () {
+  it('should reject any sort column not in the allow-list', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(invalidColumnArb, (badColumn) => {
         const { req, res } = mockReqRes(badColumn, undefined);
 
@@ -150,9 +150,9 @@ describe('validateSortParams - Property 2: Invalid sort column rejection', () =>
  * Validates: Requirements 3.2, 4.2
  */
 describe('validateSortParams - Property 3: Invalid order value rejection', () => {
-  it('should reject any order value that is not asc or desc', function () {
+  it('should reject any order value that is not asc or desc', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(sortableColumnArb, invalidOrderArb, (column, badOrder) => {
         const { req, res } = mockReqRes(column, badOrder);
 
@@ -179,12 +179,12 @@ describe('validateSortParams - Property 3: Invalid order value rejection', () =>
  * SORTABLE_COLUMNS_COUNTRY.
  */
 describe('validateSortParams - Property 4: Per-endpoint allow-list enforcement', () => {
-  it('should reject columns excluded from the country allow-list', function () {
+  it('should reject columns excluded from the country allow-list', async function () {
     this.timeout(30000);
     const excludedColumns = SORTABLE_COLUMNS.filter(
       (c) => !SORTABLE_COLUMNS_COUNTRY.includes(c)
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom(...excludedColumns),
         validOrderArb,

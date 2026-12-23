@@ -2,8 +2,8 @@ const should = require('should');
 const fc = require('fast-check');
 
 describe('CSVImportQueueService - Property: affinity chunking co-location and completeness', () => {
-  it('should place all rows with the same key in the same chunk and preserve total count', () => {
-    fc.assert(
+  it('should place all rows with the same key in the same chunk and preserve total count', async () => {
+    await fc.assert(
       fc.property(
         fc.array(
           fc.record({

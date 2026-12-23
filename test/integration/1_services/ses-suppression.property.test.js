@@ -31,7 +31,7 @@ describe('SesSuppressionService - Property 2: Pagination collects all suppressed
     sinon.restore();
   });
 
-  it('should collect all emails across all paginated pages', function () {
+  it('should collect all emails across all paginated pages', async function () {
     this.timeout(30000);
 
     // Generate a list of pages, each page is an array of emails
@@ -40,8 +40,8 @@ describe('SesSuppressionService - Property 2: Pagination collects all suppressed
       maxLength: 5,
     });
 
-    fc.assert(
-      fc.asyncProperty(pagesArb, async (pages) => {
+    await fc.assert(
+      fc.property(pagesArb, async (pages) => {
         sinon.restore();
 
         // Build the stubbed responses for each page
@@ -118,7 +118,7 @@ describe('SesSuppressionService - Property 3: Suppressed email matching marks co
     );
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         caverEmailsArb,
         suppressMaskArb,
         extraSuppressedArb,
@@ -203,7 +203,7 @@ describe('SesSuppressionService - Property 4: Marking cavers as invalid is idemp
     });
 
     await fc.assert(
-      fc.asyncProperty(emailsArb, async (caverEmails) => {
+      fc.property(emailsArb, async (caverEmails) => {
         const createdIds = [];
         try {
           // Create test cavers

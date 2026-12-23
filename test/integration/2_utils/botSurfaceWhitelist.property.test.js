@@ -38,8 +38,8 @@ const typesAndLevels = Object.entries(WHITELIST).flatMap(([type, levels]) =>
 );
 
 describe('botSurfaceWhitelist - Property: extra keys never get through', () => {
-  it('outputs exactly the whitelisted keys, whatever else the source holds', () => {
-    fc.assert(
+  it('outputs exactly the whitelisted keys, whatever else the source holds', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...typesAndLevels),
         fc.dictionary(extraKey, scalar),
@@ -59,8 +59,8 @@ describe('botSurfaceWhitelist - Property: extra keys never get through', () => {
     );
   });
 
-  it('never outputs a key that the whitelist does not name', () => {
-    fc.assert(
+  it('never outputs a key that the whitelist does not name', async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...typesAndLevels),
         fc.dictionary(extraKey, scalar),

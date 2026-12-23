@@ -49,9 +49,9 @@ describe('normalizeDataQualityFilter - Property Tests', () => {
    * Validates: Requirements R3-AC1, R3-AC4
    */
   describe('Property 1: Output bounds are always clamped to [0, 100]', () => {
-    it('should clamp both min and max to [0, 100] for any numeric inputs', function () {
+    it('should clamp both min and max to [0, 100] for any numeric inputs', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.double({ noNaN: true }),
           fc.double({ noNaN: true }),
@@ -82,9 +82,9 @@ describe('normalizeDataQualityFilter - Property Tests', () => {
    * Validates: Requirements R3-AC2, R3-AC3
    */
   describe('Property 2: Null bounds default to 0 (min) and 100 (max)', () => {
-    it('should replace null min with 0', function () {
+    it('should replace null min with 0', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(fc.integer({ min: 0, max: 100 }), (max) => {
           const result = normalizeDataQualityFilter({
             dataQuality: [null, max],
@@ -96,9 +96,9 @@ describe('normalizeDataQualityFilter - Property Tests', () => {
       );
     });
 
-    it('should replace null max with 100', function () {
+    it('should replace null max with 100', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(fc.integer({ min: 0, max: 100 }), (min) => {
           const result = normalizeDataQualityFilter({
             dataQuality: [min, null],
@@ -110,9 +110,9 @@ describe('normalizeDataQualityFilter - Property Tests', () => {
       );
     });
 
-    it('should handle single-element array [min] as [min, 100]', function () {
+    it('should handle single-element array [min] as [min, 100]', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(fc.integer({ min: 0, max: 100 }), (min) => {
           const result = normalizeDataQualityFilter({ dataQuality: [min] });
           should(result.dataQuality[0]).equal(min);
@@ -129,9 +129,9 @@ describe('normalizeDataQualityFilter - Property Tests', () => {
    * Validates: Requirements R3-AC4
    */
   describe('Property 3: Out-of-range values are clamped', () => {
-    it('should clamp negative values to 0', function () {
+    it('should clamp negative values to 0', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.integer({ min: -1000, max: -1 }),
           fc.integer({ min: -1000, max: -1 }),
@@ -147,9 +147,9 @@ describe('normalizeDataQualityFilter - Property Tests', () => {
       );
     });
 
-    it('should clamp values above 100 to 100', function () {
+    it('should clamp values above 100 to 100', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.integer({ min: 101, max: 1000 }),
           fc.integer({ min: 101, max: 1000 }),
@@ -175,9 +175,9 @@ describe('normalizeDataQualityFilter - Property Tests', () => {
    * Validates: Requirements R3-AC5
    */
   describe('Property 4: min > max is preserved after clamping', () => {
-    it('should preserve min > max ordering when both are in valid range', function () {
+    it('should preserve min > max ordering when both are in valid range', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.integer({ min: 1, max: 100 }),
           fc.integer({ min: 0, max: 99 }),
@@ -205,9 +205,9 @@ describe('normalizeDataQualityFilter - Property Tests', () => {
    * Validates: Requirements R3-AC6
    */
   describe('Property 5: Non-numeric values cause filter removal', () => {
-    it('should remove dataQuality filter when min is non-numeric string', function () {
+    it('should remove dataQuality filter when min is non-numeric string', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.string().filter((s) => Number.isNaN(Number(s)) && s !== ''),
           fc.integer({ min: 0, max: 100 }),
@@ -224,9 +224,9 @@ describe('normalizeDataQualityFilter - Property Tests', () => {
       );
     });
 
-    it('should remove dataQuality filter when max is non-numeric string', function () {
+    it('should remove dataQuality filter when max is non-numeric string', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.integer({ min: 0, max: 100 }),
           fc.string().filter((s) => Number.isNaN(Number(s)) && s !== ''),
@@ -250,9 +250,9 @@ describe('normalizeDataQualityFilter - Property Tests', () => {
    * The normalization should not affect other keys in the filter object.
    */
   describe('Property 6: Other filter keys are preserved', () => {
-    it('should preserve all non-dataQuality filter keys', function () {
+    it('should preserve all non-dataQuality filter keys', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.integer({ min: 0, max: 100 }),
           fc.integer({ min: 0, max: 100 }),
@@ -275,9 +275,9 @@ describe('normalizeDataQualityFilter - Property Tests', () => {
    * Property 7: No dataQuality key — filter passes through unchanged
    */
   describe('Property 7: Filter without dataQuality passes through unchanged', () => {
-    it('should return the filter unchanged when no dataQuality key exists', function () {
+    it('should return the filter unchanged when no dataQuality key exists', async function () {
       this.timeout(10000);
-      fc.assert(
+      await fc.assert(
         fc.property(fc.string(), fc.integer(), (strVal, intVal) => {
           const input = { name: strVal, count: intVal };
           const result = normalizeDataQualityFilter(input);

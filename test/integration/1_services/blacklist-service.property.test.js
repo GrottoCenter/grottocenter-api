@@ -44,9 +44,9 @@ function setupBlacklistSuite() {
 describe('BlacklistService - Property 1: isRevoked comparison correctness', () => {
   setupBlacklistSuite();
 
-  it('should return false when cache has no entry for caverId', function () {
+  it('should return false when cache has no entry for caverId', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(caverIdArb, iatArb, (caverId, iat) => {
         // Cache is empty — no entry for this caverId
         const result = BlacklistService.isRevoked(caverId, iat);
@@ -56,9 +56,9 @@ describe('BlacklistService - Property 1: isRevoked comparison correctness', () =
     );
   });
 
-  it('should return true when iat < revoked_before', function () {
+  it('should return true when iat < revoked_before', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(
         caverIdArb,
         revokedBeforeDateArb,
@@ -78,9 +78,9 @@ describe('BlacklistService - Property 1: isRevoked comparison correctness', () =
     );
   });
 
-  it('should return false when iat >= revoked_before', function () {
+  it('should return false when iat >= revoked_before', async function () {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(
         caverIdArb,
         revokedBeforeDateArb,
@@ -118,7 +118,7 @@ describe('BlacklistService - Property 2: Revoke-then-isRevoked round trip', () =
   it('should revoke tokens issued before revoke() and accept tokens issued after', async function () {
     this.timeout(60000);
     await fc.assert(
-      fc.asyncProperty(caverIdArb, async (caverId) => {
+      fc.property(caverIdArb, async (caverId) => {
         const beforeRevoke = Math.floor(Date.now() / 1000);
         await BlacklistService.revoke(caverId);
         const afterRevoke = Math.ceil(Date.now() / 1000);
@@ -152,7 +152,7 @@ describe('BlacklistService - Property 3: UPSERT idempotence', () => {
   it('should maintain exactly one cache entry per user after multiple revoke() calls', async function () {
     this.timeout(60000);
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         caverIdArb,
         fc.integer({ min: 1, max: 5 }),
         async (caverId, callCount) => {
@@ -210,7 +210,7 @@ describe('BlacklistService - Property 4: loadCache round trip', () => {
     );
 
     await fc.assert(
-      fc.asyncProperty(rowsArb, async (rows) => {
+      fc.property(rowsArb, async (rows) => {
         // Clean the table
         await CommonService.query('DELETE FROM t_token_blacklist');
 
@@ -261,7 +261,7 @@ describe('BlacklistService - Property 5: Revoke failure atomicity', () => {
   it('should leave cache unchanged when revoke() fails due to DB error', async function () {
     this.timeout(60000);
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         caverIdArb,
         fc.string({ minLength: 1, maxLength: 50 }),
         async (caverId, errorMsg) => {

@@ -51,9 +51,9 @@ const columnsArbitrary = fc.oneof(
  * Validates: Requirements 1.6
  */
 describe('Feature: geo-export-search-results, Property 1: Invalid format rejection', () => {
-  it('should reject any string not in the valid format set', function invalidFormatRejection() {
+  it('should reject any string not in the valid format set', async function invalidFormatRejection() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(invalidFormatArbitrary, (format) => {
         should(isValidFormat(format)).equal(false);
       }),
@@ -71,9 +71,9 @@ describe('Feature: geo-export-search-results, Property 1: Invalid format rejecti
  * Validates: Requirements 2.2
  */
 describe('Feature: geo-export-search-results, Property 2: Geo format requires entrances entity', () => {
-  it('should reject any geo format paired with a non-entrance entity', function entityRestriction() {
+  it('should reject any geo format paired with a non-entrance entity', async function entityRestriction() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(
         geoFormatArbitrary,
         nonEntranceEntityArbitrary,
@@ -99,9 +99,9 @@ describe('Feature: geo-export-search-results, Property 2: Geo format requires en
  * Validates: Requirements 6.1, 6.2
  */
 describe('Feature: geo-export-search-results, Property 19: Geo format output is independent of column parameters', () => {
-  it('should not reject geo format requests regardless of column parameter values', function columnIndependence() {
+  it('should not reject geo format requests regardless of column parameter values', async function columnIndependence() {
     this.timeout(30000);
-    fc.assert(
+    await fc.assert(
       fc.property(
         geoFormatArbitrary,
         columnsArbitrary,

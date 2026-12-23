@@ -293,7 +293,7 @@ describe('ReferenceValidator - Property 13: Reference validation completeness', 
     this.timeout(60000);
 
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         profileWithExistenceArb,
         async ({
           profile,
